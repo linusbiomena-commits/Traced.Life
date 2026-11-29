@@ -132,7 +132,17 @@ async function main() {
   ok('packaged', (await act(staff.c, 'staff', scode, 'package', 'collected')).status === 200);
   ok('ready for dispatch', (await act(staff.c, 'staff', scode, 'ready_for_dispatch', 'packaged')).status === 200);
   ok('courier dispatch', (await act(staff.c, 'staff', scode, 'dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: `PREVIEW-${RUN}` })).status === 200);
-  ok('laboratory receipt', (await act(lab.c, 'lab', scode, 'receive', 'dispatched', { condition: 'intact' })).status === 200);
+  // Phase 9 D12: the lab single-sample view carries Patient age + Gender only (exact allowlist, no identity).
+  const labScan = await lab.c.post('/lab/samples/scan', { code: scode });
+  const LAB_KEYS = 'allowedActions,branch,collectedAt,dispatch,id,patientAge,patientGender,receipt,rejection,sampleId,sampleType,status,statusChangedAt,steps,trackingId';
+  ok('D12 lab view keys are exactly the allowlist', labScan.status === 200 && Object.keys(labScan.body?.sample ?? {}).sort().join(',') === LAB_KEYS, Object.keys(labScan.body?.sample ?? {}).sort().join(','));
+  ok('D12 lab sees age (whole years) and gender', labScan.body?.sample?.patientAge?.years === 7 && labScan.body?.sample?.months === undefined && labScan.body?.sample?.patientGender === 'female', JSON.stringify({ a: labScan.body?.sample?.patientAge, g: labScan.body?.sample?.patientGender }));
+  const rcv = await act(lab.c, 'lab', scode, 'receive', 'dispatched', { condition: 'intact' });
+  ok('laboratory receipt', rcv.status === 200);
+  const labBodies = [labScan.body, rcv.body, (await lab.c.get('/lab/dashboard')).body, (await lab.c.get('/lab/history')).body].map((b) => JSON.stringify(b).toLowerCase());
+  const restricted = ['preview child', 'preview parent', 'previewchild', '551234567', '@preview.tracedmena.test', dob(7), dob(7).slice(0, 7), 'dateofbirth', 'birthyear', 'birthmonth', 'firstname', 'lastname', 'fullname', 'email', 'phone', 'guardian', 'consent', 'questionnaire', 'address', 'nationalid', 'iqama', 'passport', 'sexatbirth'];
+  ok('D12 no restricted patient data in any lab response (scan, action, dashboard, history)', labBodies.every((b) => restricted.every((r) => !b.includes(r))), restricted.filter((r) => labBodies.some((b) => b.includes(r))).join(','));
+  ok('D12 lab lists carry no age or gender', !labBodies[2].includes('patientage') && !labBodies[2].includes('patientgender') && !labBodies[3].includes('patientage') && !labBodies[3].includes('patientgender'));
   ok('analysis started', (await act(lab.c, 'lab', scode, 'start_analysis', 'received_by_laboratory')).status === 200);
   ok('analysis completed', (await act(lab.c, 'lab', scode, 'complete_analysis', 'analysis_in_progress')).status === 200);
   ok('report availability status set (status only)', (await act(lab.c, 'lab', scode, 'report_available', 'analysis_completed', { reportDeliveryConfirmed: true })).body?.status === 'report_available');

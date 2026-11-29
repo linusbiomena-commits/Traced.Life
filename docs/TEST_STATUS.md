@@ -1,12 +1,14 @@
 # TRACED: Test Status
 
-Last updated: **2026-11-28**, final pilot UAT, Windows 11, Node 22.
+Last updated: **2026-11-29**, Phase 9 D12 pilot deploy (earlier: 28 Nov final pilot UAT), Windows 11, Node 22.
 
 **Final UAT (28 Nov, real browser on www.tracedmena.life, all six roles):** passed; details, observations and not-tested items in `docs/deploy/final-user-acceptance-report.md`. Deployed journey `vm_13`: 61/61. Phase 8D (28 Nov): production DB read-only inspection passed (`vm_20`); physical devices still **not tested**.
 
 | Check | Command | Result |
 |---|---|---|
 | TypeScript | `npm run typecheck` | clean |
+| Deployed journeys after the D12 pilot deploy | `vm_13_e2e.sh` / `vm_28_phase9_journey.sh` | **65 / 65** (incl. 4 D12 lab checks) and **21 / 21** on `traced-api:3e5c26e` (29 Nov) |
+| Browser E2E after the Gender label | `npm run test:e2e` | 31/32 in the full run (Arabic staff camera decode timeout, known intermittent); re-run of staff + custody specs 10/10 (29 Nov) |
 | Unit + integration after Phase 9 D12 | `npm test` / `npm run test:e2e` | **328 / 328** (31 files; +3 D12 lab tests) and **32 / 32** browser (29 Nov, local; not run against the pilot yet) |
 | Deployed pilot journey (month/year) | `vm_28_phase9_journey.sh` | **21 / 21 pass** (29 Nov, `traced-api:3cb8f7c`) |
 | Unit + integration (Vitest, real embedded PostgreSQL 18) | `npm test` | **325 / 325 pass**, 31 files (29 Nov, Phase 9 Stage B: +9 month/year + optional-mobile tests; portal e2e 11/11; deployed journey 61/61 on `traced-api:3cb8f7c`); **316 / 316** (Phase 9 Stage A); **315 / 315** (29 Nov, Phase 8F: 13 consent publishing tests incl. atomicity; deployed journey 61/61 and consent tool server test 0 failures on `e035127`); **314 / 314**, 30 files (28 Nov night, Phase 8E); **302 / 302**, 29 files (28 Nov, after the Sign Out fix); earlier **296 / 296 pass**, 28 files (two consecutive clean runs on 28 Nov after fixing the parallel `traced_app` password race that caused the earlier intermittent failures) (27 Nov 2026: + oci-db-layout (9); Phase 7 added authz-matrix, auth-hardening, audit-integrity, db-roles, pii-export, outbox-reliability, security-probes) |

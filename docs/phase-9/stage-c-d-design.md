@@ -420,7 +420,7 @@ Separate instruction sets: home self-collection (customer), Wareed home and Ware
 | D9 | Report storage: new private bucket(s), versioning, 10-year retention, instance IAM (create in quarantine, read, 2-minute read PAR, no delete), ClamAV on the server | approve (cost about EUR 0 in year 1) |
 | D10 | Release policy (§11): minors always reviewed; lab-declared flags; **local personalisation required?**; roles `physician_reviewer`, `report.personalise` | decide personalisation |
 | D11 | C4 amendment: delivery in TRACED My Reports (in addition to or instead of the Wareed app) | needed for D10 |
-| D12 | Lab portal: add age + sex at birth (approved) | **built 29 Nov; owner changed the label to "Gender"; pilot deploy authorised 29 Nov** (see `docs/HANDOVER.md`). Age is whole years only (no months) |
+| D12 | Lab portal: add age + sex at birth (approved) | **built 29 Nov; owner changed the label to "Gender"; deployed to the pilot 29 Nov (`traced-api:3e5c26e`, journeys 65/65 + 21/21)**. Age is whole years only (no months) |
 
 ## 17. Effort and timeline (Claude Code-assisted, working hours)
 

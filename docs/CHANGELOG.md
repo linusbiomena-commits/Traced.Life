@@ -1,5 +1,8 @@
 # TRACED: Changelog
 
+## 2026-11-29: D12 deployed to the restricted pilot
+- Backend `traced-api:3e5c26e` (no migration), website `dpl_HsiwsisDarGoeF8HEbHh7zmzTMgu`; pilot backup first. Deployed journey gains 4 D12 lab privacy checks (65/65); Phase 9 journey 21/21.
+
 ## 2026-11-29: D12 terminology correction (owner)
 - Lab label "Sex at birth" → **"Gender" / "الجنس"** (registration-form wording) in the lab scan page, EN/AR keys and privacy line; API key `sexAtBirth` → `patientGender` (same as the staff view; `sexAtBirth` was never deployed). Database values unchanged.
 - `CLAUDE.md` and `docs/MASTER_HANDOVER.md`: Cloud Run/Cloud SQL references replaced with the live Oracle Cloud setup; migration status 0013 (`traced_preview`) / 0011 (`traced`).
