@@ -1,5 +1,10 @@
 # TRACED: Changelog
 
+## 2026-11-29: Phase 8F pilot deployment of the consent tool
+- Pilot API image `traced-api:e035127`; migration 0012 applied to `traced_preview` only (production `traced` unchanged at 0011).
+- New pilot-only scripts: `vm_22_preview_backup.sh` (encrypted pilot DB backup + migration status of both DBs), `vm_23_preview_set_ref.sh` (switch/rollback the pilot image), `vm_24_preview_consent_tool_test.sh` (server acceptance test, synthetic documents).
+- Atomicity test added (13 consent tests). Report `docs/deploy/phase-8f-report.md`.
+
 ## 2026-11-28 (night): Phase 8E consent publishing tool
 - `publish-consent` command (`server/src/cli/publish-consent.ts`, `server/src/modules/consents/publish.ts`): approved EN/AR consent releases with version, approval reference, effective date, publisher, checksum, dry run, one transaction, audit `consent.published`; never overwrites; refuses provisional/placeholder/synthetic-in-production text and incomplete sets.
 - Migration `0012_consent_publishing.sql` (additive): `approval_reference`, `published_by`; approved rows need both; approval fields immutable; provisional can never become approved.

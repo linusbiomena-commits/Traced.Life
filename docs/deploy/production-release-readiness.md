@@ -19,7 +19,7 @@
 |---|---|
 | Git | `55a17fa` (homepage header video) on `a9246d8` (final UAT); this report is committed on top. Pushed to `origin/feature/traced-portal` |
 | Vercel production | `dpl_6X3UnK4K7FGhFG9CWBoAaHqmuJi9` (commit `55a17fa`) on www.tracedmena.life. Previous good deployment: `dpl_4i8NKsJdmxZMZU5Uc7A8WHFCKrze` (`fddcc9c`). Public-only checkpoint: `dpl_9WTxpjM6hhSyzXJjHX8RKw8vpF9n` |
-| API (Oracle `traced-app-1`) | image `traced-api:15fb0fe` (the later commits only changed the website, middleware, tests and docs), `MODE=preview`, `DB=traced_preview`, `NODE_ENV=development`, `APP_ORIGIN=https://www.tracedmena.life` |
+| API (Oracle `traced-app-1`) | **29 Nov (Phase 8F):** image `traced-api:e035127`, `MODE=preview`, `DB=traced_preview`. Migrations: `traced_preview` **0001–0012**, `traced` **0001–0011** (production untouched). Rollback image `15fb0fe` kept |
 | Tests | unit/integration **314/314** (Phase 8E); deployed API journey **61/61**; real-browser UAT for all six roles passed |
 
 ## 1. Completed features (approved scope)
@@ -323,7 +323,7 @@ Customer status notifications stay **off**.
 | 3 | Oracle hosting in Riyadh, private database, backups and restore test, audit checkpoints, pilot gate | **Completed** |
 | 4 | Production database clean and verified (read-only) | **Completed** |
 | 5 | Approved consent texts (4 × EN/AR) | **Awaiting clinical/legal approval** · **Blocks real-patient launch** (registration) |
-| 6 | Release tool to load approved consents (§4.3) | **Completed** (local, 28 Nov, tests 314/314); server image + migration 0012 need your authorisation |
+| 6 | Release tool to load approved consents (§4.3) | **Completed**: deployed and tested on the pilot (29 Nov, `vm_24` 0 failures, journey 61/61); production migration 0012 needs your authorisation |
 | 7 | Approved collection instructions | **Awaiting clinical approval** · **Blocks real-patient launch** (collection) |
 | 8 | Identity-verification method (§5) | Proposal ready (`identity-verification-staff-led-proposal.md`) · **Awaiting your decision** + **Requires additional development** · **Blocks real-patient launch** (collection) |
 | 9 | Resend PDPL / cross-border approval, DPA, privacy notice wording | **Awaiting privacy approval** · **Blocks real-patient launch** |

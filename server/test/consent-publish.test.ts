@@ -135,6 +135,17 @@ describe('publish-consent command (runs as the least-privilege traced_app role)'
     expect(noMode.code).toBe(2);
   });
 
+  it('is atomic: if one document fails at write time, none of the release is written', async () => {
+    const r = release({ version: '1.5' });
+    const plan = await planRelease(t.db, validateRelease(JSON.parse(JSON.stringify(r.m)), { baseDir: r.dir, target: 'development' }), { publisherEmail: superAdmin.email, target: 'development' });
+    // Another writer takes the last document's version between the checks and the publish (race).
+    const last = plan.documents.at(-1)!;
+    await t.db.query(`INSERT INTO consent_documents (doc_type, version, locale, title, body, content_sha256, status) VALUES ($1, $2, $3, 'x', 'x', '\\x00', 'provisional')`, [last.type, last.version, last.locale]);
+    const before = await counts();
+    await expect(publishRelease(t.db, plan)).rejects.toThrow(/duplicate key|unique/i);
+    expect(await counts()).toEqual(before); // no document and no audit entry from the failed release
+  });
+
   it('a suspended super admin cannot publish', async () => {
     const sa = await t.staff(['super_admin']);
     await t.db.query(`UPDATE users SET status = 'suspended' WHERE id = $1`, [sa.userId]);

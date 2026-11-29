@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-11-28 (night), Phase 8E launch-blocker work done (`docs/deploy/phase-8e-launch-blockers.md`); Phase 8D: release gate in `docs/deploy/production-release-readiness.md`. Pilot UAT passed (`docs/deploy/final-user-acceptance-report.md`).
+**Last updated:** 2026-11-29, Phase 8F: consent tool live on the pilot (`docs/deploy/phase-8f-report.md`); Phase 8E launch-blocker work done (`docs/deploy/phase-8e-launch-blockers.md`); Phase 8D: release gate in `docs/deploy/production-release-readiness.md`. Pilot UAT passed (`docs/deploy/final-user-acceptance-report.md`).
 
 | Item | State |
 |---|---|
@@ -56,6 +56,8 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**29 Nov (Phase 8F):** consent tool deployed to the PILOT only: image `traced-api:e035127`, migration 0012 on `traced_preview` (production `traced` still 0001–0011). Pilot backup `db/preview/traced_preview-20261129T055637Z.dump.gpg`. Deployed journey 61/61; consent tool server tests (`vm_24`) 0 failures (synthetic docs effective 2027-10-25, invisible to pilot users). Rollback: `vm_23_preview_set_ref.sh 15fb0fe`. Alerts: subscription still PENDING (owner must click the Oracle email); 7/7 alarms enabled. Instruction-trigger analysis and Option A/B comparison: `docs/deploy/phase-8f-report.md`. Next: owner confirms the alert email and chooses the identity-verification option.
+
 **28 Nov (Phase 8E):** consent publishing tool built (`publish-consent` CLI, migration 0012, `vm_21_publish_consent.sh`, `upload-consent-release.sh`, owner guide `docs/deploy/consent-publishing.md`); tests **314/314**. NOT on the server: a new image + migration 0012 on `traced_preview`/`traced` need the owner's authorisation. Instruction publishing verified (existing mechanism). Identity-verification proposal `docs/identity-verification-staff-led-proposal.md` awaits approval. Oracle alert confirmation re-sent 18:28 Riyadh (subscription still PENDING; after the owner confirms: check ACTIVE + publish one test message). DNS records, audit plan, lab decision, MFA export test: `docs/deploy/phase-8e-launch-blockers.md`. Nothing switched; gate on; no IAM change.
 
 **28 Nov (Phase 8D, release preparation):** `docs/deploy/production-release-readiness.md` is the release gate. Production DB `traced` inspected read-only (`vm_20_prod_db_inspect.sh`): migrations 0001–0011, roles least-privilege, 0 data rows, audit chain intact. Findings: (1) no upload path for approved consent texts (only the dev seed); proposed `publish-consent` CLI, about 4 h, awaiting approval; (2) alarm email subscription still PENDING (no alerts delivered) until the owner confirms the Oracle email at info@karamaitco.com; (3) DNS: root SPF and Google DKIM missing, DMARC p=none; (4) audit bucket retention 400 days unlocked, in the TRACED compartment (operators could remove it); proposal for TRACED-Audit in §9. Homepage header video replaced and deployed (`55a17fa`, `dpl_6X3UnK4K7FGhFG9CWBoAaHqmuJi9`). Nothing switched: gate on, API preview on `traced_preview`. Next: owner decisions in §11/§13.3; stop before the production switch.

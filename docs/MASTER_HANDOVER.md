@@ -18,6 +18,8 @@ Customer registration, secure QR and chain-of-custody platform for TRACED (Linus
 | 5 | Trusted-proxy fix; admin portal (MFA, dashboard, audited search/records, transfers, cancellation, corrections, customer lock, QR, staff, branches, instruction drafts/publish, email monitor, audit viewer, operational CSV); migration 0008 | `phase-5-report.md` |
 
 ## 3. Current phase
+**Phase 8F (29 Nov):** pilot API on `e035127` with migration 0012 (`traced_preview` only); production unchanged. `docs/deploy/phase-8f-report.md`.
+
 **Phase 8E (28 Nov):** consent publishing tool built and tested (not deployed); proposals for identity verification and audit protection, DNS and alert steps in `docs/deploy/phase-8e-launch-blockers.md`.
 
 **Phase 8D (28 Nov):** release preparation complete; `docs/deploy/production-release-readiness.md` lists every outstanding requirement. Not ready for real patients until approved consents (plus a small upload tool), approved instructions, an identity-verification method, the Resend privacy approval, the branch list, named admins, device tests and the alarm subscription are done.

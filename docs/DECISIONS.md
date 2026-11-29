@@ -39,6 +39,7 @@ Last updated: 2026-11-26 (Phase 5 approved and implemented). Only **Approved** i
 | A33 | Restricted pilot only: two-step verification optional for sign-in (`PILOT_MFA_OPTIONAL`, refused in production); fresh MFA kept for personal-data export and other sensitive operations; the MFA super admin UAT test skipped at the owner's request (28 Nov). The export step-up was **not** relaxed | Owner, 2026-11-28 |
 | A34 | Phase 8D: scope frozen; production switch, gate removal, real registration and collection only after explicit final approval. Proposals awaiting approval: consent release CLI (§4.3), identity-verification option (§5), TRACED-Audit compartment and lock timing (§9) | Owner, 2026-11-28 |
 | A35 | Phase 8E (owner): consent publishing as a server-side command (no UI), built with migration 0012; reuse the existing instruction publishing; staff-led identity verification to be reviewed as a proposal first (not implemented); audit compartment/IAM/lock need separate approval | Owner, 2026-11-28 |
+| A36 | Phase 8F (owner): consent tool deployed to the restricted pilot only (migration 0012 on `traced_preview`); production migration later with separate authorisation; single designated laboratory kept; Option A (blind match) under consideration, not approved for development | Owner, 2026-11-28/29 |
 | A19 | Client IP: count trusted proxy hops from the right (`TRUSTED_PROXY_HOPS`, optional CIDRs / proxy secret); production must set it explicitly | Phase 5 milestone 1 |
 
 ## Proposed / awaiting approval
