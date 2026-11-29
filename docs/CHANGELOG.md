@@ -1,5 +1,8 @@
 # TRACED: Changelog
 
+## 2026-11-29: Phase 9 Stage B (pilot only)
+- Birth month/year without a day and optional mobile behind `PILOT_REGISTRATION_PHASE9`; migration 0013 (additive) on `traced_preview` only; conservative age rule; portal month/year selector EN/AR; approximate-age display; 9 tests.
+
 ## 2026-11-29: Phase 9 Stage A deployed
 - Published to www (`dpl_EuBXRicYe1JFZFzosPEtQrNh72Hk`); pilot backend `traced-api:19ca030`; read-only helpers `vm_25_account_status.sh`, `vm_26_email_template_check.sh`.
 
