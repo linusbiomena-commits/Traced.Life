@@ -1,5 +1,8 @@
 # TRACED: Changelog
 
+## 2026-11-29: Phase 9 Stage C/D design
+- Pilot month/year journey 21/21; consolidated Stage C/D design and Wareed branch directory (83 entries) for owner approval. No code changes.
+
 ## 2026-11-29: Phase 9 Stage B (pilot only)
 - Birth month/year without a day and optional mobile behind `PILOT_REGISTRATION_PHASE9`; migration 0013 (additive) on `traced_preview` only; conservative age rule; portal month/year selector EN/AR; approximate-age display; 9 tests.
 
