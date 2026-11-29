@@ -18,8 +18,8 @@
 | Item | Value |
 |---|---|
 | Git | `55a17fa` (homepage header video) on `a9246d8` (final UAT); this report is committed on top. Pushed to `origin/feature/traced-portal` |
-| Vercel production | `dpl_6X3UnK4K7FGhFG9CWBoAaHqmuJi9` (commit `55a17fa`) on www.tracedmena.life. Previous good deployment: `dpl_4i8NKsJdmxZMZU5Uc7A8WHFCKrze` (`fddcc9c`). Public-only checkpoint: `dpl_9WTxpjM6hhSyzXJjHX8RKw8vpF9n` |
-| API (Oracle `traced-app-1`) | **29 Nov (Phase 8F):** image `traced-api:e035127`, `MODE=preview`, `DB=traced_preview`. Migrations: `traced_preview` **0001–0012**, `traced` **0001–0011** (production untouched). Rollback image `15fb0fe` kept |
+| Vercel production | **`dpl_EuBXRicYe1JFZFzosPEtQrNh72Hk` (commit `19ca030`, Phase 9 Stage A)** on www.tracedmena.life. Rollback: `dpl_6X3UnK4K7FGhFG9CWBoAaHqmuJi9` (`55a17fa`); earlier `dpl_4i8NKsJdmxZMZU5Uc7A8WHFCKrze` (`fddcc9c`). Public-only checkpoint: `dpl_9WTxpjM6hhSyzXJjHX8RKw8vpF9n` |
+| API (Oracle `traced-app-1`) | **29 Nov (Phase 9 Stage A):** image `traced-api:19ca030` (was `e035127`), `MODE=preview`, `DB=traced_preview`. Migrations: `traced_preview` **0001–0012**, `traced` **0001–0011** (production untouched). Rollback image `15fb0fe` kept |
 | Tests | unit/integration **314/314** (Phase 8E); deployed API journey **61/61**; real-browser UAT for all six roles passed |
 
 ## 1. Completed features (approved scope)

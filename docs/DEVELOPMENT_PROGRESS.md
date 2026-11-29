@@ -16,7 +16,7 @@ Last updated: 2026-11-28 (Phase 8: restricted pilot live; final UAT passed).
 | 8 | Production infrastructure and deployment | Oracle server + DB (8A/8B) done; **8C restricted preview live**: HTTPS API, Resend, jobs, monitoring, Vercel preview (proxy secret pending); production switch after the release gate | `docs/deploy/phase-8c-report.md`, `oci-hosting-report.md` |
 
 ## Current phase
-**Phase 9 (29 Nov):** Stage A (brand, footer, Arabic-only landing, cards, branded emails) built and tested locally; not deployed. Stages B–E pending (`docs/phase-9-impact-assessment.md`).
+**Phase 9 (29 Nov):** Stage A (brand, footer, Arabic-only landing, cards, branded emails) **deployed 29 Nov** (www + pilot backend `19ca030`). Stages B–E pending (`docs/phase-9-impact-assessment.md`).
 
 **Phase 8F (29 Nov):** consent tool deployed and tested on the pilot; identity-verification approach awaits the owner (`docs/deploy/phase-8f-report.md`).
 
