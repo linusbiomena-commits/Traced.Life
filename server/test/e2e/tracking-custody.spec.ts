@@ -10,6 +10,7 @@ import { createStaffAccount } from '../../src/modules/accounts/accounts.service.
 import { MemoryMailer } from '../../src/modules/mail/mailer.ts';
 import type { RoleKey } from '../../src/modules/rbac/catalogue.ts';
 import { decodeQrPng } from '../helpers/registration.ts';
+import { makePdf } from '../helpers/pdf.ts';
 import { cameraPage } from './fake-camera.ts';
 import { noHorizontalScroll, PASSWORD, signUpAndSignIn, uniqueEmail } from './helpers.ts';
 import { saveScreenshot } from './redact-qr.ts';
@@ -179,10 +180,32 @@ test('full chain of custody: collection → label → package → dispatch → l
   await shot(lab.page, 'b05-lab-receipt');
   await receipt.getByRole('button', { name: 'Confirm' }).click();
   await expect(lab.page.getByText('Recorded: Received by laboratory.')).toBeVisible();
-  for (const label of ['Start analysis', 'Complete analysis', 'Mark report available']) {
+  for (const label of ['Start analysis', 'Complete analysis']) {
     const f = lab.page.locator('form').filter({ has: lab.page.getByRole('button', { name: label }) });
     await f.getByRole('checkbox').check();
     await f.getByRole('button', { name: label }).click();
+    await expect(lab.page.getByText(/^Recorded:/)).toBeVisible();
+  }
+  // Phase 9 Package 1: upload the completed (synthetic, coded) PDF report.
+  const up = lab.page.locator('form').filter({ has: lab.page.getByRole('heading', { name: 'Upload the completed report (PDF)' }) });
+  await up.getByLabel('Confirm Kit ID').fill('TRC-SA-01/26-99999-S01');
+  await up.getByLabel('Laboratory test ID').fill('LB000149EXP');
+  await up.getByLabel('Report date').fill(new Date(Date.now() + 3 * 3600 * 1000).toISOString().slice(0, 10));
+  await up.getByRole('group', { name: /physician review/ }).getByLabel('No').check();
+  await up.getByRole('group', { name: /toxic element/ }).getByLabel('No').check();
+  await up.getByLabel('PDF file').setInputFiles({ name: 'coded-report-LB000149EXP.pdf', mimeType: 'application/pdf', buffer: makePdf() });
+  await up.getByRole('button', { name: 'Upload report' }).click();
+  await expect(up.getByText('The Kit ID you typed does not match this sample.')).toBeVisible(); // wrong Kit ID is refused
+  await up.getByLabel('Confirm Kit ID').fill(sampleId);
+  await up.getByRole('button', { name: 'Upload report' }).click();
+  await expect(lab.page.getByText('Report version 1 received: Validated.')).toBeVisible({ timeout: 30_000 });
+  await expect(lab.page.getByText('Current report: version 1 (Validated).')).toBeVisible();
+  await expect(lab.page.getByText('Danah')).toHaveCount(0);
+  await shot(lab.page, 'b06a-lab-report-uploaded');
+  {
+    const f = lab.page.locator('form').filter({ has: lab.page.getByRole('button', { name: 'Mark report available' }) });
+    await f.getByRole('checkbox').check();
+    await f.getByRole('button', { name: 'Mark report available' }).click();
     await expect(lab.page.getByText(/^Recorded:/)).toBeVisible();
   }
   await expect(lab.page.locator('.p-badge').filter({ hasText: 'Report available' })).toBeVisible();
@@ -206,6 +229,14 @@ test('full chain of custody: collection → label → package → dispatch → l
   await expect(admin.page.getByText('SMSA-0001-TEST').first()).toBeVisible();
   await expect(admin.page.getByText('First label was smudged')).toBeVisible();
   await shot(admin.page, 'b08-admin-sample-record');
+  // Phase 9 Package 1: report status for administrators; no way to open the file.
+  await admin.page.goto(`/traced/admin/lab-reports/?status=validated`);
+  await expect(admin.page.getByRole('heading', { name: 'Laboratory reports' })).toBeVisible();
+  await expect(admin.page.getByText('Report files cannot be opened or downloaded here.')).toBeVisible();
+  await expect(admin.page.locator('table').getByText(sampleId)).toBeVisible();
+  await expect(admin.page.locator('table').getByText('Validated')).toBeVisible();
+  await expect(admin.page.getByRole('link', { name: /download|open/i })).toHaveCount(0);
+  await shot(admin.page, 'b08a-admin-lab-reports');
   for (const c of [cust, staff, lab, admin]) await c.ctx.close();
 });
 

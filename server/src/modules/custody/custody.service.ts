@@ -9,6 +9,7 @@ import { buildLink } from '../auth/links.ts';
 import { enqueueEmail } from '../mail/outbox.ts';
 import { issueCustomerQr } from '../qr/qr.service.ts';
 import { ageParts, riyadhToday } from '../registrations/rules.ts';
+import { latestReportSummary } from '../reports/reports.service.ts';
 import { parseSampleCode, sampleTokenHmac } from './sample-qr.ts';
 
 // Chain of custody for physical samples (Phase 6).
@@ -160,11 +161,12 @@ export async function labSampleView(db: Queryable, s: SampleRow) {
   return {
     ...core(s), patientAge: labAge(s.dob), patientGender: s.gender === 'male' || s.gender === 'female' ? s.gender : null,
     dispatch: f.dispatch, receipt: f.receipt, rejection: f.rejection, steps: f.steps, allowedActions: allowedActions('laboratory', s.status),
+    report: await latestReportSummary(db, s.id), // Phase 9 Package 1: upload status only (version, status, time)
   };
 }
 
 export const STAFF_SAMPLE_KEYS = ['allowedActions', 'branch', 'collectedAt', 'dispatch', 'id', 'patientAge', 'patientGender', 'sampleId', 'sampleType', 'status', 'statusChangedAt', 'steps', 'trackingId'];
-export const LAB_SAMPLE_KEYS = ['allowedActions', 'branch', 'collectedAt', 'dispatch', 'id', 'patientAge', 'patientGender', 'receipt', 'rejection', 'sampleId', 'sampleType', 'status', 'statusChangedAt', 'steps', 'trackingId'];
+export const LAB_SAMPLE_KEYS = ['allowedActions', 'branch', 'collectedAt', 'dispatch', 'id', 'patientAge', 'patientGender', 'receipt', 'rejection', 'report', 'sampleId', 'sampleType', 'status', 'statusChangedAt', 'steps', 'trackingId'];
 
 function invalid(code: string, message: string) {
   return new AppError(422, code, message);

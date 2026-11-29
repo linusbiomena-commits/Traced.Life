@@ -34,6 +34,11 @@ export const PERMISSIONS = [
   'form.approve',
   'consent.manage',
   'instructions.draft',
+  // Phase 9 Package 1 (migration 0014): laboratory PDF reports.
+  'report.upload',
+  'report.view_status',
+  'report.manage',
+  'report.correct',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -47,9 +52,9 @@ const ADMIN_COMMON: Permission[] = [
 export const ROLE_PERMISSIONS: Record<RoleKey, Permission[]> = {
   customer: ['registration.create_own', 'registration.read_own'],
   collection_staff: ['collection.scan', 'collection.collect', 'custody.record_branch'],
-  lab_operator: ['custody.record_lab'],
-  admin: ADMIN_COMMON,
-  super_admin: [...ADMIN_COMMON, 'report.export_pii', 'admin.manage', 'form.approve', 'consent.manage'],
+  lab_operator: ['custody.record_lab', 'report.upload'],
+  admin: [...ADMIN_COMMON, 'report.view_status', 'report.manage'],
+  super_admin: [...ADMIN_COMMON, 'report.export_pii', 'admin.manage', 'form.approve', 'consent.manage', 'report.view_status', 'report.manage', 'report.correct'],
   auditor: ['audit.read', 'stats.read', 'report.export'],
 };
 

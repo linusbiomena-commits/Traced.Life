@@ -54,6 +54,8 @@ const ACCESS = {
   // Phase 7: audit integrity and personal-data export.
   'admin-integrity': 'admin',
   'admin-exports': 'admin',
+  // Phase 9 Package 1: laboratory PDF report status (no file access).
+  'admin-lab-reports': 'admin',
 };
 
 // Admin navigation: each item appears only for a permission the account holds. The server checks
@@ -62,6 +64,7 @@ export const ADMIN_NAV = [
   ['admin-dashboard', 'admin.nav.dashboard', ['stats.read']],
   ['admin-registrations', 'admin.nav.registrations', ['registration.read_full']],
   ['admin-samples', 'admin.nav.samples', ['registration.read_full']],
+  ['admin-lab-reports', 'admin.nav.labReports', ['report.view_status']],
   ['admin-staff', 'admin.nav.staff', ['staff.manage', 'admin.manage']],
   ['admin-branches', 'admin.nav.branches', ['branch.manage']],
   ['admin-instructions', 'admin.nav.instructions', ['instructions.draft']],

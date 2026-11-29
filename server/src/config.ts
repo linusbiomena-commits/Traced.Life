@@ -56,6 +56,18 @@ const schema = z.object({
   // Phase 6 customer status emails (sample received, report available, recollection required).
   // Off by default until the wording is approved; the dashboard timeline works either way.
   CUSTOMER_STATUS_EMAILS: bool.default(false),
+  // Phase 9 Package 1 (B6/B7/B8, restricted pilot only): laboratory PDF upload into encrypted storage on the
+  // server's own disk. Refused in production: real reports need the approved Oracle bucket (B11).
+  PILOT_REPORTS: bool.default(false),
+  REPORT_STORAGE_DIR: z.string().default('.dev-reports'),
+  REPORT_MAX_MB: z.coerce.number().int().min(1).max(25).default(25),
+  // Uploads are refused when the store would exceed this size, or when the disk would keep less than
+  // REPORT_MIN_FREE_DISK_MB free, so reports can never fill the disk PostgreSQL and the API live on.
+  REPORT_STORAGE_QUOTA_MB: z.coerce.number().int().min(10).max(200000).default(2048),
+  REPORT_MIN_FREE_DISK_MB: z.coerce.number().int().min(100).max(200000).default(4096),
+  // ClamAV daemon (clamd) for the virus scan; when unset or unreachable, uploads stay quarantined.
+  CLAMD_HOST: z.string().max(200).optional(),
+  CLAMD_PORT: z.coerce.number().int().min(1).max(65535).default(3310),
   // Phase 7: Cloud Scheduler may call /internal/* with a Google-signed OIDC token instead of (or
   // as well as) the shared secret. Audience = the service URL; the token must come from this SA.
   SCHEDULER_OIDC_AUDIENCE: z.url().optional(),
@@ -97,6 +109,8 @@ export type Config = {
   /** Phase 9 Stage B: birth month/year and optional mobile at registration (pilot only). */
   registrationPhase9?: boolean;
   customerStatusEmails?: boolean;
+  /** Phase 9 Package 1: laboratory PDF reports (pilot storage). Undefined = feature off. */
+  reports?: { dir: string; maxBytes: number; quotaBytes: number; minFreeBytes: number; clamd?: { host: string; port: number } };
   schedulerOidcAudience?: string;
   schedulerOidcServiceAccount?: string;
   auditCheckpointKey?: string;
@@ -124,6 +138,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (e.DEV_IDENTITY_VERIFICATION) throw new Error('DEV_IDENTITY_VERIFICATION must never be enabled in production');
     if (e.MAIL_CAPTURE_DOMAINS?.trim()) throw new Error('MAIL_CAPTURE_DOMAINS is for the restricted preview only, never production');
     if (e.PILOT_REGISTRATION_PHASE9) throw new Error('PILOT_REGISTRATION_PHASE9 is for the restricted pilot only; the approved consent pack requires a full date of birth and a mobile number');
+    if (e.PILOT_REPORTS) throw new Error('PILOT_REPORTS is for the restricted pilot only (synthetic reports on the server disk); production reports need the approved private bucket');
     if (e.PILOT_MFA_OPTIONAL) throw new Error('PILOT_MFA_OPTIONAL is for the restricted pilot only; production requires two-step verification for privileged roles');
     // Production must state its proxy chain explicitly; a guessed value either trusts forgeable
     // headers or puts every client into one rate-limit bucket.
@@ -170,6 +185,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     pilotMfaOptional: e.NODE_ENV !== 'production' && e.PILOT_MFA_OPTIONAL,
     registrationPhase9: e.NODE_ENV !== 'production' && e.PILOT_REGISTRATION_PHASE9,
     customerStatusEmails: e.CUSTOMER_STATUS_EMAILS,
+    reports: e.NODE_ENV !== 'production' && e.PILOT_REPORTS ? {
+      dir: e.REPORT_STORAGE_DIR, maxBytes: e.REPORT_MAX_MB * 1024 * 1024, quotaBytes: e.REPORT_STORAGE_QUOTA_MB * 1024 * 1024,
+      minFreeBytes: e.REPORT_MIN_FREE_DISK_MB * 1024 * 1024, ...(e.CLAMD_HOST ? { clamd: { host: e.CLAMD_HOST, port: e.CLAMD_PORT } } : {}),
+    } : undefined,
     schedulerOidcAudience: e.SCHEDULER_OIDC_AUDIENCE,
     schedulerOidcServiceAccount: e.SCHEDULER_OIDC_SERVICE_ACCOUNT,
     auditCheckpointKey: e.AUDIT_CHECKPOINT_KEY,

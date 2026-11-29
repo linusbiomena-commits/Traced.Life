@@ -31,6 +31,7 @@ install -d -m 700 /etc/traced
 install -d -m 750 -o 1000 -g 1000 /var/lib/traced/checkpoints   # uid 1000 = "node" in the image
 install -d -m 700 /var/lib/traced/caddy
 install -d -m 750 -o 1000 -g 1000 /var/lib/traced/devmail   # preview-only captured synthetic mail
+install -d -m 700 -o 1000 -g 1000 /var/lib/traced/reports   # preview-only encrypted synthetic PDF reports (Phase 9)
 
 cat > /etc/traced/api.conf <<EOF
 VAULT=$VAULT
@@ -87,6 +88,13 @@ umask 077
     echo "PILOT_MFA_OPTIONAL=true"
     # Owner request (29 Nov 2026, Phase 9 Stage B): birth month/year and optional mobile in the pilot; refused in production.
     echo "PILOT_REGISTRATION_PHASE9=true"
+    # Owner approval B6/B8 (29 Nov 2026): synthetic PDF reports in encrypted storage on this server; refused in production.
+    # Needs the ClamAV container from vm_29_pilot_reports.sh (without it, uploads stay quarantined).
+    echo "PILOT_REPORTS=true"
+    echo "REPORT_STORAGE_DIR=/var/lib/traced/reports"
+    echo "REPORT_STORAGE_QUOTA_MB=2048"
+    echo "REPORT_MIN_FREE_DISK_MB=4096"
+    echo "CLAMD_HOST=traced-clamav"
   fi
   # Chain: browser -> Vercel (adds x-traced-proxy-auth) -> Caddy -> API. Two proxy hops.
   echo "TRUSTED_PROXY_HOPS=2"
@@ -146,7 +154,7 @@ ExecStartPre=-/usr/bin/docker network create traced-edge
 ExecStartPre=-/usr/bin/docker rm -f traced-api traced-caddy
 ExecStart=/usr/bin/docker run -d --name traced-api --restart unless-stopped --network traced-db \
   --env-file /run/traced/api.env --read-only --tmpfs /tmp --memory 768m \
-  -v /var/lib/traced/checkpoints:/var/lib/traced/checkpoints -v /var/lib/traced/devmail:/var/lib/traced/devmail traced-api:${REF}
+  -v /var/lib/traced/checkpoints:/var/lib/traced/checkpoints -v /var/lib/traced/devmail:/var/lib/traced/devmail -v /var/lib/traced/reports:/var/lib/traced/reports traced-api:${REF}
 ExecStart=/usr/bin/docker network connect traced-edge traced-api
 ExecStart=/usr/bin/docker run -d --name traced-caddy --restart unless-stopped --network traced-edge \
   -p 80:80 -p 443:443 --env-file /run/traced/caddy.env -v /etc/traced/Caddyfile:/etc/caddy/Caddyfile:ro -v /var/lib/traced/caddy:/data \

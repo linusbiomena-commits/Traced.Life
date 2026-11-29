@@ -34,6 +34,7 @@ export const PAGES = {
   'admin-settings': 'admin/settings/',
   'admin-integrity': 'admin/audit-integrity/',
   'admin-exports': 'admin/exports/',
+  'admin-lab-reports': 'admin/lab-reports/',
   'sample-info': 's/',
   'staff-samples': 'staff/samples/',
   'staff-label': 'staff/label/',

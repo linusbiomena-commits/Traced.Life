@@ -59,8 +59,11 @@ GRANT SELECT ON roles, permissions, role_permissions, schema_migrations TO trace
 GRANT SELECT, INSERT, UPDATE ON
   users, sessions, auth_tokens, collection_branches, patients, registrations, tracking_sequences,
   customer_qr_tokens, staff_branch_assignments, email_outbox, collection_sessions, samples,
-  collection_instruction_drafts
+  collection_instruction_drafts, report_upload_sessions
 TO traced_app;
+-- Phase 9 Package 1 (0014): report rows change status only; a trigger freezes every evidence column and
+-- refuses DELETE/TRUNCATE.
+GRANT SELECT, INSERT, UPDATE ON report_files TO traced_app;
 
 -- 3. Rows the code deletes by design: expired rate-limit windows, replaced recovery codes,
 --    removed role grants.
@@ -88,7 +91,7 @@ GRANT EXECUTE ON FUNCTION patient_birth_text(date, smallint, smallint, text) TO 
 -- Trigger functions are invoked by the trigger mechanism; EXECUTE is still checked for them.
 GRANT EXECUTE ON FUNCTION set_updated_at(), reject_modification(), audit_logs_chain(), consent_documents_freeze(),
   customer_qr_tokens_guard(), collection_instructions_freeze(), collection_instruction_drafts_freeze(),
-  samples_guard(), sample_qr_tokens_guard() TO traced_app;
+  samples_guard(), sample_qr_tokens_guard(), report_files_freeze() TO traced_app;
 
 -- 5. Read-only role: operational, non-personal tables. Extend deliberately and document it.
 GRANT SELECT ON collection_branches, tracking_sequences, audit_checkpoints, audit_verifications TO traced_readonly;

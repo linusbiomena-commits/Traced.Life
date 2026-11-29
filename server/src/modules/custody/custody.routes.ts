@@ -12,6 +12,7 @@ import {
   recordCustodyAction, recordLabelPrint, REJECTION_REASONS, resolveSample, SAMPLE_STATUSES, staffSampleView, type CustodyAction,
 } from './custody.service.ts';
 import { activeSampleToken, sampleQrUrl } from './sample-qr.ts';
+import { CHUNK_BYTES } from '../reports/reports.service.ts';
 
 const uuid = z.uuid();
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
@@ -124,7 +125,12 @@ export function labRoutes(deps: Deps) {
   r.get('/me', lab, async (c) => {
     const s = c.get('session')!;
     const { rows } = await db.query<{ full_name: string | null }>('SELECT full_name FROM users WHERE id = $1', [s.userId]);
-    return c.json({ operator: { name: rows[0]?.full_name ?? null, email: s.email, locale: s.locale } });
+    const reports = deps.config.reports;
+    return c.json({
+      operator: { name: rows[0]?.full_name ?? null, email: s.email, locale: s.locale },
+      // Phase 9 Package 1: whether this operator can upload PDF reports here, and the limits.
+      reportUpload: reports && s.permissions.has('report.upload') ? { maxBytes: reports.maxBytes, chunkBytes: CHUNK_BYTES } : null,
+    });
   });
 
   /** Expected incoming samples, samples in the laboratory, and today's figures. Operational data only. */

@@ -3,6 +3,7 @@ import { h, mount, nextId } from '../core/dom.js';
 import { formatAge, formatDateTime, t } from '../core/i18n.js';
 import { alertBox, errorMessage, focusTitle, pageHeading, setBusy } from '../core/ui.js';
 import { branchShort, newKey, sampleBadge, sampleScanner, stepsList } from './sample-common.js';
+import { reportUploadSection } from './lab-report-upload.js';
 
 const REASONS = ['damaged_packaging', 'missing_sample', 'unreadable_label', 'identification_mismatch', 'insufficient_sample', 'other'];
 
@@ -12,6 +13,8 @@ const REASONS = ['damaged_packaging', 'missing_sample', 'unreadable_label', 'ide
 // years, ≈ when only the birth month is known) and gender are shown (Phase 9 D12).
 export default async function render({ app }) {
   const current = h('div');
+  // Phase 9 Package 1: PDF upload is offered only when the server says this operator may upload here.
+  const reportUpload = await api('GET', '/lab/me').then((r) => r.reportUpload).catch(() => null);
   let code = null;
   const scanner = sampleScanner(async (c) => {
     try {
@@ -133,6 +136,7 @@ export default async function render({ app }) {
       sample.patientAge?.approximate ? h('p', { class: 'p-small p-muted' }, t('lab.ageApproxNote')) : null,
       h('p', { class: 'p-small p-muted' }, t('lab.noPatientData')),
       forms.length ? forms : alertBox('info', null, t('lab.noAction')),
+      reportUpload && ['analysis_completed', 'report_available'].includes(sample.status) ? reportUploadSection(sample, reportUpload, (message) => api('POST', '/lab/samples/scan', { code }).then((r) => show(r.sample, message))) : null,
       h('details', { class: 'p-details' }, h('summary', {}, t('sample.history')), stepsList(sample.steps))));
   }
 

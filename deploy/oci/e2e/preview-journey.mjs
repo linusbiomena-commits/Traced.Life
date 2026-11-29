@@ -3,7 +3,7 @@
 // captured domain @preview.tracedmena.test (emails are written to files, never sent). Prints no secrets.
 import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { randomUUID, randomBytes } from 'node:crypto';
+import { createHash, randomUUID, randomBytes } from 'node:crypto';
 
 const BASE = process.env.BASE;            // http://traced-api:8080/api/v1
 const ORIGIN = process.env.ORIGIN;        // the preview origin (APP_ORIGIN)
@@ -21,6 +21,20 @@ const email = (who) => `${who}-${RUN}@${DOMAIN}`;
 const totp = (secret) => new OTPAuth.TOTP({ secret: OTPAuth.Secret.fromBase32(secret), digits: 6, period: 30, algorithm: 'SHA1' }).generate();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date());
+/** Synthetic, coded, text-only PDF (Phase 9 Package 1 upload check). */
+const journeyPdf = (text) => {
+  const NL = String.fromCharCode(10);
+  const content = `BT /F1 11 Tf 40 700 Td (${text}) Tj ET`;
+  const objs = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>',
+    '<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>',
+    `<</Length ${content.length}>>${NL}stream${NL}${content}${NL}endstream`, '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>'];
+  let out = `%PDF-1.7${NL}`; const offs = [];
+  objs.forEach((o, i) => { offs.push(out.length); out += `${i + 1} 0 obj${NL}${o}${NL}endobj${NL}`; });
+  const x = out.length;
+  out += `xref${NL}0 ${objs.length + 1}${NL}0000000000 65535 f ${NL}` + offs.map((o) => `${String(o).padStart(10, '0')} 00000 n ${NL}`).join('')
+    + `trailer${NL}<</Size ${objs.length + 1}/Root 1 0 R>>${NL}startxref${NL}${x}${NL}%%EOF${NL}`;
+  return Buffer.from(out, 'latin1');
+};
 const dob = (years) => { const [y, m, d] = today.split('-').map(Number); return new Date(Date.UTC(y - years, m - 1, d - 40)).toISOString().slice(0, 10); };
 
 class Client {
@@ -134,7 +148,7 @@ async function main() {
   ok('courier dispatch', (await act(staff.c, 'staff', scode, 'dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: `PREVIEW-${RUN}` })).status === 200);
   // Phase 9 D12: the lab single-sample view carries Patient age + Gender only (exact allowlist, no identity).
   const labScan = await lab.c.post('/lab/samples/scan', { code: scode });
-  const LAB_KEYS = 'allowedActions,branch,collectedAt,dispatch,id,patientAge,patientGender,receipt,rejection,sampleId,sampleType,status,statusChangedAt,steps,trackingId';
+  const LAB_KEYS = 'allowedActions,branch,collectedAt,dispatch,id,patientAge,patientGender,receipt,rejection,report,sampleId,sampleType,status,statusChangedAt,steps,trackingId';
   ok('D12 lab view keys are exactly the allowlist', labScan.status === 200 && Object.keys(labScan.body?.sample ?? {}).sort().join(',') === LAB_KEYS, Object.keys(labScan.body?.sample ?? {}).sort().join(','));
   ok('D12 lab sees age (whole years) and gender', labScan.body?.sample?.patientAge?.years === 7 && labScan.body?.sample?.months === undefined && labScan.body?.sample?.patientGender === 'female', JSON.stringify({ a: labScan.body?.sample?.patientAge, g: labScan.body?.sample?.patientGender }));
   const rcv = await act(lab.c, 'lab', scode, 'receive', 'dispatched', { condition: 'intact' });
@@ -145,6 +159,39 @@ async function main() {
   ok('D12 lab lists carry no age or gender', !labBodies[2].includes('patientage') && !labBodies[2].includes('patientgender') && !labBodies[3].includes('patientage') && !labBodies[3].includes('patientgender'));
   ok('analysis started', (await act(lab.c, 'lab', scode, 'start_analysis', 'received_by_laboratory')).status === 200);
   ok('analysis completed', (await act(lab.c, 'lab', scode, 'complete_analysis', 'analysis_in_progress')).status === 200);
+
+  // Phase 9 Package 1: laboratory PDF upload into encrypted pilot storage (synthetic, coded file).
+  const labMe = (await lab.c.get('/lab/me')).body;
+  ok('P1 pilot report upload is enabled for the laboratory', !!labMe?.reportUpload?.chunkBytes, JSON.stringify(labMe?.reportUpload ?? null));
+  const sampleRow = (await lab.c.post('/lab/samples/scan', { code: scode })).body?.sample;
+  const pdf = journeyPdf(`TRACED synthetic coded laboratory report ${RUN}. Result table follows.`);
+  const sha = createHash('sha256').update(pdf).digest('hex');
+  const upBody = { sampleId: sampleRow?.id, confirmKitId: sampleRow?.sampleId, labTestId: `LB${RUN}`.slice(0, 20), reportDate: today, physicianReviewRequired: false, toxicHigh: false, fileName: 'coded-report.pdf', sizeBytes: pdf.length, sha256: sha };
+  ok('P1 wrong Kit ID is refused', (await lab.c.post('/lab/reports/uploads', { ...upBody, confirmKitId: 'TRC-SA-01/26-99999-S01' })).body?.error?.code === 'KIT_ID_MISMATCH');
+  ok('P1 collection staff cannot upload', (await staff.c.post('/lab/reports/uploads', upBody)).status === 403);
+  const upStart = await lab.c.post('/lab/reports/uploads', upBody);
+  ok('P1 upload session created', upStart.status === 201, `status ${upStart.status}${upStart.body?.error ? ' ' + upStart.body.error.code : ''}`);
+  const t0 = Date.now();
+  const chunk = await lab.c.post(`/lab/reports/uploads/${upStart.body?.uploadId}/chunks`, { index: 0, data: pdf.toString('base64') });
+  ok('P1 chunk accepted', chunk.status === 200);
+  const done = await lab.c.post(`/lab/reports/uploads/${upStart.body?.uploadId}/complete`);
+  const rep = done.body?.report;
+  ok('P1 report validated (structure, privacy, virus scan)', done.status === 201 && rep?.status === 'validated' && rep?.scanStatus === 'clean' && rep?.privacyStatus === 'passed', `${rep?.status}/${rep?.scanStatus}/${rep?.privacyStatus} ${Date.now() - t0} ms`);
+  const unsafe = journeyPdf('x').toString('latin1').replace('<</Type/Catalog/Pages 2 0 R>>', '<</Type/Catalog/Pages 2 0 R/OpenAction<</S/JavaScript/JS(app.alert(1))>>>>');
+  const ub = Buffer.from(unsafe, 'latin1');
+  const us = await lab.c.post('/lab/reports/uploads', { ...upBody, replaceReason: 'Journey: unsafe file check', sizeBytes: ub.length, sha256: createHash('sha256').update(ub).digest('hex') });
+  await lab.c.post(`/lab/reports/uploads/${us.body?.uploadId}/chunks`, { index: 0, data: ub.toString('base64') });
+  const ur = await lab.c.post(`/lab/reports/uploads/${us.body?.uploadId}/complete`);
+  ok('P1 PDF with JavaScript refused and not stored', ur.body?.error?.code === 'PDF_REJECTED' && (ur.body?.error?.details?.reasons ?? []).includes('javascript'));
+  const afterScan = (await lab.c.post('/lab/samples/scan', { code: scode })).body?.sample;
+  ok('P1 lab view shows upload status, still only age + gender', afterScan?.report?.status === 'validated' && Object.keys(afterScan ?? {}).sort().join(',') === LAB_KEYS);
+  const adminList = await sa.c.get('/admin/lab-reports');
+  const adminRow = adminList.body?.items?.find((x) => x.id === rep?.id);
+  ok('P1 admin sees report status and metadata', adminList.status === 200 && adminRow?.status === 'validated' && adminRow?.sha256 === sha);
+  const adminBodies = JSON.stringify([adminList.body, (await sa.c.get(`/admin/lab-reports/${rep?.id}`)).body, (await sa.c.get('/admin/lab-reports/storage')).body]);
+  ok('P1 admin responses carry no file content, path or patient data', !/JVBER|%PDF|storage_key|files\/|Preview Child|Preview Parent/.test(adminBodies));
+  ok('P1 storage usage reported with quota and free-space floor', (await sa.c.get('/admin/lab-reports/storage')).body?.storage?.quotaBytes > 0);
+  ok('P1 laboratory cannot use the admin report routes', (await lab.c.get('/admin/lab-reports')).status === 403);
   ok('report availability status set (status only)', (await act(lab.c, 'lab', scode, 'report_available', 'analysis_completed', { reportDeliveryConfirmed: true })).body?.status === 'report_available');
   const custView = await cust.get(`/me/registrations/${regId}`);
   ok('customer sees progress', custView.status === 200 && JSON.stringify(custView.body).includes('report_available'));

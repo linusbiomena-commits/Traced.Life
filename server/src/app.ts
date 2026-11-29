@@ -1,4 +1,4 @@
-import { Hono, type ErrorHandler } from 'hono';
+import { Hono, type Context, type ErrorHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
 import { secureHeaders } from 'hono/secure-headers';
@@ -15,6 +15,8 @@ import { meRoutes } from './modules/registrations/me.routes.ts';
 import { staffRoutes } from './modules/qr/staff.routes.ts';
 import { labRoutes, staffCustodyRoutes } from './modules/custody/custody.routes.ts';
 import { internalRoutes } from './modules/mail/internal.routes.ts';
+import { adminLabReportRoutes, labReportRoutes } from './modules/reports/reports.routes.ts';
+import { CHUNK_BODY_LIMIT } from './modules/reports/reports.service.ts';
 
 export const errorHandler: ErrorHandler<AppEnv> = (err, c) => {
   const requestId = c.get('requestId');
@@ -47,13 +49,12 @@ export function createApi(deps: Deps): Hono<AppEnv> {
     await next();
     c.header('Cache-Control', 'no-store');
   });
-  api.use(
-    '*',
-    bodyLimit({
-      maxSize: 32 * 1024,
-      onError: (c) => c.json({ error: { code: 'PAYLOAD_TOO_LARGE', message: 'Request body is too large.' } }, 413),
-    }),
-  );
+  const tooLarge = (c: Context) => c.json({ error: { code: 'PAYLOAD_TOO_LARGE', message: 'Request body is too large.' } }, 413);
+  const smallBody = bodyLimit({ maxSize: 32 * 1024, onError: tooLarge });
+  // Phase 9 Package 1: only report upload chunks (base64 JSON, ≤ 2 MiB of file each) may be larger.
+  const chunkBody = bodyLimit({ maxSize: CHUNK_BODY_LIMIT, onError: tooLarge });
+  const CHUNK_PATH = /^\/api\/v1\/lab\/reports\/uploads\/[0-9a-f-]{36}\/chunks$/;
+  api.use('*', (c, next) => (c.req.method === 'POST' && CHUNK_PATH.test(c.req.path) ? chunkBody(c, next) : smallBody(c, next)));
   api.use('*', sessionLoader(deps));
   api.use('*', csrfProtection(deps));
 
@@ -80,6 +81,8 @@ export function createApi(deps: Deps): Hono<AppEnv> {
   api.route('/staff', staffRoutes(deps));
   api.route('/staff', staffCustodyRoutes(deps));
   api.route('/lab', labRoutes(deps));
+  api.route('/lab', labReportRoutes(deps));
+  api.route('/admin', adminLabReportRoutes(deps));
   api.route('/internal', internalRoutes(deps));
 
   api.onError(errorHandler);

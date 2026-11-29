@@ -35,6 +35,7 @@ const PAGES = {
   'admin-settings': () => import('./pages/admin-settings.js'),
   'admin-integrity': () => import('./pages/admin-integrity.js'),
   'admin-exports': () => import('./pages/admin-exports.js'),
+  'admin-lab-reports': () => import('./pages/admin-lab-reports.js'),
   'sample-info': () => import('./pages/sample-info.js'),
   'staff-samples': () => import('./pages/staff-samples.js'),
   'staff-label': () => import('./pages/sample-label.js'),

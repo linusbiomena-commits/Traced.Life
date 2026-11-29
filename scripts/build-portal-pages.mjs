@@ -56,6 +56,7 @@ export const PAGES = [
   { id: 'admin-samples', dir: 'admin/samples', title: { en: 'Samples', ar: 'العينات' } },
   { id: 'admin-sample', dir: 'admin/sample', title: { en: 'Sample record', ar: 'سجل العينة' } },
   { id: 'admin-sample-label', dir: 'admin/sample-label', title: { en: 'Sample label', ar: 'ملصق العينة' } },
+  { id: 'admin-lab-reports', dir: 'admin/lab-reports', title: { en: 'Laboratory reports', ar: 'تقارير المختبر' } },
 ];
 
 const TEXT = {
