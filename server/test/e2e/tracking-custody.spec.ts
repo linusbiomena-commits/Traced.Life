@@ -164,7 +164,15 @@ test('full chain of custody: collection → label → package → dispatch → l
   await expect(lab.page.getByRole('heading', { name: sampleId })).toBeVisible({ timeout: 20_000 }); // camera decode (as in the staff tests)
   await expect(lab.page.locator('video')).toBeHidden(); // camera released after the read
   await expect(lab.page.getByText('Danah')).toHaveCount(0);
-  await expect(lab.page.getByText('Female')).toHaveCount(0); // no patient data for the lab
+  await expect(lab.page.getByText('Alqahtani')).toHaveCount(0);
+  // Phase 9 D12: the lab sees the age (whole years) and sex at birth only, never a birth date or year.
+  const labFacts = lab.page.locator('dl.p-dl');
+  await expect(labFacts).toContainText('Sex at birth');
+  await expect(labFacts).toContainText('Female');
+  await expect(labFacts).toContainText('Patient age');
+  const birthYear = String(new Date().getUTCFullYear() - 7);
+  await expect(lab.page.locator('main')).not.toContainText(birthYear);
+  await expect(lab.page.locator('main')).not.toContainText('-02-14');
   const receipt = lab.page.locator('form').filter({ has: lab.page.getByRole('heading', { name: 'Receipt' }) });
   await receipt.getByLabel('Intact', { exact: true }).check();
   await receipt.getByRole('checkbox').check();

@@ -1,5 +1,10 @@
 # TRACED: Changelog
 
+## 2026-11-29: Phase 9 D12, lab age + sex at birth (local, pushed, NOT deployed)
+- `labSampleView` adds `patientAge` (whole years only, `approximate` for birth-month records) and `sexAtBirth`; `LAB_SAMPLE_KEYS` updated. Dashboard/history unchanged (no age/sex).
+- Lab scan page shows "Patient age" (≈ when approximate, with an explanatory note) and "Sex at birth"; privacy line rewritten (EN/AR). No migration.
+- Tests: 3 new (month-only approximation, restricted-field canary across all lab endpoints, unauthorised roles); existing lab and e2e assertions updated. 328/328, e2e 32/32.
+
 ## 2026-11-29: Phase 9 Stage C/D design
 - Pilot month/year journey 21/21; consolidated Stage C/D design and Wareed branch directory (83 entries) for owner approval. No code changes.
 

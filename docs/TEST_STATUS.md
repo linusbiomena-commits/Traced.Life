@@ -7,6 +7,7 @@ Last updated: **2026-11-28**, final pilot UAT, Windows 11, Node 22.
 | Check | Command | Result |
 |---|---|---|
 | TypeScript | `npm run typecheck` | clean |
+| Unit + integration after Phase 9 D12 | `npm test` / `npm run test:e2e` | **328 / 328** (31 files; +3 D12 lab tests) and **32 / 32** browser (29 Nov, local; not run against the pilot yet) |
 | Deployed pilot journey (month/year) | `vm_28_phase9_journey.sh` | **21 / 21 pass** (29 Nov, `traced-api:3cb8f7c`) |
 | Unit + integration (Vitest, real embedded PostgreSQL 18) | `npm test` | **325 / 325 pass**, 31 files (29 Nov, Phase 9 Stage B: +9 month/year + optional-mobile tests; portal e2e 11/11; deployed journey 61/61 on `traced-api:3cb8f7c`); **316 / 316** (Phase 9 Stage A); **315 / 315** (29 Nov, Phase 8F: 13 consent publishing tests incl. atomicity; deployed journey 61/61 and consent tool server test 0 failures on `e035127`); **314 / 314**, 30 files (28 Nov night, Phase 8E); **302 / 302**, 29 files (28 Nov, after the Sign Out fix); earlier **296 / 296 pass**, 28 files (two consecutive clean runs on 28 Nov after fixing the parallel `traced_app` password race that caused the earlier intermittent failures) (27 Nov 2026: + oci-db-layout (9); Phase 7 added authz-matrix, auth-hardening, audit-integrity, db-roles, pii-export, outbox-reliability, security-probes) |
 | Portal shells + account-link patch | `npm run check:portal` | 86 portal shells up to date; all 56 TRACED pages patched (no public page changed) |

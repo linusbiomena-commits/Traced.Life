@@ -140,14 +140,31 @@ export async function staffSampleView(db: Queryable, s: SampleRow) {
   return { ...core(s), patientAge: age(s.dob), patientGender: s.gender, dispatch: f.dispatch, steps: f.steps, allowedActions: allowedActions('branch', s.status) };
 }
 
-/** Laboratory view: operational data only, no patient identity, age or gender. */
+/**
+ * Laboratory age (Phase 9 D12): whole years only. Months are left out on purpose: years + months on a
+ * known date would let the lab work out the birth month and year, which the lab must not see. Birth
+ * month records (no day) give the smallest possible age, marked approximate.
+ */
+const labAge = (dob: string) => {
+  const a = ageParts(dob, riyadhToday());
+  return a ? { years: a.years, ...(a.approximate ? { approximate: true as const } : {}) } : null;
+};
+
+/**
+ * Laboratory view (Phase 9 D12, owner-approved): operational data plus the patient's age and sex at
+ * birth only. Never a name, any birth date/month/year, ID numbers, contacts, address, guardian data,
+ * questionnaires or consent responses. Keys are fixed by LAB_SAMPLE_KEYS (tested).
+ */
 export async function labSampleView(db: Queryable, s: SampleRow) {
   const f = await custodyFacts(db, s.id);
-  return { ...core(s), dispatch: f.dispatch, receipt: f.receipt, rejection: f.rejection, steps: f.steps, allowedActions: allowedActions('laboratory', s.status) };
+  return {
+    ...core(s), patientAge: labAge(s.dob), sexAtBirth: s.gender === 'male' || s.gender === 'female' ? s.gender : null,
+    dispatch: f.dispatch, receipt: f.receipt, rejection: f.rejection, steps: f.steps, allowedActions: allowedActions('laboratory', s.status),
+  };
 }
 
 export const STAFF_SAMPLE_KEYS = ['allowedActions', 'branch', 'collectedAt', 'dispatch', 'id', 'patientAge', 'patientGender', 'sampleId', 'sampleType', 'status', 'statusChangedAt', 'steps', 'trackingId'];
-export const LAB_SAMPLE_KEYS = ['allowedActions', 'branch', 'collectedAt', 'dispatch', 'id', 'receipt', 'rejection', 'sampleId', 'sampleType', 'status', 'statusChangedAt', 'steps', 'trackingId'];
+export const LAB_SAMPLE_KEYS = ['allowedActions', 'branch', 'collectedAt', 'dispatch', 'id', 'patientAge', 'receipt', 'rejection', 'sampleId', 'sampleType', 'sexAtBirth', 'status', 'statusChangedAt', 'steps', 'trackingId'];
 
 function invalid(code: string, message: string) {
   return new AppError(422, code, message);

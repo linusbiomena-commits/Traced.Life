@@ -1,6 +1,6 @@
 import { api } from '../core/api.js';
 import { h, mount, nextId } from '../core/dom.js';
-import { formatDateTime, t } from '../core/i18n.js';
+import { formatAge, formatDateTime, t } from '../core/i18n.js';
 import { alertBox, errorMessage, focusTitle, pageHeading, setBusy } from '../core/ui.js';
 import { branchShort, newKey, sampleBadge, sampleScanner, stepsList } from './sample-common.js';
 
@@ -8,7 +8,8 @@ const REASONS = ['damaged_packaging', 'missing_sample', 'unreadable_label', 'ide
 
 // Laboratory scanner: identify a sample by its label, then explicitly confirm receipt (with the
 // sample's condition), reject (provisional reason categories), or record analysis progress and
-// report availability. Scanning alone never changes anything. No patient data is shown.
+// report availability. Scanning alone never changes anything. Of the patient, only the age (whole
+// years, ≈ when only the birth month is known) and sex at birth are shown (Phase 9 D12).
 export default async function render({ app }) {
   const current = h('div');
   let code = null;
@@ -105,6 +106,12 @@ export default async function render({ app }) {
     return h('details', { class: 'p-details' }, h('summary', {}, t('lab.rejectSample')), form);
   }
 
+  const labAge = (age) => {
+    if (!age) return '—';
+    const text = age.years === 0 ? t('lab.ageUnderOne') : formatAge({ years: age.years, months: 0 });
+    return age.approximate ? `≈ ${text}` : text;
+  };
+
   function show(sample, message) {
     const forms = [];
     if (sample.allowedActions.includes('receive')) forms.push(receiveForm(sample));
@@ -115,12 +122,15 @@ export default async function render({ app }) {
       h('div', { class: 'p-row p-row--between' }, h('h2', { class: 'p-h2 p-ltr', dir: 'ltr', id: 'lab-sample-title' }, sample.sampleId), sampleBadge(sample.status)),
       h('dl', { class: 'p-dl p-dl--strong' },
         h('dt', {}, t('staff.trackingId')), h('dd', { class: 'p-ltr', dir: 'ltr' }, sample.trackingId),
+        h('dt', {}, t('lab.age')), h('dd', {}, labAge(sample.patientAge)),
+        h('dt', {}, t('lab.sexAtBirth')), h('dd', {}, sample.sexAtBirth ? t(`lab.sex.${sample.sexAtBirth}`) : '—'),
         h('dt', {}, t('staff.sampleType')), h('dd', {}, t('staff.sampleHair')),
         h('dt', {}, t('admin.col.branch')), h('dd', {}, branchShort(sample.branch)),
         h('dt', {}, t('staff.collectedAt')), h('dd', {}, formatDateTime(sample.collectedAt)),
         sample.dispatch ? [h('dt', {}, t('sample.courier')), h('dd', {}, `${sample.dispatch.courier} · `, h('span', { class: 'p-ltr', dir: 'ltr' }, sample.dispatch.shipmentTrackingNumber))] : null,
         sample.receipt ? [h('dt', {}, t('lab.received')), h('dd', {}, `${formatDateTime(sample.receipt.at)} · ${t(`sample.condition.${sample.receipt.condition}`)}`)] : null,
         sample.rejection ? [h('dt', {}, t('lab.rejected')), h('dd', {}, `${formatDateTime(sample.rejection.at)} · ${t(`sample.reason.${sample.rejection.reasonCategory}`)}`)] : null),
+      sample.patientAge?.approximate ? h('p', { class: 'p-small p-muted' }, t('lab.ageApproxNote')) : null,
       h('p', { class: 'p-small p-muted' }, t('lab.noPatientData')),
       forms.length ? forms : alertBox('info', null, t('lab.noAction')),
       h('details', { class: 'p-details' }, h('summary', {}, t('sample.history')), stepsList(sample.steps))));
