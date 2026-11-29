@@ -1,6 +1,6 @@
 # TRACED: Master Handover
 
-Last updated: 2026-11-28 (final pilot UAT passed; `docs/deploy/final-user-acceptance-report.md`). Permanent rules are in `/CLAUDE.md`; the exact checkpoint is in `docs/HANDOVER.md`.
+Last updated: 2026-11-29 (Phase 9 D12 lab age + gender; infrastructure section corrected to Oracle Cloud). Permanent rules are in `/CLAUDE.md`; the exact checkpoint is in `docs/HANDOVER.md`.
 
 ## 1. Overview
 Customer registration, secure QR and chain-of-custody platform for TRACED (LinusBio MENA, Saudi Arabia, collection partner Wareed), built on top of the existing static TRACED website. It has three portals (customer, collection staff, admin) over six roles. Context: `docs/PROJECT_CONTEXT.md`.
@@ -36,8 +36,8 @@ Phases 0–7 and Stage A are complete. **Phase 8 preparation:** Stage 8A (local 
 
 ## 4. Architecture
 - Local: one Node process serves the API (`/api/v1`) and the static site from `dist/` on :8787; embedded PostgreSQL on :54329 (`npm run dev:db`).
-- Production target (not provisioned): Vercel static site; Cloud Run API in me-central2; Cloud SQL PostgreSQL; Secret Manager; Cloud Scheduler calls `POST /api/v1/internal/outbox/run`. Details: `docs/architecture.md`.
-- Database: migrations 0001–0011 (0008 = admin portal, 0009 = custody, 0010 = audit integrity, 0011 = performance indexes). Key tables: users/roles/permissions/sessions/auth_tokens, audit_logs, collection_branches, patients, registrations (+ status history), consent_documents/records, patient_revisions, tracking_sequences, customer_qr_tokens, staff_branch_assignments, email_outbox, collection_instructions, collection_sessions, identity_verifications, samples, registration_branch_transfers, collection_instruction_drafts, sample_qr_tokens, custody_events, sample_label_prints, recollection_authorizations, audit_checkpoints, audit_verifications.
+- Hosting (live, Oracle Cloud me-riyadh-1, compartment `TRACED`): VM `traced-app-1` (A1) runs the API container behind Caddy (TLS, proxy-secret gate) at https://api.tracedmena.life plus a PostgreSQL 18.7 container (no published port); systemd timers call the outbox and audit-checkpoint jobs; secrets in Oracle Vault; encrypted nightly backups and signed audit checkpoints in Object Storage; 7 alarms. Vercel serves the website and portal on www.tracedmena.life (pilot gate) and proxies `/api/v1`. The API currently runs in restricted-preview mode on `traced_preview`. Records: `docs/deploy/oci-plan.md`, `docs/deploy/oci-hosting-report.md`. (The Cloud Run/Cloud SQL plan in `docs/architecture.md` is superseded.) Details: `docs/architecture.md`.
+- Database: migrations 0001–0013 (0008 = admin portal, 0009 = custody, 0010 = audit integrity, 0011 = performance indexes, 0012 = consent publishing, 0013 = birth month/year + optional mobile). Applied: `traced_preview` 0001–0013; production `traced` 0001–0011. Key tables: users/roles/permissions/sessions/auth_tokens, audit_logs, collection_branches, patients, registrations (+ status history), consent_documents/records, patient_revisions, tracking_sequences, customer_qr_tokens, staff_branch_assignments, email_outbox, collection_instructions, collection_sessions, identity_verifications, samples, registration_branch_transfers, collection_instruction_drafts, sample_qr_tokens, custody_events, sample_label_prints, recollection_authorizations, audit_checkpoints, audit_verifications.
 
 ## 5. Major technical decisions
 See `docs/DECISIONS.md` (approved vs proposed vs unresolved).
@@ -46,7 +46,7 @@ See `docs/DECISIONS.md` (approved vs proposed vs unresolved).
 See `docs/TEST_STATUS.md` (Phase 5 final run).
 
 ## 7. Roadmap
-7 Security hardening (audit roles and checkpoints, OWASP, device validation, load and backup tests) → 8 Production provisioning and deployment (explicit approval only).
+Phases 0–8 done (8 = Oracle hosting + restricted pilot). Phase 9: Stages A, B and D12 in the pilot; Stage C/D packages after D1–D11 (consent model → questionnaire → collection methods → identity verification → report storage/upload → release/My Reports → admin). Production switch only after the release gate.
 
 ## 8. Production blockers
 1. GitHub repository is **public** (recommend private; owner action).
@@ -54,6 +54,7 @@ See `docs/TEST_STATUS.md` (Phase 5 final run).
 3. Provisional consent text and collection instructions; Arabic review.
 4. Resend (US) and Vercel data transfer approval; sending domain.
 5. Real branch data; physical-device validation.
-6. Real proxy chain must be verified at deployment (`docs/architecture.md` §2a); the code fix is done.
-7. Phase 7 open items: checkpoint GCS writer + bucket lock, housekeeping purges, CI pipeline, Vercel proxy-secret middleware, staging drills (`docs/phase-7-report.md` §4).
-8. Oracle Cloud hosting approval (`docs/deploy/oci-plan.md` §7–§9, decisions O1, O3), then deployment authorisation; release gate in `docs/deploy/phase-8-preparation.md` §12.
+6. Proxy chain (Vercel → Caddy → API, `TRUSTED_PROXY_HOPS=2` only with the proxy secret) is live and passed the X-Forwarded-For spoofing check in the pilot UAT; re-check at the production switch.
+7. Phase 7 open items: audit-checkpoint bucket retention lock (Oracle, unlocked) and separate audit compartment (proposal), housekeeping purges, CI pipeline, staging drills (the Vercel proxy-secret middleware is done) (`docs/phase-7-report.md` §4).
+8. Oracle hosting is approved and live (27 Nov); open: O1 company account, O3 audit compartment. Production switch only through the release gate `docs/deploy/production-release-readiness.md`.
+9. Phase 9 Stage C/D decisions D1–D11 (`docs/phase-9/stage-c-d-design.md` §16) and production migrations 0012/0013.

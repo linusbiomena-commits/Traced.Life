@@ -9,7 +9,7 @@ const REASONS = ['damaged_packaging', 'missing_sample', 'unreadable_label', 'ide
 // Laboratory scanner: identify a sample by its label, then explicitly confirm receipt (with the
 // sample's condition), reject (provisional reason categories), or record analysis progress and
 // report availability. Scanning alone never changes anything. Of the patient, only the age (whole
-// years, ≈ when only the birth month is known) and sex at birth are shown (Phase 9 D12).
+// years, ≈ when only the birth month is known) and gender are shown (Phase 9 D12).
 export default async function render({ app }) {
   const current = h('div');
   let code = null;
@@ -123,7 +123,7 @@ export default async function render({ app }) {
       h('dl', { class: 'p-dl p-dl--strong' },
         h('dt', {}, t('staff.trackingId')), h('dd', { class: 'p-ltr', dir: 'ltr' }, sample.trackingId),
         h('dt', {}, t('lab.age')), h('dd', {}, labAge(sample.patientAge)),
-        h('dt', {}, t('lab.sexAtBirth')), h('dd', {}, sample.sexAtBirth ? t(`lab.sex.${sample.sexAtBirth}`) : '—'),
+        h('dt', {}, t('lab.gender')), h('dd', {}, sample.patientGender ? t(`reg.gender.${sample.patientGender}`) : '—'),
         h('dt', {}, t('staff.sampleType')), h('dd', {}, t('staff.sampleHair')),
         h('dt', {}, t('admin.col.branch')), h('dd', {}, branchShort(sample.branch)),
         h('dt', {}, t('staff.collectedAt')), h('dd', {}, formatDateTime(sample.collectedAt)),

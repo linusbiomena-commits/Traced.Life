@@ -1,5 +1,9 @@
 # TRACED: Changelog
 
+## 2026-11-29: D12 terminology correction (owner)
+- Lab label "Sex at birth" → **"Gender" / "الجنس"** (registration-form wording) in the lab scan page, EN/AR keys and privacy line; API key `sexAtBirth` → `patientGender` (same as the staff view; `sexAtBirth` was never deployed). Database values unchanged.
+- `CLAUDE.md` and `docs/MASTER_HANDOVER.md`: Cloud Run/Cloud SQL references replaced with the live Oracle Cloud setup; migration status 0013 (`traced_preview`) / 0011 (`traced`).
+
 ## 2026-11-29: Phase 9 D12, lab age + sex at birth (local, pushed, NOT deployed)
 - `labSampleView` adds `patientAge` (whole years only, `approximate` for birth-month records) and `sexAtBirth`; `LAB_SAMPLE_KEYS` updated. Dashboard/history unchanged (no age/sex).
 - Lab scan page shows "Patient age" (≈ when approximate, with an explanatory note) and "Sex at birth"; privacy line rewritten (EN/AR). No migration.

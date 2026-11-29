@@ -206,12 +206,12 @@ The PDF table shows the "Q" numbers shifted against the rows. The order above fo
 | Data | Lab operator | Notes |
 |---|---|---|
 | Patient age (approximate when month-only) | **yes** (new, approved) | computed from the birth data; no day invented |
-| Sex at birth (pack term) | **yes** (new, approved) | label "Sex at birth" |
+| Gender (owner correction 29 Nov: registration-form term, not "Sex at birth") | **yes** (new, approved) | label "Gender" / "الجنس" |
 | Kit ID, sample ID, tracking ID, collection date, status, custody, lab test ID, report upload status | yes | operational |
 | Name, any birth date/month/year, ID numbers, mobile, email, address, guardian data, questionnaires (both sections), consent responses | **no** | not selected by lab queries, not returned by the API, not rendered |
 
 **Enforcement:**
-- **Lab API:** an allowlist serializer (`core()` + `{ patientAge, sexAtBirth }`).
+- **Lab API:** an allowlist serializer (`core()` + `{ patientAge, patientGender }`).
 - **Database:** the lab-facing repository functions select only allowlisted columns; questionnaire, consent and contact tables are never joined.
 - **Privacy canary:** a test plants unique marker values in every restricted field and asserts none appears in any lab response.
 - **Authorisation matrix:** extended to the new routes.
@@ -246,7 +246,7 @@ The PDF table shows the "Q" numbers shifted against the rows. The order above fo
 ┌────────────────────────────────────────────────────────┐
 │ Sample TRC-SA-2612-000123-01        Status: Analysis completed │
 │ Kit ID   TRC-SA-2612-000123-01   Collected 03 Dec 2026  │
-│ Age ≈ 34 years   Sex at birth: Female                   │
+│ Age ≈ 34 years   Gender: Female                         │
 ├────────────────────────────────────────────────────────┤
 │ Upload completed report (PDF, max 25 MB)               │
 │ Confirm Kit ID   [ TRC-SA-____-______-__ ]  ✓ matches   │
@@ -420,7 +420,7 @@ Separate instruction sets: home self-collection (customer), Wareed home and Ware
 | D9 | Report storage: new private bucket(s), versioning, 10-year retention, instance IAM (create in quarantine, read, 2-minute read PAR, no delete), ClamAV on the server | approve (cost about EUR 0 in year 1) |
 | D10 | Release policy (§11): minors always reviewed; lab-declared flags; **local personalisation required?**; roles `physician_reviewer`, `report.personalise` | decide personalisation |
 | D11 | C4 amendment: delivery in TRACED My Reports (in addition to or instead of the Wareed app) | needed for D10 |
-| D12 | Lab portal: add age + sex at birth (approved) | **built and tested locally 29 Nov (328/328, e2e 32/32); pilot deploy awaits approval.** Age is whole years only (no months) |
+| D12 | Lab portal: add age + sex at birth (approved) | **built 29 Nov; owner changed the label to "Gender"; pilot deploy authorised 29 Nov** (see `docs/HANDOVER.md`). Age is whole years only (no months) |
 
 ## 17. Effort and timeline (Claude Code-assisted, working hours)
 

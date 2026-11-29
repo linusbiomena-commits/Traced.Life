@@ -165,9 +165,9 @@ test('full chain of custody: collection → label → package → dispatch → l
   await expect(lab.page.locator('video')).toBeHidden(); // camera released after the read
   await expect(lab.page.getByText('Danah')).toHaveCount(0);
   await expect(lab.page.getByText('Alqahtani')).toHaveCount(0);
-  // Phase 9 D12: the lab sees the age (whole years) and sex at birth only, never a birth date or year.
+  // Phase 9 D12: the lab sees the age (whole years) and gender only, never a birth date or year.
   const labFacts = lab.page.locator('dl.p-dl');
-  await expect(labFacts).toContainText('Sex at birth');
+  await expect(labFacts).toContainText('Gender');
   await expect(labFacts).toContainText('Female');
   await expect(labFacts).toContainText('Patient age');
   const birthYear = String(new Date().getUTCFullYear() - 7);

@@ -7,8 +7,8 @@ import { table } from './admin-common.js';
 import { branchShort, sampleBadge } from './sample-common.js';
 
 // Laboratory dashboard: expected incoming samples (dispatched by branches), samples in the
-// laboratory, today's figures. Operational lists only: no patient identity, age or sex (age and sex at
-// birth appear only on the single-sample scan view, Phase 9 D12).
+// laboratory, today's figures. Operational lists only: no patient identity, age or gender (age and gender
+// appear only on the single-sample scan view, Phase 9 D12).
 export default async function render({ app }) {
   const [me, d] = await Promise.all([api('GET', '/lab/me'), api('GET', '/lab/dashboard')]);
   const open = (s) => h('a', { href: pageUrl('lab-scan', { sample: s.sampleId }) }, h('span', { class: 'p-ltr', dir: 'ltr' }, s.sampleId));
