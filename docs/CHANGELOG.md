@@ -1,5 +1,8 @@
 # TRACED: Changelog
 
+## 2026-11-29: Stage C/D acceleration plan
+- Three-group split, decision sheet B1–B14, implementation sequence and ≈ 214–264 h estimate (`docs/phase-9/stage-c-d-acceleration-plan.md`). No code changes.
+
 ## 2026-11-29: D12 deployed to the restricted pilot
 - Backend `traced-api:3e5c26e` (no migration), website `dpl_HsiwsisDarGoeF8HEbHh7zmzTMgu`; pilot backup first. Deployed journey gains 4 D12 lab privacy checks (65/65); Phase 9 journey 21/21.
 

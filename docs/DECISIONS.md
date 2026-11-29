@@ -49,6 +49,7 @@ Last updated: 2026-11-26 (Phase 5 approved and implemented). Only **Approved** i
 ## Proposed / awaiting approval
 | # | Item | Notes |
 |---|---|---|
+| B1–B14 | Phase 9 Stage C/D decision sheet (consent model, collection methods + statuses, home mobile rule + no minor home kits, identity, interim Kit ID, ClamAV on demand, leak check, pilot encrypted report storage, roles, release policy with personalisation, production bucket config, manifest, home-kit hand-over, build order) | `docs/phase-9/stage-c-d-acceleration-plan.md` §3, recommendations included |
 | P1 | OCI hosting configuration and cost; O1 Pay As You Go upgrade / company account; O2 A1 capacity; O3 TRACED-Audit sibling compartment; D9 API host name/DNS; recovery point (24 h vs WAL archiving) | `docs/deploy/oci-plan.md` §8–§9 |
 | P7 | F-03: keep or purge historical screenshots with synthetic test QR tokens (history rewrite) | `docs/security/security-assessment.md`; keeping recommended |
 | P8 | Data retention periods | `docs/security/privacy-review.md` §4 |

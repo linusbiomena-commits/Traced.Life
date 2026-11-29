@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-11-29, Phase 9 D12 (lab Patient age + Gender) DEPLOYED to the restricted pilot: backend `traced-api:3e5c26e`, website `dpl_HsiwsisDarGoeF8HEbHh7zmzTMgu`; production DB untouched. Earlier: Stage B in the pilot, Stage A deployed, Phase 8F consent tool, Phase 8D release gate (`docs/deploy/production-release-readiness.md`).
+**Last updated:** 2026-11-29, Stage C/D acceleration plan + decision sheet B1–B14 (`docs/phase-9/stage-c-d-acceleration-plan.md`), awaiting owner approval. D12 (lab Patient age + Gender) live in the pilot: backend `traced-api:3e5c26e`, website `dpl_HsiwsisDarGoeF8HEbHh7zmzTMgu`; production DB untouched.
 
 | Item | State |
 |---|---|
@@ -56,6 +56,8 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**29 Nov (Stage C/D acceleration assessment, owner request; nothing built):** `docs/phase-9/stage-c-d-acceleration-plan.md`. Group 1 (buildable now in the pilot, synthetic, behind production-refused switches): lab PDF upload, pilot encrypted report storage on the existing server, admin report management, My Reports + manual release + `report_ready` email, questionnaire infrastructure, consent extension, Wareed branch import. Group 2 (owner approval): collection workflows, identity verification, Kit ID, antivirus, leak check, roles, automatic release, production bucket/IAM, manifest. Group 3 (DPO/MD/lab/Wareed before production): D2, D3, D4, D5, D8 format, D11, lab flags, instructions/booklet, K3. Decision sheet **B1–B14** with recommendations awaits the owner's single reply. Remaining estimate **≈ 214–264 h** (Group 1 ≈ 122–150 h); pilot feature-complete ≈ mid-Jan 2027; real-patient launch late Jan to mid-Feb 2027 if Group 3 approvals arrive by ~20 Dec. State unchanged: pilot backend `traced-api:3e5c26e`, website `dpl_HsiwsisDarGoeF8HEbHh7zmzTMgu`, `traced_preview` 0001–0013, `traced` 0001–0011, no new cloud resources. **Next:** owner approves B1–B14 (or names exceptions); then step 1 (pilot switch framework + storage interface) and step 2 (lab PDF upload).
+
 **29 Nov (Phase 9 D12 DEPLOYED to the restricted pilot, owner-authorised; Claude Account 1):** lab single-sample views show **Patient age** (whole years, ≈ for birth-month records) and **Gender** (owner correction: "Gender" / "الجنس", not "Sex at birth"; API key `patientGender`). Commits `51b27ec` (D12) + `3e5c26e` (Gender label, Oracle-infra doc corrections) + the journey/doc commit after it.
 - **Pilot backend:** `traced-api:3e5c26e` (preview mode, `traced_preview`), healthy; built with `vm_02_migrate.sh <vault> 3e5c26e traced_preview` (applied 0 migrations); switched with `vm_23_preview_set_ref.sh 3e5c26e`; `vm_27`: flags unchanged (PILOT_REGISTRATION_PHASE9, PILOT_MFA_OPTIONAL, mail capture, AUTO_MIGRATE=false).
 - **Databases:** `traced_preview` 0001–0013; production `traced` 0001–0011 (untouched). Pilot backup before the change: `db/preview/traced_preview-20261129T093650Z.dump.gpg` (34 entries, sha256 c030057a…).

@@ -18,6 +18,8 @@ Customer registration, secure QR and chain-of-custody platform for TRACED (Linus
 | 5 | Trusted-proxy fix; admin portal (MFA, dashboard, audited search/records, transfers, cancellation, corrections, customer lock, QR, staff, branches, instruction drafts/publish, email monitor, audit viewer, operational CSV); migration 0008 | `phase-5-report.md` |
 
 ## 3. Current phase
+**Phase 9 Stage C/D acceleration (29 Nov):** three-group split, decision sheet B1–B14, sequence and ≈ 214–264 h in `docs/phase-9/stage-c-d-acceleration-plan.md`; awaiting owner approval.
+
 **Phase 9 D12 (29 Nov):** lab Patient age + Gender deployed to the restricted pilot (backend `traced-api:3e5c26e`, website `dpl_HsiwsisDarGoeF8HEbHh7zmzTMgu`); production DB untouched (`docs/HANDOVER.md`).
 
 **Phase 9 Stage C/D (29 Nov):** design awaiting owner decisions D1–D12: `docs/phase-9/stage-c-d-design.md`.
