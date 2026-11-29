@@ -22,7 +22,7 @@ import { csv, dateParam, reasonField, uuid } from './common.ts';
  */
 export const PII_FIELDS = {
   patient_name: { header: ['patient_first_name', 'patient_last_name'], sql: ['p.first_name', 'p.last_name'] },
-  date_of_birth: { header: ['patient_date_of_birth'], sql: [`to_char(p.date_of_birth, 'YYYY-MM-DD')`] },
+  date_of_birth: { header: ['patient_date_of_birth'], sql: [`patient_birth_text(p.date_of_birth, p.birth_year, p.birth_month, p.dob_precision)`] },
   gender: { header: ['patient_gender'], sql: ['p.gender'] },
   age_at_registration: { header: ['patient_age_years_at_registration'], sql: ['(r.patient_age_months_at_registration / 12)'] },
   contact_name: { header: ['contact_full_name'], sql: ['r.contact_full_name'] },

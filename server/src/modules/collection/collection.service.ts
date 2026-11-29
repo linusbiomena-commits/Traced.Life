@@ -100,7 +100,7 @@ function toScanView(
     qrValid: true,
     collectionSessionId: sessionId,
     trackingId: r.tracking_id,
-    patientAge: { years: age.years, months: age.months },
+    patientAge: { years: age.years, months: age.months, ...(age.approximate ? { approximate: true } : {}) },
     patientGender: r.gender,
     sampleType: r.sample_type,
     sampleStatus: r.status,
@@ -127,7 +127,7 @@ export async function scanCustomerQr(deps: Deps, staff: SessionInfo, scanned: st
   if (!token) return invalid('UNRECOGNISED');
   const { rows } = await db.query<ScanRow>(
     `SELECT q.id AS qr_id, q.status AS qr_status, r.id AS registration_id, r.patient_id, r.tracking_id, r.status, r.sample_type, r.branch_id,
-            to_char(p.date_of_birth, 'YYYY-MM-DD') AS date_of_birth, p.gender,
+            patient_birth_text(p.date_of_birth, p.birth_year, p.birth_month, p.dob_precision) AS date_of_birth, p.gender,
             EXISTS (SELECT 1 FROM customer_qr_tokens n WHERE n.registration_id = r.id AND n.created_at > q.created_at) AS has_newer_token
        FROM customer_qr_tokens q JOIN registrations r ON r.id = q.registration_id JOIN patients p ON p.id = r.patient_id
       WHERE q.token_hmac = $1`,
@@ -201,7 +201,7 @@ export async function sessionView(deps: Deps, staff: SessionInfo, sessionId: str
   if (s.completed_at) throw new AppError(409, 'SESSION_COMPLETED', 'This collection has already been confirmed.');
   if (s.expired) throw new AppError(409, 'SESSION_EXPIRED', 'This scan has expired. Please scan the QR code again.');
   const { rows } = await deps.db.query<Pick<ScanRow, 'tracking_id' | 'status' | 'sample_type' | 'date_of_birth' | 'gender' | 'patient_id'>>(
-    `SELECT r.tracking_id, r.status, r.sample_type, r.patient_id, to_char(p.date_of_birth, 'YYYY-MM-DD') AS date_of_birth, p.gender
+    `SELECT r.tracking_id, r.status, r.sample_type, r.patient_id, patient_birth_text(p.date_of_birth, p.birth_year, p.birth_month, p.dob_precision) AS date_of_birth, p.gender
        FROM registrations r JOIN patients p ON p.id = r.patient_id WHERE r.id = $1`,
     [s.registration_id],
   );
@@ -355,7 +355,7 @@ export async function collectionHistory(
   params.push(q.limit);
   const { rows } = await deps.db.query<{ tracking_id: string; status: string; sample_type: 'hair'; collected_at: Date; date_of_birth: string; gender: 'male' | 'female'; branch_id: string; collected_by: string; collected_day: string }>(
     `SELECT r.tracking_id, r.status, s.sample_type, s.collected_at, s.branch_id, s.collected_by,
-            to_char(p.date_of_birth, 'YYYY-MM-DD') AS date_of_birth, p.gender,
+            patient_birth_text(p.date_of_birth, p.birth_year, p.birth_month, p.dob_precision) AS date_of_birth, p.gender,
             to_char(s.collected_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD') AS collected_day
        FROM samples s JOIN registrations r ON r.id = s.registration_id JOIN patients p ON p.id = r.patient_id
       WHERE ${where.join(' AND ')}
@@ -367,7 +367,7 @@ export async function collectionHistory(
     const age = ageParts(r.date_of_birth, r.collected_day)!; // age on the day of collection
     return {
       trackingId: r.tracking_id,
-      patientAge: { years: age.years, months: age.months },
+      patientAge: { years: age.years, months: age.months, ...(age.approximate ? { approximate: true } : {}) },
       patientGender: r.gender,
       sampleType: r.sample_type,
       sampleStatus: r.status,

@@ -16,9 +16,20 @@ export function isValidIsoDate(value) {
   return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
 }
 
+export function isBirthMonth(value) {
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
+}
+
 export function ageParts(dateOfBirth, today) {
-  const [by, bm, bd] = dateOfBirth.split('-').map(Number);
   const [ty, tm, td] = today.split('-').map(Number);
+  if (isBirthMonth(dateOfBirth)) {
+    const [by, bm] = dateOfBirth.split('-').map(Number);
+    const total = (ty - by) * 12 + (tm - bm);
+    if (total < 0) return null;
+    const min = Math.max(0, total - 1);
+    return { years: Math.floor(min / 12), months: min % 12, totalMonths: min, approximate: true };
+  }
+  const [by, bm, bd] = dateOfBirth.split('-').map(Number);
   let total = (ty - by) * 12 + (tm - bm);
   if (td < bd) total -= 1;
   if (total < 0 || (total === 0 && dateOfBirth > today)) return null;
@@ -26,8 +37,9 @@ export function ageParts(dateOfBirth, today) {
 }
 
 export function dateOfBirthProblem(dateOfBirth, relationship, today) {
-  if (!isValidIsoDate(dateOfBirth) || dateOfBirth < MIN_DATE_OF_BIRTH) return 'INVALID_DATE';
-  if (dateOfBirth > today) return 'FUTURE_DATE';
+  const month = isBirthMonth(dateOfBirth);
+  if ((!month && !isValidIsoDate(dateOfBirth)) || dateOfBirth < MIN_DATE_OF_BIRTH.slice(0, month ? 7 : 10)) return 'INVALID_DATE';
+  if (dateOfBirth > today.slice(0, month ? 7 : 10)) return 'FUTURE_DATE';
   const age = ageParts(dateOfBirth, today);
   if (!age) return 'FUTURE_DATE';
   if (age.years > MAX_AGE_YEARS) return 'TOO_OLD';

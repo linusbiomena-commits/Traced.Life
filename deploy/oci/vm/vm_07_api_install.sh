@@ -85,6 +85,8 @@ umask 077
     echo "MAIL_DEV_DIR=/var/lib/traced/devmail"
     # Owner request (28 Nov 2026): plain sign-in for privileged roles during the pilot; refused in production.
     echo "PILOT_MFA_OPTIONAL=true"
+    # Owner request (29 Nov 2026, Phase 9 Stage B): birth month/year and optional mobile in the pilot; refused in production.
+    echo "PILOT_REGISTRATION_PHASE9=true"
   fi
   # Chain: browser -> Vercel (adds x-traced-proxy-auth) -> Caddy -> API. Two proxy hops.
   echo "TRUSTED_PROXY_HOPS=2"

@@ -70,6 +70,8 @@ a:hover { color: var(--color-dark-secondary); }
 .p-logo:hover { color: #000; }
 .p-logo svg { width: 126px; height: 24px; }
 .p-logo__img { display: block; height: 36px; width: auto; }
+.p-birth-month { display: grid; grid-template-columns: 1.4fr 1fr; gap: .5rem; }
+fieldset.p-field { border: 0; padding: 0; margin: 0 0 1rem; min-width: 0; }
 .p-footer__attribution { flex-basis: 100%; margin: 0; display: flex; flex-wrap: wrap; gap: .25rem 1rem; font-size: .8125rem; }
 .p-nav { display: flex; align-items: center; gap: .25rem; flex-wrap: wrap; justify-content: flex-end; }
 .p-nav a, .p-nav button.p-link {

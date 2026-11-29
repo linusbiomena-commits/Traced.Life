@@ -83,6 +83,8 @@ GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO traced_app;
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION allocate_tracking_id(timestamptz), audit_verify_chain(), audit_verify_chain_range(bigint, bigint),
   custody_events_digest(bigint), audit_row_digest_input(audit_logs) TO traced_app;
+-- Phase 9 (migration 0013): birth date text in 'YYYY-MM-DD' or 'YYYY-MM' form.
+GRANT EXECUTE ON FUNCTION patient_birth_text(date, smallint, smallint, text) TO traced_app;
 -- Trigger functions are invoked by the trigger mechanism; EXECUTE is still checked for them.
 GRANT EXECUTE ON FUNCTION set_updated_at(), reject_modification(), audit_logs_chain(), consent_documents_freeze(),
   customer_qr_tokens_guard(), collection_instructions_freeze(), collection_instruction_drafts_freeze(),

@@ -44,7 +44,8 @@ function draw(app, { registration: r, permissions, activeBranches }) {
   if (permissions.manage && r.allowed.correctPatient) {
     const first = input({ value: p.firstName, maxlength: 100, autocomplete: 'off' });
     const last = input({ value: p.lastName, maxlength: 100, autocomplete: 'off' });
-    const dob = input({ type: 'date', value: p.dateOfBirth });
+    // Phase 9: month-only records are corrected with a month input (no day invented).
+    const dob = input({ type: /^\d{4}-\d{2}$/.test(p.dateOfBirth) ? 'month' : 'date', value: p.dateOfBirth });
     const gender = select([['female', t('reg.gender.female')], ['male', t('reg.gender.male')]], p.gender);
     actions.push(actionForm({
       summary: t('admin.regd.correct'), intro: t('admin.regd.correctIntro'), submitLabel: t('admin.regd.correctSubmit'),

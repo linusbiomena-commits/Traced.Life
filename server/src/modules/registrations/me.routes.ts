@@ -32,10 +32,11 @@ export const registrationBody = z.strictObject({
   patient: z.strictObject({
     firstName: name(100),
     lastName: name(100),
-    dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    // 'YYYY-MM-DD', or 'YYYY-MM' (birth month only) where PILOT_REGISTRATION_PHASE9 allows it (checked in the service).
+    dateOfBirth: z.string().regex(/^\d{4}-\d{2}(-\d{2})?$/),
     gender: z.enum(['male', 'female']),
   }),
-  contact: z.strictObject({ fullName: name(200), phone }),
+  contact: z.strictObject({ fullName: name(200), phone: phone.nullable().optional().transform((v) => v ?? null) }),
   branchId: z.uuid(),
   consentDocumentIds: z.array(z.uuid()).min(1).max(10),
   saveToProfile: z.boolean().default(true),
@@ -97,7 +98,12 @@ export function meRoutes(deps: Deps) {
       branches,
       consents: forLocale.map(({ id, type, version, title, body, status }) => ({ id, type, version, title, body, provisional: status !== 'approved' })),
       profile: { email: s.email, fullName: profile.rows[0]?.full_name ?? null, phone: profile.rows[0]?.phone ?? null },
-      rules: { today: riyadhToday(), minDateOfBirth: MIN_DATE_OF_BIRTH, ageOfMajority: AGE_OF_MAJORITY },
+      rules: {
+        today: riyadhToday(), minDateOfBirth: MIN_DATE_OF_BIRTH, ageOfMajority: AGE_OF_MAJORITY,
+        // Phase 9 Stage B (pilot only): birth month + year, optional mobile. Production: full date, mobile required.
+        birthPrecision: deps.config.registrationPhase9 ? 'month' : 'day',
+        mobileRequired: !deps.config.registrationPhase9,
+      },
     });
   });
 

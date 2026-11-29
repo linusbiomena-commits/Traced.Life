@@ -20,10 +20,26 @@ export function isValidIsoDate(value: string): boolean {
   return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
 }
 
-/** Completed years and months between a date of birth and `today`; null if born after today. */
-export function ageParts(dateOfBirth: string, today: string): { years: number; months: number; totalMonths: number } | null {
-  const [by, bm, bd] = dateOfBirth.split('-').map(Number) as [number, number, number];
+/** Phase 9: a birth month without a day, 'YYYY-MM' (no day is ever invented). */
+export function isBirthMonth(value: string): boolean {
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
+}
+
+/**
+ * Completed years and months between a birth date and `today`; null if born after today. A birth MONTH
+ * ('YYYY-MM') gives the conservative (smallest possible) age, as if born on the last day of that month, and is
+ * flagged approximate: so someone in their 18th birthday month is never counted as an adult.
+ */
+export function ageParts(dateOfBirth: string, today: string): { years: number; months: number; totalMonths: number; approximate?: true } | null {
   const [ty, tm, td] = today.split('-').map(Number) as [number, number, number];
+  if (isBirthMonth(dateOfBirth)) {
+    const [by, bm] = dateOfBirth.split('-').map(Number) as [number, number];
+    const total = (ty - by) * 12 + (tm - bm);
+    if (total < 0) return null;
+    const min = Math.max(0, total - 1);
+    return { years: Math.floor(min / 12), months: min % 12, totalMonths: min, approximate: true };
+  }
+  const [by, bm, bd] = dateOfBirth.split('-').map(Number) as [number, number, number];
   let total = (ty - by) * 12 + (tm - bm);
   if (td < bd) total -= 1;
   if (total < 0 || (total === 0 && dateOfBirth > today)) return null;
@@ -33,8 +49,9 @@ export function ageParts(dateOfBirth: string, today: string): { years: number; m
 export type DobProblem = 'INVALID_DATE' | 'FUTURE_DATE' | 'TOO_OLD' | 'CHILD_MUST_BE_UNDER_18' | 'SELF_MUST_BE_ADULT';
 
 export function dateOfBirthProblem(dateOfBirth: string, relationship: Relationship, today: string): DobProblem | null {
-  if (!isValidIsoDate(dateOfBirth) || dateOfBirth < MIN_DATE_OF_BIRTH) return 'INVALID_DATE';
-  if (dateOfBirth > today) return 'FUTURE_DATE';
+  const month = isBirthMonth(dateOfBirth);
+  if ((!month && !isValidIsoDate(dateOfBirth)) || dateOfBirth < MIN_DATE_OF_BIRTH.slice(0, month ? 7 : 10)) return 'INVALID_DATE';
+  if (dateOfBirth > today.slice(0, month ? 7 : 10)) return 'FUTURE_DATE';
   const age = ageParts(dateOfBirth, today);
   if (!age) return 'FUTURE_DATE';
   if (age.years > MAX_AGE_YEARS) return 'TOO_OLD';

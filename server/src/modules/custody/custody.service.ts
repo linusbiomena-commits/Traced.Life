@@ -69,7 +69,7 @@ type SampleRow = {
 };
 const SAMPLE_SELECT = `
   SELECT s.id, s.registration_id, s.sample_code, s.sample_seq, s.status, s.status_changed_at, s.collected_at, s.branch_id, s.collected_by,
-         r.tracking_id, r.status AS reg_status, to_char(p.date_of_birth, 'YYYY-MM-DD') AS dob, p.gender,
+         r.tracking_id, r.status AS reg_status, patient_birth_text(p.date_of_birth, p.birth_year, p.birth_month, p.dob_precision) AS dob, p.gender,
          b.code AS b_code, b.name_en AS b_name_en, b.name_ar AS b_name_ar, b.city_en AS b_city_en, b.city_ar AS b_city_ar
     FROM samples s JOIN registrations r ON r.id = s.registration_id JOIN patients p ON p.id = r.patient_id
     JOIN collection_branches b ON b.id = s.branch_id`;
@@ -111,7 +111,7 @@ const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 const branchOut = (s: SampleRow) => ({ code: s.b_code, nameEn: s.b_name_en, nameAr: s.b_name_ar, cityEn: s.b_city_en, cityAr: s.b_city_ar });
 const age = (dob: string) => {
   const a = ageParts(dob, riyadhToday());
-  return a ? { years: a.years, months: a.months } : null;
+  return a ? { years: a.years, months: a.months, ...(a.approximate ? { approximate: true } : {}) } : null; // approximate: birth month only (Phase 9)
 };
 
 /** Operational core shared by every audience: no personal data at all. */

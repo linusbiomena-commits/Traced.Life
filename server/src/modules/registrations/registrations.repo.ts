@@ -34,7 +34,7 @@ type Row = {
 
 const SELECT = `
   SELECT r.id, r.created_at, r.status, r.tracking_id, r.product, r.sample_type, r.collection_country,
-         p.relationship, p.first_name, p.last_name, to_char(p.date_of_birth, 'YYYY-MM-DD') AS date_of_birth, p.gender,
+         p.relationship, p.first_name, p.last_name, patient_birth_text(p.date_of_birth, p.birth_year, p.birth_month, p.dob_precision) AS date_of_birth, p.gender,
          r.contact_full_name, r.contact_email, r.contact_phone,
          b.id AS branch_id, b.code AS branch_code, b.name_en, b.name_ar, b.city_en, b.city_ar, b.address_en, b.address_ar
     FROM registrations r
@@ -43,7 +43,7 @@ const SELECT = `
 
 function age(dob: string) {
   const a = ageParts(dob, riyadhToday());
-  return a ? { years: a.years, months: a.months } : null;
+  return a ? { years: a.years, months: a.months, ...(a.approximate ? { approximate: true } : {}) } : null; // approximate: birth month only (Phase 9)
 }
 
 /** Explicit allowlist of what a customer sees about their own registration (summary). */

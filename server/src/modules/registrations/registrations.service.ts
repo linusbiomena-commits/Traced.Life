@@ -9,12 +9,12 @@ import { currentConsentDocuments } from '../consents/consents.service.ts';
 import { enqueueEmail } from '../mail/outbox.ts';
 import { issueCustomerQr } from '../qr/qr.service.ts';
 import { allocateTrackingId } from '../tracking/tracking.ts';
-import { ageParts, dateOfBirthProblem, requiredConsentTypes, riyadhToday, type Gender, type Relationship } from './rules.ts';
+import { ageParts, dateOfBirthProblem, isBirthMonth, requiredConsentTypes, riyadhToday, type Gender, type Relationship } from './rules.ts';
 
 export type NewRegistration = {
   relationship: Relationship;
   patient: { firstName: string; lastName: string; dateOfBirth: string; gender: Gender };
-  contact: { fullName: string; phone: string };
+  contact: { fullName: string; phone: string | null };
   branchId: string;
   consentDocumentIds: string[];
   saveToProfile: boolean;
@@ -26,6 +26,19 @@ export type PatientDetails = NewRegistration['patient'];
 export const PRE_COLLECTION_STATUSES = ['registration_completed', 'awaiting_sample_collection', 'cancelled'] as const;
 
 const invalid = (code: string, message: string, details?: Record<string, unknown>) => new AppError(422, code, message, details);
+
+/** Phase 9: database columns for a birth text ('YYYY-MM-DD' = day precision, 'YYYY-MM' = month precision, no day invented). */
+export function birthColumns(text: string): [string | null, number | null, number | null, 'day' | 'month'] {
+  if (isBirthMonth(text)) { const [y, m] = text.split('-').map(Number) as [number, number]; return [null, y, m, 'month']; }
+  return [text, null, null, 'day'];
+}
+
+/** Month-precision birth dates are accepted only in the restricted pilot (PILOT_REGISTRATION_PHASE9; refused in production). */
+function assertBirthPrecisionAllowed(deps: Deps, dateOfBirth: string): void {
+  if (isBirthMonth(dateOfBirth) && !deps.config.registrationPhase9) {
+    throw invalid('BIRTH_MONTH_NOT_ENABLED', 'Please enter the full date of birth.', { reason: 'BIRTH_MONTH_NOT_ENABLED' });
+  }
+}
 
 function fingerprint(input: NewRegistration): Buffer {
   const canonical = JSON.stringify({ ...input, consentDocumentIds: [...input.consentDocumentIds].sort() });
@@ -47,6 +60,8 @@ export async function createRegistration(
   meta: AuditMeta,
 ): Promise<{ id: string; replayed: boolean }> {
   const today = riyadhToday();
+  assertBirthPrecisionAllowed(deps, input.patient.dateOfBirth);
+  if (!input.contact.phone && !deps.config.registrationPhase9) throw invalid('VALIDATION_FAILED', 'A mobile number is required.', { fields: [{ path: 'contact.phone', code: 'required' }] });
   const dobProblem = dateOfBirthProblem(input.patient.dateOfBirth, input.relationship, today);
   if (dobProblem) throw invalid('INVALID_DATE_OF_BIRTH', 'Check the date of birth.', { reason: dobProblem });
   const age = ageParts(input.patient.dateOfBirth, today)!;
@@ -101,7 +116,7 @@ export async function createRegistration(
       );
     }
     if (input.saveToProfile) {
-      await tx.query('UPDATE users SET full_name = $2, phone = $3 WHERE id = $1', [owner.userId, input.contact.fullName, input.contact.phone]);
+      await tx.query('UPDATE users SET full_name = $2, phone = COALESCE($3, phone) WHERE id = $1', [owner.userId, input.contact.fullName, input.contact.phone]); // an omitted mobile never erases the saved one
     }
 
     await issueCustomerQr(tx, deps, id, owner.userId);
@@ -150,7 +165,7 @@ async function resolvePatient(tx: Queryable, deps: Deps, userId: string, input: 
   const p = input.patient;
   if (input.relationship === 'self') {
     const self = await tx.query<PatientRow>(
-      `SELECT id, relationship, first_name, last_name, to_char(date_of_birth, 'YYYY-MM-DD') AS date_of_birth, gender
+      `SELECT id, relationship, first_name, last_name, patient_birth_text(date_of_birth, birth_year, birth_month, dob_precision) AS date_of_birth, gender
          FROM patients WHERE account_user_id = $1 AND relationship = 'self' FOR UPDATE`,
       [userId],
     );
@@ -162,16 +177,16 @@ async function resolvePatient(tx: Queryable, deps: Deps, userId: string, input: 
     const same = await tx.query<{ id: string }>(
       `SELECT id FROM patients
         WHERE account_user_id = $1 AND relationship = $2 AND lower(first_name) = lower($3) AND lower(last_name) = lower($4)
-          AND date_of_birth = $5 AND gender = $6
+          AND patient_birth_text(date_of_birth, birth_year, birth_month, dob_precision) = $5 AND gender = $6
         LIMIT 1`,
       [userId, input.relationship, p.firstName, p.lastName, p.dateOfBirth, p.gender],
     );
     if (same.rows[0]) return same.rows[0].id;
   }
   const { rows } = await tx.query<{ id: string }>(
-    `INSERT INTO patients (account_user_id, relationship, first_name, last_name, date_of_birth, gender)
-     VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-    [userId, input.relationship, p.firstName, p.lastName, p.dateOfBirth, p.gender],
+    `INSERT INTO patients (account_user_id, relationship, first_name, last_name, date_of_birth, birth_year, birth_month, dob_precision, gender)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+    [userId, input.relationship, p.firstName, p.lastName, ...birthColumns(p.dateOfBirth), p.gender],
   );
   await audit(tx, { ...meta, action: 'patient.created', outcome: 'success', targetType: 'patient', targetId: rows[0]!.id, metadata: { relationship: input.relationship } });
   return rows[0]!.id;
@@ -196,6 +211,7 @@ export async function applyPatientCorrection(
   if (locked.rowCount) {
     throw new AppError(409, 'PATIENT_LOCKED', 'Patient details can’t be changed after a sample has been collected. Please contact support.');
   }
+  assertBirthPrecisionAllowed(deps, next.dateOfBirth);
   const problem = dateOfBirthProblem(next.dateOfBirth, current.relationship, riyadhToday());
   if (problem) throw invalid('INVALID_DATE_OF_BIRTH', 'Check the date of birth.', { reason: problem });
 
@@ -206,8 +222,8 @@ export async function applyPatientCorrection(
     [current.id, ctx.registrationId, changed, encrypt(deps.config.dataEncryptionKey, JSON.stringify(previous), `patient_revisions:${current.id}`),
       ctx.meta.actorUserId, ctx.meta.actorRole, ctx.reason?.slice(0, 500) ?? null],
   );
-  await tx.query('UPDATE patients SET first_name = $2, last_name = $3, date_of_birth = $4, gender = $5 WHERE id = $1',
-    [current.id, next.firstName, next.lastName, next.dateOfBirth, next.gender]);
+  await tx.query('UPDATE patients SET first_name = $2, last_name = $3, date_of_birth = $4, birth_year = $5, birth_month = $6, dob_precision = $7, gender = $8 WHERE id = $1',
+    [current.id, next.firstName, next.lastName, ...birthColumns(next.dateOfBirth), next.gender]);
   await audit(tx, { ...ctx.meta, action: 'patient.corrected', outcome: 'success', targetType: 'patient', targetId: current.id, fieldsAccessed: changed, metadata: ctx.registrationId ? { registrationId: ctx.registrationId } : {} });
   return changed;
 }
@@ -218,7 +234,7 @@ export async function correctPatientForRegistration(
 ): Promise<string[] | null> {
   return withTx(deps.db, async (tx) => {
     const { rows } = await tx.query<PatientRow>(
-      `SELECT p.id, p.relationship, p.first_name, p.last_name, to_char(p.date_of_birth, 'YYYY-MM-DD') AS date_of_birth, p.gender
+      `SELECT p.id, p.relationship, p.first_name, p.last_name, patient_birth_text(p.date_of_birth, p.birth_year, p.birth_month, p.dob_precision) AS date_of_birth, p.gender
          FROM registrations r JOIN patients p ON p.id = r.patient_id
         WHERE r.id = $1 AND r.account_user_id = $2
         FOR UPDATE OF p`,

@@ -3,7 +3,7 @@ import { h, mount } from '../core/dom.js';
 import { formatAge, formatDate, formatDateTime, lang, statusLabel, t } from '../core/i18n.js';
 import { pageUrl } from '../core/paths.js';
 import { dateOfBirthProblem, formatSaudiMobile, isValidName, normaliseName, riyadhToday } from '../core/rules.js';
-import { alertBox, choiceGroup, errorMessage, field, focusTitle, pageHeading, setBusy, validate } from '../core/ui.js';
+import { alertBox, birthMonthField, choiceGroup, errorMessage, field, focusTitle, pageHeading, setBusy, validate } from '../core/ui.js';
 import { branchName, patientName, statusBadge } from './common.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -122,7 +122,7 @@ export default async function render({ app, session }) {
     const body = h('div', {}, dl([
       [t('detail.name'), patientName(r.patient)],
       [t('reg.relationship'), rel],
-      [t('reg.dob'), formatDate(r.patient.dateOfBirth)],
+      [/^\d{4}-\d{2}$/.test(r.patient.dateOfBirth) ? t('reg.dobMonth') : t('reg.dob'), formatDate(r.patient.dateOfBirth)],
       [t('detail.age'), formatAge(r.patient.age)],
       [t('reg.gender'), t(`reg.gender.${r.patient.gender}`)],
     ]));
@@ -143,7 +143,12 @@ export default async function render({ app, session }) {
     const first = field({ label: t('reg.firstName'), name: 'given-name', value: r.patient.firstName, maxlength: 100, autocomplete: 'off' });
     const last = field({ label: t('reg.lastName'), name: 'family-name', value: r.patient.lastName, maxlength: 100, autocomplete: 'off' });
     const today = riyadhToday();
-    const dob = field({ label: t('reg.dob'), name: 'bday', type: 'date', value: r.patient.dateOfBirth, min: '1900-01-01', max: today, autocomplete: 'off' });
+    // Phase 9: a record stored with the birth month only is corrected as month + year (no day invented).
+    const monthMode = /^\d{4}-\d{2}$/.test(r.patient.dateOfBirth);
+    const dob = monthMode
+      ? birthMonthField({ label: t('reg.dobMonth'), value: r.patient.dateOfBirth, today })
+      : field({ label: t('reg.dob'), name: 'bday', type: 'date', value: r.patient.dateOfBirth, min: '1900-01-01', max: today, autocomplete: 'off' });
+    const dobValue = () => (monthMode ? dob.value : dob.input.value);
     const gender = choiceGroup({ legend: t('reg.gender'), name: 'gender', value: r.patient.gender, inline: true, options: [{ value: 'female', label: t('reg.gender.female') }, { value: 'male', label: t('reg.gender.male') }] });
     const reason = field({ label: t('detail.reason'), name: 'reason', required: false, maxlength: 500 });
     const save = h('button', { type: 'submit', class: 'p-btn p-btn--dark' }, t('detail.correctSave'));
@@ -153,7 +158,7 @@ export default async function render({ app, session }) {
       e.preventDefault();
       const fn = normaliseName(first.input.value);
       const ln = normaliseName(last.input.value);
-      const p = dob.input.value ? dateOfBirthProblem(dob.input.value, r.patient.relationship, today) : 'INVALID_DATE';
+      const p = dobValue() ? dateOfBirthProblem(dobValue(), r.patient.relationship, today) : 'INVALID_DATE';
       const dobMsg = { INVALID_DATE: t('v.dob'), FUTURE_DATE: t('v.dobFuture'), TOO_OLD: t('v.dobOld'), CHILD_MUST_BE_UNDER_18: t('v.dobChild'), SELF_MUST_BE_ADULT: t('v.dobSelf') }[p] || null;
       const ok = validate(summary, [
         [first, isValidName(fn) ? null : t('v.name')],
@@ -165,7 +170,7 @@ export default async function render({ app, session }) {
       setBusy(save, true, t('common.saving'));
       try {
         const res = await api('PATCH', `/me/registrations/${r.id}/patient`, {
-          patient: { firstName: fn, lastName: ln, dateOfBirth: dob.input.value, gender: gender.value },
+          patient: { firstName: fn, lastName: ln, dateOfBirth: dobValue(), gender: gender.value },
           ...(reason.input.value.trim() ? { reason: reason.input.value.trim() } : {}),
         });
         draw(res.registration, alertBox('success', res.changed.length ? t('detail.corrected') : t('detail.noChanges')));

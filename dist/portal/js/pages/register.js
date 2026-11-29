@@ -5,7 +5,7 @@ import { go, pageUrl } from '../core/paths.js';
 import {
   ageParts, dateOfBirthProblem, formatSaudiMobile, isValidName, MIN_DATE_OF_BIRTH, normaliseName, normaliseSaudiMobile, requiredConsentTypes,
 } from '../core/rules.js';
-import { alertBox, choiceGroup, errorMessage, field, setBusy, validate } from '../core/ui.js';
+import { alertBox, birthMonthField, choiceGroup, errorMessage, field, setBusy, validate } from '../core/ui.js';
 import { branchName, isCustomer } from './common.js';
 
 const TOTAL = 5;
@@ -130,7 +130,12 @@ export default async function render({ app, session }) {
     const summary = h('div');
     const first = field({ label: t('reg.firstName'), name: 'given-name', autocomplete: state.relationship === 'self' ? 'given-name' : 'off', value: state.patient.firstName, maxlength: 100 });
     const last = field({ label: t('reg.lastName'), name: 'family-name', autocomplete: state.relationship === 'self' ? 'family-name' : 'off', value: state.patient.lastName, maxlength: 100 });
-    const dob = field({ label: t('reg.dob'), name: 'bday', type: 'date', autocomplete: state.relationship === 'self' ? 'bday' : 'off', value: state.patient.dateOfBirth, min: MIN_DATE_OF_BIRTH, max: config.rules.today });
+    // Phase 9 (pilot only): birth month + year without a day when the server says so; otherwise the full date.
+    const monthMode = config.rules.birthPrecision === 'month';
+    const dob = monthMode
+      ? birthMonthField({ label: t('reg.dobMonth'), hint: t('reg.dobMonthHint'), value: state.patient.dateOfBirth, today: config.rules.today })
+      : field({ label: t('reg.dob'), name: 'bday', type: 'date', autocomplete: state.relationship === 'self' ? 'bday' : 'off', value: state.patient.dateOfBirth, min: MIN_DATE_OF_BIRTH, max: config.rules.today });
+    const dobValue = () => (monthMode ? dob.value : dob.input.value);
     const ageOut = h('p', { class: 'p-age', 'aria-live': 'polite', hidden: true });
     const gender = choiceGroup({
       legend: t('reg.gender'), name: 'gender', value: state.patient.gender, inline: true,
@@ -139,18 +144,17 @@ export default async function render({ app, session }) {
     gender.onChange(() => gender.clearError());
 
     const dobMessage = (value) => {
-      if (!value) return t('v.required', { field: t('reg.dob') });
+      if (!value) return t('v.required', { field: monthMode ? t('reg.dobMonth') : t('reg.dob') });
       const p = dateOfBirthProblem(value, state.relationship, config.rules.today);
       return { INVALID_DATE: t('v.dob'), FUTURE_DATE: t('v.dobFuture'), TOO_OLD: t('v.dobOld'), CHILD_MUST_BE_UNDER_18: t('v.dobChild'), SELF_MUST_BE_ADULT: t('v.dobSelf') }[p] || null;
     };
     const updateAge = () => {
-      const v = dob.input.value;
+      const v = dobValue();
       const a = v && !dateOfBirthProblem(v, 'authorized_dependent', config.rules.today) ? ageParts(v, config.rules.today) : null;
       ageOut.hidden = !a;
-      ageOut.textContent = a ? t('reg.age', { age: formatAge(a) }) : '';
+      ageOut.textContent = a ? t('reg.age', { age: formatAge(a) }) + (a.approximate ? ` ${t('reg.ageApproxNote')}` : '') : '';
     };
-    dob.input.addEventListener('input', updateAge);
-    dob.input.addEventListener('change', updateAge);
+    for (const el of [dob.input, dob.year].filter(Boolean)) { el.addEventListener('input', updateAge); el.addEventListener('change', updateAge); }
     updateAge();
 
     const { row } = nav();
@@ -160,11 +164,11 @@ export default async function render({ app, session }) {
       const ok = validate(summary, [
         [first, !fn ? t('v.required', { field: t('reg.firstName') }) : isValidName(fn) ? null : t('v.name')],
         [last, !ln ? t('v.required', { field: t('reg.lastName') }) : isValidName(ln) ? null : t('v.name')],
-        [dob, dobMessage(dob.input.value)],
+        [dob, dobMessage(dobValue())],
         [gender, gender.value ? null : t('v.requiredChoice')],
       ]);
       if (!ok) return;
-      state.patient = { firstName: fn, lastName: ln, dateOfBirth: dob.input.value, gender: gender.value };
+      state.patient = { firstName: fn, lastName: ln, dateOfBirth: dobValue(), gender: gender.value };
       show(3);
     });
     shell(stepTitles()[1], f);
@@ -176,7 +180,8 @@ export default async function render({ app, session }) {
     const dependent = state.relationship !== 'self';
     const name = field({ label: dependent ? t('reg.guardianName') : t('reg.holderName'), name: 'name', autocomplete: 'name', value: state.contact.fullName, maxlength: 200 });
     const email = field({ label: t('field.email'), name: 'email', type: 'email', value: config.profile.email, readonly: true, required: false, hint: t('reg.emailNote') });
-    const phone = field({ label: t('field.mobile'), name: 'tel', type: 'tel', autocomplete: 'tel-national', inputmode: 'tel', hint: t('field.mobileHint'), value: state.contact.phone, maxlength: 20 });
+    const mobileRequired = config.rules.mobileRequired !== false; // Phase 9 (pilot only): optional mobile
+    const phone = field({ label: mobileRequired ? t('field.mobile') : t('reg.mobileOptional'), name: 'tel', type: 'tel', autocomplete: 'tel-national', inputmode: 'tel', hint: mobileRequired ? t('field.mobileHint') : t('reg.mobileOptionalHint'), value: state.contact.phone, maxlength: 20, required: mobileRequired });
     const saveId = nextId('save');
     const save = h('input', { type: 'checkbox', id: saveId, checked: state.saveToProfile || undefined });
     const { row } = nav();
@@ -192,10 +197,10 @@ export default async function render({ app, session }) {
       const p = normaliseSaudiMobile(phone.input.value);
       const ok = validate(summary, [
         [name, !n ? t('v.required', { field: name.label }) : isValidName(n, 200) ? null : t('v.name')],
-        [phone, !phone.input.value.trim() ? t('v.required', { field: t('field.mobile') }) : p ? null : t('v.mobile')],
+        [phone, !phone.input.value.trim() ? (mobileRequired ? t('v.required', { field: t('field.mobile') }) : null) : p ? null : t('v.mobile')],
       ]);
       if (!ok) return;
-      state.contact = { fullName: n, phone: formatSaudiMobile(p) };
+      state.contact = { fullName: n, phone: p ? formatSaudiMobile(p) : '' };
       state.saveToProfile = save.checked;
       show(4);
     });
@@ -286,14 +291,14 @@ export default async function render({ app, session }) {
       block(t('reg.step1'), 1, [[t('reg.relationship'), rel]]),
       block(stepTitles()[1], 2, [
         [t('detail.name'), `${state.patient.firstName} ${state.patient.lastName}`],
-        [t('reg.dob'), formatDate(state.patient.dateOfBirth)],
+        [/^\d{4}-\d{2}$/.test(state.patient.dateOfBirth) ? t('reg.dobMonth') : t('reg.dob'), formatDate(state.patient.dateOfBirth)],
         [t('detail.age'), formatAge(age)],
         [t('reg.gender'), t(`reg.gender.${state.patient.gender}`)],
       ]),
       block(t('reg.step3'), 3, [
         [state.relationship === 'self' ? t('reg.holderName') : t('reg.guardianName'), state.contact.fullName],
         [t('field.email'), config.profile.email, { class: 'p-ltr' }],
-        [t('field.mobile'), state.contact.phone, { dir: 'ltr' }],
+        [t('field.mobile'), state.contact.phone || t('reg.notProvided'), state.contact.phone ? { dir: 'ltr' } : {}],
       ]),
       block(t('reg.step4'), 4, [
         [t('reg.product'), t('reg.productValue')],
@@ -309,7 +314,7 @@ export default async function render({ app, session }) {
       const payload = {
         relationship: state.relationship,
         patient: state.patient,
-        contact: { fullName: state.contact.fullName, phone: state.contact.phone },
+        contact: { fullName: state.contact.fullName, phone: state.contact.phone || null },
         branchId: state.branchId,
         consentDocumentIds: [...state.accepted],
         saveToProfile: state.saveToProfile,

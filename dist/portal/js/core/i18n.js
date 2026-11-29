@@ -15,8 +15,15 @@ export function t(key, params) {
 const dateFmt = new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Riyadh' });
 const dateTimeFmt = new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Riyadh' });
 
+/** Gregorian month names (explicit lists: 'ar-SA' would otherwise default to the Hijri calendar). */
+export const MONTHS = lang === 'ar'
+  ? ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر']
+  : ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
 export function formatDate(iso) {
   if (!iso) return '';
+  // Phase 9: a birth month without a day ('YYYY-MM') is shown as month and year only.
+  if (/^\d{4}-(0[1-9]|1[0-2])$/.test(iso)) return `${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
   const d = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(`${iso}T12:00:00+03:00`) : new Date(iso);
   return dateFmt.format(d);
 }
@@ -39,6 +46,8 @@ function unit(n, kind) {
 /** "7 years, 3 months" / "5 months" / "30 years" (months shown for children under 18). */
 export function formatAge(age) {
   if (!age) return '';
+  // Birth month only (Phase 9): the smallest possible age, marked as approximate.
+  if (age.approximate) return `≈ ${formatAge({ years: age.years, months: age.months })}`;
   const { years, months } = age;
   if (years === 0) return unit(months, 'month');
   if (years >= 18 || months === 0) return unit(years, 'year');

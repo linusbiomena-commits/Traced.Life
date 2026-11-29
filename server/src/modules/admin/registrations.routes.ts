@@ -55,7 +55,7 @@ function decodeCursor(cursor: string): [string, string] {
 
 const age = (dob: string) => {
   const a = ageParts(dob, riyadhToday());
-  return a ? { years: a.years, months: a.months } : null;
+  return a ? { years: a.years, months: a.months, ...(a.approximate ? { approximate: true } : {}) } : null; // approximate: birth month only (Phase 9)
 };
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 const branchOut = (b: Record<string, any>, prefix = '') => ({
@@ -84,7 +84,7 @@ export async function adminRegistrationDetail(deps: Deps, id: string) {
   const { rows } = await db.query(
     `SELECT r.id, r.tracking_id, r.status, r.created_at, r.updated_at, r.cancelled_at, r.product, r.sample_type, r.collection_country,
             r.patient_age_months_at_registration, r.contact_full_name, r.contact_email, r.contact_phone,
-            p.id AS patient_id, p.first_name, p.last_name, to_char(p.date_of_birth, 'YYYY-MM-DD') AS dob, p.gender, p.relationship,
+            p.id AS patient_id, p.first_name, p.last_name, patient_birth_text(p.date_of_birth, p.birth_year, p.birth_month, p.dob_precision) AS dob, p.gender, p.relationship,
             u.id AS user_id, u.full_name AS user_name, u.email AS user_email, u.phone AS user_phone, u.email_verified_at, u.status AS user_status,
             u.status_reason, u.locked_until, u.last_login_at, u.created_at AS user_created_at, u.adult_confirmed_at,
             b.id, b.code, b.name_en, b.name_ar, b.city_en, b.city_ar, b.address_en, b.address_ar, b.active AS branch_active,
@@ -229,7 +229,7 @@ export function adminRegistrationRoutes(deps: Deps) {
     params.push(q.limit + 1);
     const { rows } = await db.query(
       `SELECT r.id, r.tracking_id, r.status, r.created_at, r.contact_full_name, p.first_name, p.last_name, p.gender, p.relationship,
-              to_char(p.date_of_birth, 'YYYY-MM-DD') AS dob, b.id AS b_id, b.code AS b_code, b.name_en AS b_name_en, b.name_ar AS b_name_ar,
+              patient_birth_text(p.date_of_birth, p.birth_year, p.birth_month, p.dob_precision) AS dob, b.id AS b_id, b.code AS b_code, b.name_en AS b_name_en, b.name_ar AS b_name_ar,
               b.city_en AS b_city_en, b.city_ar AS b_city_ar,
               (SELECT q.status FROM customer_qr_tokens q WHERE q.registration_id = r.id ORDER BY (q.status = 'active') DESC, q.created_at DESC LIMIT 1) AS qr_status
          FROM registrations r JOIN patients p ON p.id = r.patient_id JOIN users u ON u.id = r.account_user_id JOIN collection_branches b ON b.id = r.branch_id
@@ -349,7 +349,7 @@ export function adminRegistrationRoutes(deps: Deps) {
       const reg = await lockRegistration(tx, id);
       if (!isOpen(reg.status)) throw new AppError(409, 'PATIENT_LOCKED', 'Patient details can’t be changed after collection or cancellation.');
       const { rows } = await tx.query(
-        `SELECT id, relationship, first_name, last_name, to_char(date_of_birth, 'YYYY-MM-DD') AS date_of_birth, gender FROM patients WHERE id = $1 FOR UPDATE`, [reg.patient_id]);
+        `SELECT id, relationship, first_name, last_name, patient_birth_text(date_of_birth, birth_year, birth_month, dob_precision) AS date_of_birth, gender FROM patients WHERE id = $1 FOR UPDATE`, [reg.patient_id]);
       const fields = await applyPatientCorrection(tx, deps, rows[0], body.patient, { meta, registrationId: id, reason: `admin: ${body.reason}` });
       if (!fields.length) throw new AppError(422, 'NO_CHANGES', 'Nothing was changed.');
       // Identity verification is bound to the patient version, so it is already stale; also close

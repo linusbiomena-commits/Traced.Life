@@ -1,6 +1,6 @@
 import { ApiError } from './api.js';
 import { h, mount, nextId } from './dom.js';
-import { t } from './i18n.js';
+import { MONTHS, t } from './i18n.js';
 
 /** User-facing message for an API error. Never echoes server internals. */
 export function errorMessage(err) {
@@ -32,6 +32,35 @@ export function field({ label, name, type = 'text', value = '', hint, autocomple
   const error = h('p', { class: 'p-error', id: errorId, hidden: true });
   const wrap = h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: id }, label), hint ? h('p', { class: 'p-hint', id: hintId }, hint) : null, input, error);
   return withErrors({ wrap, input, error, errorId, hintId, label });
+}
+
+/**
+ * Phase 9: birth month + year (no day). Two selects in a labelled group; `.value` is 'YYYY-MM' or ''.
+ * Same error contract as field(): the month select receives focus and the error description.
+ */
+export function birthMonthField({ label, value = '', today, minYear = 1900, hint }) {
+  const id = nextId('bmonth');
+  const errorId = `${id}-error`;
+  const hintId = hint ? `${id}-hint` : null;
+  const [vy, vm] = /^\d{4}-\d{2}/.test(value || '') ? [value.slice(0, 4), value.slice(5, 7)] : ['', ''];
+  const maxYear = Number(String(today).slice(0, 4));
+  const month = h('select', { class: 'p-input', id, 'aria-label': t('reg.birthMonth'), required: true, 'aria-required': 'true' },
+    h('option', { value: '' }, t('reg.chooseMonth')),
+    MONTHS.map((m, i) => { const v = String(i + 1).padStart(2, '0'); return h('option', { value: v, selected: v === vm || undefined }, m); }));
+  const years = [];
+  for (let y = maxYear; y >= minYear; y--) years.push(String(y));
+  const year = h('select', { class: 'p-input', id: `${id}-year`, 'aria-label': t('reg.birthYear'), required: true, 'aria-required': 'true' },
+    h('option', { value: '' }, t('reg.chooseYear')), years.map((y) => h('option', { value: y, selected: y === vy || undefined }, y)));
+  const error = h('p', { class: 'p-error', id: errorId, hidden: true });
+  const wrap = h('fieldset', { class: 'p-field', role: 'group', 'aria-labelledby': `${id}-legend` },
+    h('legend', { class: 'p-label', id: `${id}-legend` }, label),
+    hint ? h('p', { class: 'p-hint', id: hintId }, hint) : null,
+    h('div', { class: 'p-birth-month' }, month, year), error);
+  const f = withErrors({ wrap, input: month, error, errorId, hintId, label, year });
+  year.addEventListener('change', () => f.clearError());
+  month.addEventListener('change', () => f.clearError());
+  Object.defineProperty(f, 'value', { get: () => (month.value && year.value ? `${year.value}-${month.value}` : '') });
+  return f;
 }
 
 /** Password input with an accessible show/hide toggle. */
