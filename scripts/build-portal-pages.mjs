@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
-const VERSION = '20261126-p6'; // bump to bust browser caches of portal CSS/JS
+const VERSION = '20261129-p9'; // bump to bust browser caches of portal CSS/JS
 
 export const PAGES = [
   { id: 'dashboard', dir: 'account', title: { en: 'My account', ar: 'حسابي' } },
@@ -59,8 +59,8 @@ export const PAGES = [
 ];
 
 const TEXT = {
-  en: { skip: 'Skip to content', home: 'TRACED home', loading: 'Loading…', noscript: 'Please enable JavaScript to use your TRACED account.', nav: 'Account navigation', help: 'Need help?', privacy: 'Privacy policy', faqs: 'FAQs', switchTo: 'العربية', switchLabel: 'التبديل إلى العربية' },
-  ar: { skip: 'انتقل إلى المحتوى', home: 'الصفحة الرئيسية لـ TRACED', loading: 'جارٍ التحميل…', noscript: 'يرجى تفعيل JavaScript لاستخدام حسابك في TRACED.', nav: 'التنقل في الحساب', help: 'هل تحتاج إلى مساعدة؟', privacy: 'سياسة الخصوصية', faqs: 'الأسئلة الشائعة', switchTo: 'English', switchLabel: 'Switch to English' },
+  en: { skip: 'Skip to content', home: 'TRACED home', loading: 'Loading…', noscript: 'Please enable JavaScript to use your TRACED account.', nav: 'Account navigation', help: 'Need help?', privacy: 'Privacy policy', faqs: 'FAQs', attribution: ['© 2026 LinusBio MENA. All rights reserved.', 'Developed by KaRama IT.', 'Powered by KaRama Venture Studio.'], switchTo: 'العربية', switchLabel: 'التبديل إلى العربية' },
+  ar: { skip: 'انتقل إلى المحتوى', home: 'الصفحة الرئيسية لـ TRACED', loading: 'جارٍ التحميل…', noscript: 'يرجى تفعيل JavaScript لاستخدام حسابك في TRACED.', nav: 'التنقل في الحساب', help: 'هل تحتاج إلى مساعدة؟', privacy: 'سياسة الخصوصية', faqs: 'الأسئلة الشائعة', attribution: ['© 2026 لينوس بيو مينا. جميع الحقوق محفوظة.', 'تطوير شركة كراما لتقنية المعلومات.', 'بدعم من كراما فنتشر ستوديو.'], switchTo: 'English', switchLabel: 'Switch to English' },
 };
 
 // No third-party scripts, no inline script/style: everything is served from this origin.
@@ -110,6 +110,7 @@ function page(p, lang, logo) {
       <a href="${pre}/traced/pages/faqs/">${x.faqs}</a>
       <a href="${pre}/traced/policies/privacy-policy/">${x.privacy}</a>
     </div>
+    <p class="p-footer__attribution">${x.attribution.map((l) => `<span>${l}</span>`).join('')}</p>
   </div>
 </footer>
 </body>
@@ -125,7 +126,8 @@ const VENDOR = [
   ['node_modules/@zxing/browser/umd/zxing-browser.min.js', 'dist/portal/vendor/zxing-browser.min.js'],
   ['node_modules/@zxing/browser/LICENSE', 'dist/portal/vendor/zxing-browser.LICENSE.txt'],
 ];
-const logo = (await readFile(path.join(ROOT, 'scripts/portal/traced-logo.svg'), 'utf8')).trim();
+// Phase 9: approved TRACED MENA logo (PNG, original proportions and transparency).
+const logo = '<img class="p-logo__img" src="/media/traced-mena-logo.png" alt="Traced MENA" width="138" height="36">';
 let stale = 0;
 for (const p of PAGES) {
   for (const lang of ['en', 'ar']) {

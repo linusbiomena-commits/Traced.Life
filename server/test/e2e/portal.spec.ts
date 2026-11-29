@@ -5,8 +5,19 @@ import { decodeQrPng } from '../helpers/registration.ts';
 import { dobFor, latestMailFile, mailLink, noHorizontalScroll, PASSWORD, shot, signUpAndSignIn, uniqueEmail } from './helpers.ts';
 
 test.describe('existing TRACED site', () => {
-  test('header and footer link to the customer account in English and Arabic; nothing else changes', async ({ page }) => {
+  test('Phase 9: the landing page is Arabic-only, with the TRACED MENA logo, footer attribution and three collection cards', async ({ page }) => {
     await page.goto('/traced/');
+    await page.waitForURL('**/ar/traced/');
+    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+    await expect(page.locator('header img[src="/media/traced-mena-logo.png"]')).toHaveCount(1);
+    await expect(page.locator('header nav a', { hasText: 'English' })).toHaveCount(0);
+    await expect(page.locator('#traced-collection-options .tco-card')).toHaveCount(3);
+    await expect(page.locator('[data-traced-attribution]')).toContainText('لينوس بيو مينا');
+    await noHorizontalScroll(page);
+  });
+
+  test('header and footer link to the customer account in English and Arabic; nothing else changes', async ({ page }) => {
+    await page.goto('/traced/pages/faqs/');
     const nav = page.locator('header nav').first();
     await expect(nav.locator('a[data-traced-account-link][href$="/traced/account/"]')).toHaveText('My Account');
     await expect(nav.locator('a[data-traced-account-link][href$="/traced/account/"]')).toHaveAttribute('href', '/traced/account/');

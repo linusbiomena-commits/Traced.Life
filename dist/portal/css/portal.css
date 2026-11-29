@@ -69,6 +69,8 @@ a:hover { color: var(--color-dark-secondary); }
 .p-logo { display: inline-flex; align-items: center; color: var(--color-dark-primary); padding: .25rem; }
 .p-logo:hover { color: #000; }
 .p-logo svg { width: 126px; height: 24px; }
+.p-logo__img { display: block; height: 36px; width: auto; }
+.p-footer__attribution { flex-basis: 100%; margin: 0; display: flex; flex-wrap: wrap; gap: .25rem 1rem; font-size: .8125rem; }
 .p-nav { display: flex; align-items: center; gap: .25rem; flex-wrap: wrap; justify-content: flex-end; }
 .p-nav a, .p-nav button.p-link {
   font: inherit; font-size: .875rem; color: var(--color-dark-secondary); text-decoration: none; background: none; border: 0;
@@ -232,6 +234,7 @@ fieldset[aria-invalid="true"] .p-choice { border-color: var(--color-error); }
   .p-header { padding: .5rem .5rem 0; }
   .p-header__bar { padding: .375rem .5rem .375rem .75rem; gap: .5rem; }
   .p-logo svg { width: 96px; height: 18px; }
+  .p-logo__img { height: 32px; }
   .p-nav a, .p-nav button.p-link { padding: .5rem .5rem; }
   .p-container { padding: 1.25rem .75rem 3rem; }
   .p-card { padding: 1.25rem 1rem; border-radius: var(--radius-m); }

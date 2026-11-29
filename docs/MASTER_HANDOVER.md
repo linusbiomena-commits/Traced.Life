@@ -18,6 +18,8 @@ Customer registration, secure QR and chain-of-custody platform for TRACED (Linus
 | 5 | Trusted-proxy fix; admin portal (MFA, dashboard, audited search/records, transfers, cancellation, corrections, customer lock, QR, staff, branches, instruction drafts/publish, email monitor, audit viewer, operational CSV); migration 0008 | `phase-5-report.md` |
 
 ## 3. Current phase
+**Phase 9 (29 Nov):** updated business requirements (three collection methods, Arabic-only landing, TRACED MENA brand, approved consent pack LBM-TRC-CON-001 v1.0, questionnaire, booklet, report). Stage A built locally; conflicts in `docs/phase-9-impact-assessment.md`.
+
 **Phase 8F (29 Nov):** pilot API on `e035127` with migration 0012 (`traced_preview` only); production unchanged. `docs/deploy/phase-8f-report.md`.
 
 **Phase 8E (28 Nov):** consent publishing tool built and tested (not deployed); proposals for identity verification and audit protection, DNS and alert steps in `docs/deploy/phase-8e-launch-blockers.md`.

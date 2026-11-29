@@ -20,6 +20,7 @@ a { color: var(--color-dark-primary); text-underline-offset: 3px; }
 .pilot-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 1rem; padding: .875rem 1.25rem; background: var(--color-white); border-radius: var(--radius-full); }
 .pilot-logo { display: inline-flex; color: var(--color-dark-secondary); }
 .pilot-logo svg { width: 7.5rem; height: auto; display: block; }
+.pilot-logo img { height: 2.25rem; width: auto; display: block; }
 .pilot-lang { font-size: .9375rem; text-decoration: none; padding: .375rem .75rem; border-radius: var(--radius-full); }
 .pilot-lang:hover { background: var(--color-primary-50); }
 .pilot-main { flex: 1; display: flex; align-items: center; justify-content: center; padding: 1.5rem 1rem 3rem; }

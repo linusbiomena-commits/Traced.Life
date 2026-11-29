@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
-const VERSION = '20261128-pilot2';
+const VERSION = '20261129-pilot3';
 const check = process.argv.includes('--check');
 
 const T = {
@@ -100,6 +100,7 @@ a { color: var(--color-dark-primary); text-underline-offset: 3px; }
 .pilot-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 1rem; padding: .875rem 1.25rem; background: var(--color-white); border-radius: var(--radius-full); }
 .pilot-logo { display: inline-flex; color: var(--color-dark-secondary); }
 .pilot-logo svg { width: 7.5rem; height: auto; display: block; }
+.pilot-logo img { height: 2.25rem; width: auto; display: block; }
 .pilot-lang { font-size: .9375rem; text-decoration: none; padding: .375rem .75rem; border-radius: var(--radius-full); }
 .pilot-lang:hover { background: var(--color-primary-50); }
 .pilot-main { flex: 1; display: flex; align-items: center; justify-content: center; padding: 1.5rem 1rem 3rem; }
@@ -176,7 +177,8 @@ const JS = `// TRACED restricted-pilot access page. Holds no secret: posts what 
 })();
 `;
 
-const logo = (await readFile(path.join(ROOT, 'scripts/portal/traced-logo.svg'), 'utf8')).trim();
+// Phase 9: approved TRACED MENA logo.
+const logo = '<img src="/media/traced-mena-logo.png" alt="Traced MENA" width="138" height="36">';
 const files = [
   [path.join(DIST, 'traced', 'pilot-access', 'index.html'), page('en', logo)],
   [path.join(DIST, 'ar', 'traced', 'pilot-access', 'index.html'), page('ar', logo)],

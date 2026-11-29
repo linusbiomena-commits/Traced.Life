@@ -7,11 +7,11 @@ Last updated: **2026-11-28**, final pilot UAT, Windows 11, Node 22.
 | Check | Command | Result |
 |---|---|---|
 | TypeScript | `npm run typecheck` | clean |
-| Unit + integration (Vitest, real embedded PostgreSQL 18) | `npm test` | **315 / 315 pass**, 30 files (29 Nov, Phase 8F: 13 consent publishing tests incl. atomicity; deployed journey 61/61 and consent tool server test 0 failures on `e035127`); **314 / 314**, 30 files (28 Nov night, Phase 8E); **302 / 302**, 29 files (28 Nov, after the Sign Out fix); earlier **296 / 296 pass**, 28 files (two consecutive clean runs on 28 Nov after fixing the parallel `traced_app` password race that caused the earlier intermittent failures) (27 Nov 2026: + oci-db-layout (9); Phase 7 added authz-matrix, auth-hardening, audit-integrity, db-roles, pii-export, outbox-reliability, security-probes) |
+| Unit + integration (Vitest, real embedded PostgreSQL 18) | `npm test` | **316 / 316 pass**, 30 files (29 Nov, Phase 9 Stage A: +1 branded-email test); **315 / 315** (29 Nov, Phase 8F: 13 consent publishing tests incl. atomicity; deployed journey 61/61 and consent tool server test 0 failures on `e035127`); **314 / 314**, 30 files (28 Nov night, Phase 8E); **302 / 302**, 29 files (28 Nov, after the Sign Out fix); earlier **296 / 296 pass**, 28 files (two consecutive clean runs on 28 Nov after fixing the parallel `traced_app` password race that caused the earlier intermittent failures) (27 Nov 2026: + oci-db-layout (9); Phase 7 added authz-matrix, auth-hardening, audit-integrity, db-roles, pii-export, outbox-reliability, security-probes) |
 | Portal shells + account-link patch | `npm run check:portal` | 86 portal shells up to date; all 56 TRACED pages patched (no public page changed) |
 | Dependencies | `npm audit` | 0 vulnerabilities |
 | Secrets / sensitive data in tracked files | `git grep` pattern scan + screenshot QR check | none found |
-| **Browser E2E (Playwright, Edge, simulated camera)** | `npm run test:e2e` | **30 / 30 pass** (re-run 27 Nov 2026, 4.6 min) |
+| **Browser E2E (Playwright, Edge, simulated camera)** | `npm run test:e2e` | **29 Nov (Phase 9 Stage A): 31/32 in the full run; the one failure (lab simulated-camera decode timeout in `tracking-custody.spec.ts`) passed 2/2 when re-run alone (6/6), so it is load-related, not a regression. New test: Arabic-only landing, logo, attribution, 3 cards.** Earlier: **30 / 30 pass** (re-run 27 Nov 2026, 4.6 min) |
 | Performance (synthetic, throw-away cluster) | `npm run test:perf` | pass; `docs/performance/results.md` |
 | Backup/restore drill | `npm run drill:backup` | pass; `docs/backup/drill-results.md` |
 

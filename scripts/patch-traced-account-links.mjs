@@ -65,8 +65,9 @@ let changed = 0;
 let total = 0;
 for (const base of [path.join(DIST, 'traced'), path.join(DIST, 'ar', 'traced')]) {
   for await (const file of htmlFiles(base)) {
-    total++;
     const html = await readFile(file, 'utf8');
+    if (html.includes('data-traced-redirect-stub')) continue; // Phase 9: the English landing is a redirect to Arabic
+    total++;
     const arabic = path.relative(DIST, file).startsWith(`ar${path.sep}`);
     let next;
     try {

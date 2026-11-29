@@ -1,5 +1,8 @@
 # TRACED: Changelog
 
+## 2026-11-29: Phase 9 Stage A (local, not deployed)
+- TRACED MENA logo on public pages, portals, pilot page and emails; footer attribution (EN/AR); Arabic-only landing with redirects and fixed SEO metadata; three collection-method cards; `scripts/patch-traced-brand.mjs` in `check:portal`; email logo test. Impact assessment `docs/phase-9-impact-assessment.md`.
+
 ## 2026-11-29: Phase 8F pilot deployment of the consent tool
 - Pilot API image `traced-api:e035127`; migration 0012 applied to `traced_preview` only (production `traced` unchanged at 0011).
 - New pilot-only scripts: `vm_22_preview_backup.sh` (encrypted pilot DB backup + migration status of both DBs), `vm_23_preview_set_ref.sh` (switch/rollback the pilot image), `vm_24_preview_consent_tool_test.sh` (server acceptance test, synthetic documents).

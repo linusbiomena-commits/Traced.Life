@@ -171,6 +171,19 @@ describe('templates', () => {
       }
     }
   });
+
+  it('Phase 9: every email carries the TRACED MENA logo from the official domain, with alt text and a plain-text version', () => {
+    const data = { link: 'https://www.tracedmena.life/traced/account/verify-email/#token=x', trackingId: 'TRC-SA-11/26-00001', branchName: 'B', branchCity: 'C', branchAddress: '' };
+    for (const name of ['verify_email', 'account_exists', 'reset_password', 'password_changed', 'account_setup', 'registration_confirmation'] as const) {
+      for (const locale of ['en', 'ar'] as const) {
+        const r = renderTemplate(name, locale, data);
+        expect(r.html, `${name}/${locale}`).toContain('<img src="https://www.tracedmena.life/media/traced-mena-logo.png" width="150" height="39" alt="TRACED MENA"');
+        expect(r.html).not.toMatch(/>Traced<\/span>/); // old text wordmark gone
+        expect(r.text.length).toBeGreaterThan(20);
+        expect(r.text).not.toContain('<');
+      }
+    }
+  });
 });
 
 describe('Resend transport', () => {

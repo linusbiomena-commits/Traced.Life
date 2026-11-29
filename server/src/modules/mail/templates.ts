@@ -12,6 +12,8 @@ export type TemplateName =
 export const SUPPORT_EMAIL = 'LinusBio@karama.tech';
 export const SUPPORT_PHONE = '+966 55 141 5599';
 export const QR_CID = 'traced-qr';
+// Phase 9: approved TRACED MENA logo, served publicly (no sign-in, outside the pilot gate) from the official domain.
+export const LOGO_URL = 'https://www.tracedmena.life/media/traced-mena-logo.png';
 
 type Rendered = { subject: string; text: string; html: string };
 type Block =
@@ -186,7 +188,7 @@ export function renderTemplate(name: TemplateName, locale: Locale, data: Record<
 <div style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(copy.preheader)}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5f5f5"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:24px;overflow:hidden">
-<tr><td style="padding:24px 32px;border-bottom:1px solid #eaeaea;text-align:${align}"><span style="font:600 24px/1 Georgia,'Times New Roman',serif;color:#413f32;letter-spacing:.5px">Traced</span></td></tr>
+<tr><td style="padding:24px 32px;border-bottom:1px solid #eaeaea;text-align:${align}"><img src="${LOGO_URL}" width="150" height="39" alt="TRACED MENA" style="display:${ar ? 'inline-block' : 'block'};width:150px;max-width:150px;height:auto;border:0;outline:none;text-decoration:none;font:600 22px/1.2 Georgia,'Times New Roman',serif;color:#201f1a"></td></tr>
 <tr><td style="padding:32px 32px 8px">
 <h1 style="margin:0 0 20px;font:400 28px/1.2 ${ar ? FONT_AR : "Georgia,'Times New Roman',serif"};color:#201f1a;text-align:${align}">${esc(copy.heading)}</h1>
 ${copy.blocks.map((b) => blockHtml(b, align, font)).join('\n')}

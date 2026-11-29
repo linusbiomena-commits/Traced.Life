@@ -11,6 +11,8 @@
   }
   document.documentElement.lang = isArabic ? 'ar-SA' : 'en';
   document.documentElement.dir = isArabic ? 'rtl' : 'ltr';
+  // Phase 9: Arabic-only pages (the TRACED landing page) opt out of the switcher.
+  if (document.querySelector('meta[name="traced-language-switch"][content="off"]')) return;
   const targetLanguage = isArabic ? 'en' : 'ar';
   const targetPath = isArabic ? englishPath : arabicPath;
   const label = isArabic ? 'English' : 'العربية';
