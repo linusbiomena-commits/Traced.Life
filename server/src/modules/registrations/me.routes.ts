@@ -54,8 +54,11 @@ export function meRoutes(deps: Deps) {
   // ---- Profile (any signed-in account) ---------------------------------------------------
   r.get('/profile', requireSession, async (c) => {
     const s = c.get('session')!;
-    const { rows } = await db.query<{ full_name: string | null; phone: string | null }>('SELECT full_name, phone FROM users WHERE id = $1', [s.userId]);
-    return c.json({ profile: { email: s.email, emailVerified: s.emailVerified, fullName: rows[0]?.full_name ?? null, phone: rows[0]?.phone ?? null, locale: s.locale } });
+    const { rows } = await db.query<{ full_name: string | null; phone: string | null; customer_code: string | null }>('SELECT full_name, phone, customer_code FROM users WHERE id = $1', [s.userId]);
+    return c.json({ profile: {
+      email: s.email, emailVerified: s.emailVerified, fullName: rows[0]?.full_name ?? null, phone: rows[0]?.phone ?? null, locale: s.locale,
+      customerId: rows[0]?.customer_code ?? null, // Phase 9 (I1): permanent Customer ID
+    } });
   });
 
   r.patch('/profile', requireSession, async (c) => {

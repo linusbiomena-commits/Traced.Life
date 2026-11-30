@@ -39,6 +39,11 @@ export const PERMISSIONS = [
   'report.view_status',
   'report.manage',
   'report.correct',
+  // Phase 9 Package 2A (migration 0015): identifiers, kits, organisations.
+  'partner_ref.record',
+  'lab.accession',
+  'kit.manage',
+  'org.manage',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -51,10 +56,10 @@ const ADMIN_COMMON: Permission[] = [
 
 export const ROLE_PERMISSIONS: Record<RoleKey, Permission[]> = {
   customer: ['registration.create_own', 'registration.read_own'],
-  collection_staff: ['collection.scan', 'collection.collect', 'custody.record_branch'],
-  lab_operator: ['custody.record_lab', 'report.upload'],
-  admin: [...ADMIN_COMMON, 'report.view_status', 'report.manage'],
-  super_admin: [...ADMIN_COMMON, 'report.export_pii', 'admin.manage', 'form.approve', 'consent.manage', 'report.view_status', 'report.manage', 'report.correct'],
+  collection_staff: ['collection.scan', 'collection.collect', 'custody.record_branch', 'partner_ref.record'],
+  lab_operator: ['custody.record_lab', 'report.upload', 'lab.accession'],
+  admin: [...ADMIN_COMMON, 'report.view_status', 'report.manage', 'kit.manage', 'org.manage'],
+  super_admin: [...ADMIN_COMMON, 'report.export_pii', 'admin.manage', 'form.approve', 'consent.manage', 'report.view_status', 'report.manage', 'report.correct', 'kit.manage', 'org.manage'],
   auditor: ['audit.read', 'stats.read', 'report.export'],
 };
 

@@ -64,6 +64,12 @@ TO traced_app;
 -- Phase 9 Package 1 (0014): report rows change status only; a trigger freezes every evidence column and
 -- refuses DELETE/TRUNCATE.
 GRANT SELECT, INSERT, UPDATE ON report_files TO traced_app;
+-- Phase 9 Package 2A (0015): identifiers. Counter rows are updated through issue_customer_code() and
+-- allocate_kit_range(); kits, external references and kit assignments are guarded by triggers (no
+-- deletes, permanent identifiers, corrections by superseding).
+GRANT SELECT, UPDATE ON customer_sequence, kit_sequence TO traced_app;
+GRANT SELECT, INSERT, UPDATE ON partners, laboratories, staff_lab_assignments, kits, order_partner_refs, lab_accessions, kit_assignments TO traced_app;
+GRANT SELECT, INSERT ON kit_batches, kit_events TO traced_app;
 
 -- 3. Rows the code deletes by design: expired rate-limit windows, replaced recovery codes,
 --    removed role grants.
@@ -91,7 +97,9 @@ GRANT EXECUTE ON FUNCTION patient_birth_text(date, smallint, smallint, text) TO 
 -- Trigger functions are invoked by the trigger mechanism; EXECUTE is still checked for them.
 GRANT EXECUTE ON FUNCTION set_updated_at(), reject_modification(), audit_logs_chain(), consent_documents_freeze(),
   customer_qr_tokens_guard(), collection_instructions_freeze(), collection_instruction_drafts_freeze(),
-  samples_guard(), sample_qr_tokens_guard(), report_files_freeze() TO traced_app;
+  samples_guard(), sample_qr_tokens_guard(), report_files_freeze(),
+  users_customer_code_freeze(), kits_guard(), external_ref_freeze() TO traced_app;
+GRANT EXECUTE ON FUNCTION traced_seq_text(bigint), issue_customer_code(uuid), allocate_kit_range(integer) TO traced_app;
 
 -- 5. Read-only role: operational, non-personal tables. Extend deliberately and document it.
 GRANT SELECT ON collection_branches, tracking_sequences, audit_checkpoints, audit_verifications TO traced_readonly;

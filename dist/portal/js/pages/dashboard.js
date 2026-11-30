@@ -57,6 +57,7 @@ export default async function render({ app, session }) {
   const profileCard = h('section', { class: 'p-card', 'aria-labelledby': 'profile-title' },
     h('h2', { class: 'p-h2', id: 'profile-title' }, t('dash.profile')),
     h('dl', { class: 'p-dl p-mt-m' },
+      profile.customerId ? [h('dt', {}, t('dash.customerId')), h('dd', { class: 'p-ltr', dir: 'ltr' }, profile.customerId)] : null,
       h('dt', {}, t('field.email')), h('dd', { class: 'p-ltr' }, profile.email),
       profile.fullName ? [h('dt', {}, t('field.fullName')), h('dd', {}, profile.fullName)] : null,
       profile.phone ? [h('dt', {}, t('field.mobile')), h('dd', { dir: 'ltr' }, formatSaudiMobile(profile.phone))] : null),

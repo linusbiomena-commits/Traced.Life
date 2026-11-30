@@ -18,10 +18,12 @@
 |---|---|
 | `dist/` | Static site (byte-exact) plus generated portal shells under `traced/{account,staff,admin,lab,c,s}` and `ar/traced/...`; portal JS/CSS in `dist/portal/` |
 | `server/src/` | Hono app: `modules/{auth,accounts,rbac,audit,registrations,consents,tracking,qr,collection,custody,mail,admin,dev}`, `middleware/`, `db/`, `cli/` |
-| `server/migrations/` | `0001`–`0011` (checksummed; never edit applied ones) |
+| `server/migrations/` | `0001`–`0015` (checksummed; never edit applied ones). Pilot `traced_preview` 0001–0013 applied, production `traced` 0001–0011 |
 | `server/test/` | Vitest suites (real embedded PostgreSQL) and `e2e/` Playwright specs |
 | `scripts/` | Portal page generator and account-link patcher |
 | `docs/` | Phase reports, architecture, identity verification, device testing, audit hardening, handover files |
+
+**Identifiers (Phase 9, `docs/phase-9/identifier-architecture.md`):** Kit ID `TRC-SA-00001` (physical, admin-generated), Customer ID `CUS-SA-00001`, Order ID `TRC-SA-MM/YY-XXXXX` (= tracking ID), external Partner ID, external LIS ID.
 
 **Roles:** customer, collection_staff, lab_operator, admin, super_admin, auditor (see `server/migrations/0003_seed_roles_permissions.sql`).
 

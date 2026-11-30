@@ -7,6 +7,7 @@ Last updated: **2026-11-29**, Phase 9 D12 pilot deploy (earlier: 28 Nov final pi
 | Check | Command | Result |
 |---|---|---|
 | TypeScript | `npm run typecheck` | clean |
+| Phase 9 Package 2A (local, 30 Nov) | `npm test` / `npm run test:e2e` | **353 / 353** (34 files; identifiers 8) on two full runs, and **32 / 32** browser. One earlier full run: setup-only failure of `account-email-change.test.ts` (passed alone and in both later runs; intermittent). Not run on the pilot yet |
 | Phase 9 Package 1 (local, 29 Nov) | `npm test` / `npm run test:e2e` | **345 / 345** (33 files; + report-inspect 5, reports 12) and **32 / 32** browser (lab upload + admin lab-reports page added to the custody spec). Not yet run on the pilot |
 | Deployed journeys after the D12 pilot deploy | `vm_13_e2e.sh` / `vm_28_phase9_journey.sh` | **65 / 65** (incl. 4 D12 lab checks) and **21 / 21** on `traced-api:3e5c26e` (29 Nov) |
 | Browser E2E after the Gender label | `npm run test:e2e` | 31/32 in the full run (Arabic staff camera decode timeout, known intermittent); re-run of staff + custody specs 10/10 (29 Nov) |

@@ -109,6 +109,9 @@ export function authRoutes(deps: Deps) {
       const uid = await consumeToken(tx, deps, token, 'verify_email');
       if (!uid) return null;
       await tx.query('UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()) WHERE id = $1', [uid]);
+      // Phase 9 (I1): the permanent Customer ID, issued once (no-op for staff accounts or when already issued).
+      const issued = (await tx.query<{ code: string | null }>('SELECT issue_customer_code($1) AS code', [uid])).rows[0]?.code;
+      if (issued) await audit(tx, { ...actorFrom(c), actorUserId: uid, action: 'customer.id_issued', outcome: 'success', targetType: 'user', targetId: uid, metadata: { customerId: issued } });
       await audit(tx, { ...actorFrom(c), actorUserId: uid, action: 'auth.email_verified', outcome: 'success', targetType: 'user', targetId: uid });
       return uid;
     });

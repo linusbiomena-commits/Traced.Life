@@ -48,14 +48,17 @@ export function adminBranchRoutes(deps: Deps) {
   r.get('/branches', manage, async (c) => c.json({ items: await view() }));
 
   r.post('/branches', manage, async (c) => {
-    const body = await parseBody(c, z.strictObject({ code: z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{2,32}$/), ...branchFields }));
+    const body = await parseBody(c, z.strictObject({ code: z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{2,32}$/), partnerCode: z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{2,32}$/).default('WAREED'), ...branchFields }));
+    // Phase 9 (I6): every branch belongs to a partner organisation (Wareed unless another is named).
+    const partner = (await db.query<{ id: string }>('SELECT id FROM partners WHERE code = $1 AND active', [body.partnerCode])).rows[0];
+    if (!partner) throw new AppError(422, 'PARTNER_UNKNOWN', 'Choose an existing partner organisation.');
     await enforceRateLimit(db, { key: `admin_branch:user:${c.get('session')!.userId}`, limit: 60, windowSeconds: 3600 });
     try {
       const id = await withTx(db, async (tx) => {
         const { rows } = await tx.query<{ id: string }>(
-          `INSERT INTO collection_branches (code, name_en, name_ar, city_en, city_ar, address_en, address_ar, sort_order)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-          [body.code, body.nameEn, body.nameAr, body.cityEn, body.cityAr, body.addressEn, body.addressAr, body.sortOrder]);
+          `INSERT INTO collection_branches (code, name_en, name_ar, city_en, city_ar, address_en, address_ar, sort_order, partner_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+          [body.code, body.nameEn, body.nameAr, body.cityEn, body.cityAr, body.addressEn, body.addressAr, body.sortOrder, partner.id]);
         await audit(tx, { ...actorFrom(c), action: 'branch.created', outcome: 'success', targetType: 'branch', targetId: rows[0]!.id, metadata: { code: body.code } });
         return rows[0]!.id;
       });

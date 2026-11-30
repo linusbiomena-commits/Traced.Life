@@ -1,0 +1,77 @@
+import { randomUUID } from 'node:crypto';
+import type { Deps } from '../../context.ts';
+import { withTx, type Queryable } from '../../db/pool.ts';
+import { decrypt, encrypt, hmac, randomToken } from '../../lib/crypto.ts';
+import { AppError } from '../../lib/errors.ts';
+import { audit } from '../audit/audit.service.ts';
+
+// Phase 9 (I3/I4): permanent physical kits. Kit ID TRC-SA-00001 (no month/year, never reset, never reused,
+// 6+ digits after 99999). One opaque QR per kit, same design as customer/sample QR codes but its own prefix
+// ("k1_") and key context: the QR carries no identifier and no personal data, and scanning it alone grants
+// nothing (every scan endpoint authenticates and authorises).
+
+export const KIT_TOKEN_PREFIX = 'k1_';
+const KIT_TOKEN_RE = /^k1_[A-Za-z0-9_-]{43}$/;
+/** Typed Kit ID (fallback when a label can't be scanned). Distinct from Order IDs (which contain "/"). */
+export const KIT_CODE_RE = /^TRC-SA-\d{5,}$/;
+export const kitCode = (seq: number | bigint) => `TRC-SA-${BigInt(seq) < 100000n ? String(seq).padStart(5, '0') : String(seq)}`;
+
+export const kitTokenHmac = (deps: Deps, token: string) => hmac(deps.config.tokenHmacKey, `qr:kit:${token}`);
+const encContext = (kitId: string) => `kit_qr:${kitId}`;
+export const kitQrUrl = (appOrigin: string, token: string) => `${appOrigin}/traced/k/#${token}`;
+
+export function parseKitCode(scanned: string): { kind: 'token'; value: string } | { kind: 'kit_id'; value: string } | null {
+  const value = scanned.trim();
+  if (!value || value.length > 300) return null;
+  const candidate = value.includes('#') ? value.slice(value.lastIndexOf('#') + 1) : value;
+  if (KIT_TOKEN_RE.test(candidate)) return { kind: 'token', value: candidate };
+  const upper = value.toUpperCase();
+  return KIT_CODE_RE.test(upper) ? { kind: 'kit_id', value: upper } : null;
+}
+
+type AuditMeta = { actorUserId: string | null; actorRole: string | null; ip: string | null; userAgent: string | null; requestId: string };
+
+/**
+ * Generates `quantity` kits as one batch in one transaction: the counter row lock makes concurrent
+ * batches wait for each other, so numbers are unique and each batch is one consecutive range.
+ */
+export async function generateKits(deps: Deps, actorUserId: string, quantity: number, note: string | null, meta: AuditMeta) {
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 1000) throw new AppError(422, 'KIT_QUANTITY_INVALID', 'Generate between 1 and 1,000 kits at a time.');
+  return withTx(deps.db, async (tx) => {
+    const range = (await tx.query<{ first_seq: string; last_seq: string }>('SELECT first_seq, last_seq FROM allocate_kit_range($1)', [quantity])).rows[0]!;
+    const first = Number(range.first_seq); const last = Number(range.last_seq);
+    const batch = (await tx.query<{ id: string }>('INSERT INTO kit_batches (first_seq, last_seq, note, created_by) VALUES ($1, $2, $3, $4) RETURNING id',
+      [first, last, note, actorUserId])).rows[0]!;
+    const ids: string[] = []; const seqs: number[] = []; const codes: string[] = []; const hmacs: Buffer[] = []; const encs: string[] = [];
+    for (let seq = first; seq <= last; seq++) {
+      const id = randomUUID();
+      const token = `${KIT_TOKEN_PREFIX}${randomToken(32)}`;
+      ids.push(id); seqs.push(seq); codes.push(kitCode(seq)); hmacs.push(kitTokenHmac(deps, token)); encs.push(encrypt(deps.config.dataEncryptionKey, token, encContext(id)));
+    }
+    await tx.query(
+      `INSERT INTO kits (id, kit_seq, kit_code, batch_id, token_hmac, token_enc)
+       SELECT u.id, u.seq, u.code, $6, u.h, u.e FROM unnest($1::uuid[], $2::bigint[], $3::text[], $4::bytea[], $5::text[]) AS u(id, seq, code, h, e)`,
+      [ids, seqs, codes, hmacs, encs, batch.id]);
+    await tx.query(
+      `INSERT INTO kit_events (kit_id, event_type, to_status, actor_user_id, actor_role) SELECT u.id, 'generated', 'generated', $2, $3 FROM unnest($1::uuid[]) AS u(id)`,
+      [ids, actorUserId, meta.actorRole]);
+    await audit(tx, { ...meta, action: 'kit.batch_generated', outcome: 'success', targetType: 'kit_batch', targetId: batch.id, metadata: { quantity, firstKitId: kitCode(first), lastKitId: kitCode(last) } });
+    return { batchId: batch.id, quantity, firstKitId: kitCode(first), lastKitId: kitCode(last) };
+  });
+}
+
+/** Resolves a scanned QR or typed Kit ID. Unknown and malformed codes look the same. */
+export async function resolveKit(db: Queryable, deps: Deps, code: string) {
+  const parsed = parseKitCode(code);
+  if (!parsed) return null;
+  const { rows } = parsed.kind === 'token'
+    ? await db.query<{ id: string; kit_code: string; status: string }>('SELECT id, kit_code, status FROM kits WHERE token_hmac = $1', [kitTokenHmac(deps, parsed.value)])
+    : await db.query<{ id: string; kit_code: string; status: string }>('SELECT id, kit_code, status FROM kits WHERE kit_code = $1', [parsed.value]);
+  return rows[0] ? { ...rows[0], identifiedBy: parsed.kind } : null;
+}
+
+/** The kit's token, decrypted only to render its label QR. Never logged or returned as text. */
+export async function kitToken(db: Queryable, deps: Deps, kitId: string): Promise<string | null> {
+  const { rows } = await db.query<{ token_enc: string }>('SELECT token_enc FROM kits WHERE id = $1', [kitId]);
+  return rows[0] ? decrypt(deps.config.dataEncryptionKey, rows[0].token_enc, encContext(kitId)) : null;
+}

@@ -1,5 +1,8 @@
 # TRACED: Changelog
 
+## 2026-11-30: Phase 9 Package 2A (identifier foundation; built, not deployed)
+- Migration 0015: Customer ID, partners, laboratories, kits/batches/events (opaque QR), external Partner ID and LIS ID tables, kit assignments, new permissions. Customer ID issued at verification; Order ID = tracking ID; Partner ID / LIS ID APIs; admin identifiers view; Wareed directory importer; "Order ID" wording; Customer ID on the dashboard. Tests 353/353, e2e 32/32.
+
 ## 2026-11-30: Identifier architecture assessment
 - `docs/phase-9/identifier-architecture.md`: reuse map, additive model (kits, partners, laboratories, external refs), one-QR permission model, consent-pack gap, decisions I1–I8, revised estimate. No code changes.
 

@@ -110,6 +110,10 @@ export async function createUpload(deps: Deps, actor: SessionInfo, input: Upload
     await audit(deps.db, { ...meta, action: 'report.kit_mismatch', outcome: 'failure', targetType: 'sample', targetId: s.id });
     throw new AppError(422, 'KIT_ID_MISMATCH', 'The Kit ID you typed does not match this sample.');
   }
+  const lis = (await deps.db.query<{ lis_id: string }>('SELECT lis_id FROM lab_accessions WHERE sample_id = $1 AND superseded_at IS NULL ORDER BY id DESC LIMIT 1', [s.id])).rows[0];
+  if (lis && lis.lis_id.toUpperCase() !== input.labTestId.trim().toUpperCase()) {
+    throw new AppError(422, 'LIS_ID_MISMATCH', 'The laboratory test ID must match the laboratory ID recorded for this sample.');
+  }
   if (input.reportDate > riyadhToday() || input.reportDate < s.collected_day) {
     throw new AppError(422, 'REPORT_DATE_INVALID', 'The report date must be between the collection date and today.');
   }

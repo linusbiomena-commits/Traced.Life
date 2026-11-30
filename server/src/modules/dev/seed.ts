@@ -24,6 +24,11 @@ export async function seedDevData(db: Queryable, env: string): Promise<{ branche
     );
     branches += r.rowCount ?? 0;
   }
+  // Phase 9 (I6/I7): synthetic branches belong to Wareed, the first partner; one synthetic laboratory.
+  await db.query(`UPDATE collection_branches SET partner_id = (SELECT id FROM partners WHERE code = 'WAREED')
+                   WHERE code LIKE 'DEV-%' AND partner_id IS NULL`);
+  await db.query(`INSERT INTO laboratories (code, name, country) VALUES ('DEV-LAB-01', '[DEV] Synthetic laboratory (not a real laboratory)', 'US')
+                  ON CONFLICT (code) DO NOTHING`);
   let consents = 0;
   for (const [type, byLocale] of Object.entries(PROVISIONAL_CONSENTS) as [ConsentType, (typeof PROVISIONAL_CONSENTS)[ConsentType]][]) {
     for (const locale of ['en', 'ar'] as const) {

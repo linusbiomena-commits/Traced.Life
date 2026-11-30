@@ -2,7 +2,7 @@
 
 **30 Nov 2026.** Checkpoint `2153dee` on `feature/traced-portal`. This covers the owner's consolidated instruction "Package 1 Deployment, Final Identifier Architecture and Updated Portal Permissions".
 
-**Status:** assessment only. **No identifier migration until the owner confirms §5.** Restricted pilot, synthetic data only.
+**Status:** I1–I8 approved by the owner (30 Nov). Package 2A built: migration 0015 + `server/src/modules/identifiers/` (see `docs/HANDOVER.md`). Restricted pilot, synthetic data only.
 
 ## 1. What already exists (reused, not rebuilt)
 

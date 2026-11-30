@@ -2,7 +2,7 @@ import { api } from '../core/api.js';
 import { h, mount } from '../core/dom.js';
 import { formatDate, lang, statusLabel, t } from '../core/i18n.js';
 import { pageUrl } from '../core/paths.js';
-import { alertBox, focusTitle } from '../core/ui.js';
+import { alertBox, errorMessage, focusTitle } from '../core/ui.js';
 import {
   actionForm, adminPage, ageText, branchText, card, checkbox, control, dl, genderText, input, ltr, relationshipText, select, statusBadge, table, when, yesNo,
 } from './admin-common.js';
@@ -102,6 +102,7 @@ function draw(app, { registration: r, permissions, activeBranches }) {
         [t('admin.regd.product'), `TRACED · ${t('staff.sampleHair')} · ${t('admin.regd.saudi')}`],
       ]))),
     actions.length ? card(t('admin.regd.actions'), actions) : null,
+    identifiersCard(r.id),
     h('div', { class: 'p-grid' },
       card(t('admin.regd.patient'), dl([
         [t('admin.col.patient'), `${p.firstName} ${p.lastName}`],
@@ -143,4 +144,23 @@ function draw(app, { registration: r, permissions, activeBranches }) {
     card(t('admin.regd.emails'), table([t('admin.col.time'), t('admin.email.kind'), t('admin.col.status'), t('admin.email.attempts')],
       r.emails.map((e) => [when(e.createdAt), t(`admin.emailKind.${e.kind}`), t(`admin.emailStatus.${e.status}`), String(e.attempts)])))));
   focusTitle();
+}
+
+// Phase 9 Package 2A: the five linked identifiers of this order (separate, audited request).
+function identifiersCard(registrationId) {
+  const body = h('div', {}, h('p', { class: 'p-muted p-small' }, '…'));
+  api('GET', `/admin/registrations/${encodeURIComponent(registrationId)}/identifiers`).then(({ identifiers: x }) => {
+    const none = t('admin.ids.none');
+    const hist = (items, key) => (items.length ? h('span', {}, items.map((i, n) => h('span', { class: i.supersededAt ? 'p-muted' : undefined },
+      n ? ' · ' : '', ltr(i[key]), i.supersededAt ? ` (${t('admin.ids.superseded')})` : ''))) : none);
+    mount(body, dl([
+      [t('admin.ids.customerId'), x.customerId ? ltr(x.customerId) : none],
+      [t('admin.ids.orderId'), x.orderId ? ltr(x.orderId) : none],
+      [t('admin.ids.kit'), x.kits.length ? hist(x.kits.map((k) => ({ ...k, supersededAt: k.releasedAt })), 'kitId') : none],
+      [t('admin.ids.partnerRef'), hist(x.partnerRefs, 'partnerRef')],
+      [t('admin.ids.lisId'), hist(x.samples.flatMap((s) => s.lisIds), 'lisId')],
+      [t('admin.ids.initials'), x.patientInitials],
+    ]));
+  }).catch((err) => mount(body, alertBox('error', errorMessage(err))));
+  return card(t('admin.ids.title'), body);
 }
