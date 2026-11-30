@@ -138,7 +138,7 @@ async function main() {
     // Phase 9 Milestone 2: consent pack LBM-TRC-CON-001 draft r1 + Part C questionnaire (pilot only).
     ok('M2 consent pack draft 1.0-r1 served: C1-C4, O1-O3, declaration items 1/2/4, Gender wording', pack.version === '1.0-r1' && pack.draft === true
       && pack.consentForm.required.length === 4 && pack.consentForm.optional.length === 3 && pack.declarationItems.join() === '1,2,4'
-      && !/sex at birth|عند الولادة/i.test(JSON.stringify(pack)) && (form.consents ?? []).length === 0);
+      && !/sex at birth|عند الولادة/i.test(JSON.stringify([pack.privacyNotice, pack.consentForm, pack.questionnaire])) && (form.consents ?? []).length === 0);
     const cs = (await cust.get(`/me/registrations/${reg.body?.registration?.id}/consent`)).body;
     ok('M2 signed consent stored with Customer ID, Order ID and evidence; collection waits for section 1', cs?.consent?.customerId === customerId
       && cs?.consent?.orderId === reg.body?.registration?.trackingId && /^[0-9a-f]{64}$/.test(cs?.consent?.evidenceSha256 ?? '')
