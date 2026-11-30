@@ -92,7 +92,7 @@ describe('checkpoints and verification (untampered)', () => {
     expect((await auditor.c.post('/admin/audit-integrity/verify', {})).status).toBe(200);
     expect((await auditor.c.post('/admin/audit-integrity/checkpoint', {})).status).toBe(403);
     expect((await admin.c.post('/admin/audit-integrity/checkpoint', {})).status).toBe(403);
-    const lab = await t.mfaStaff(['lab_operator']);
+    const lab = await t.labOperator();
     expect((await lab.c.get('/admin/audit-integrity')).status).toBe(403);
   });
 

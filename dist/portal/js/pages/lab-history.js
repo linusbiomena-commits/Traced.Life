@@ -17,8 +17,8 @@ export default async function render({ app }) {
     mount(list, loading());
     try {
       const { items } = await api('GET', `/lab/history${qs({ status: status.value, sampleId: sampleId.value.trim() })}`);
-      mount(list, table([t('label.sampleId'), t('staff.trackingId'), t('admin.col.branch'), t('admin.col.status'), t('lab.lastEvent')],
-        items.map((s) => [h('a', { href: pageUrl('lab-scan', { sample: s.sampleId }) }, h('span', { class: 'p-ltr', dir: 'ltr' }, s.sampleId)), h('span', { class: 'p-ltr', dir: 'ltr' }, s.trackingId), s.branchCode, sampleBadge(s.status), formatDateTime(s.lastLaboratoryEventAt)])));
+      mount(list, table([t('label.sampleId'), t('m4.kitId'), t('staff.trackingId'), t('admin.col.branch'), t('admin.col.status'), t('lab.lastEvent')],
+        items.map((s) => [h('a', { href: pageUrl('lab-scan', { sample: s.sampleId }) }, h('span', { class: 'p-ltr', dir: 'ltr' }, s.sampleId)), h('span', { class: 'p-ltr', dir: 'ltr' }, s.kitId || '–'), h('span', { class: 'p-ltr', dir: 'ltr' }, s.trackingId), s.branchCode, sampleBadge(s.status), formatDateTime(s.lastLaboratoryEventAt)])));
     } catch (err) {
       mount(list, alertBox('error', errorMessage(err)));
     }

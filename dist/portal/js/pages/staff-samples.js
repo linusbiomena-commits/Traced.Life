@@ -30,7 +30,7 @@ export default async function render({ app }) {
     const courier = action === 'dispatch' ? h('input', { class: 'p-input', maxlength: 120, autocomplete: 'off' }) : null;
     const tracking = action === 'dispatch' ? h('input', { class: 'p-input p-ltr', maxlength: 120, autocomplete: 'off' }) : null;
     // Milestone 4: destination laboratory (set once) and an optional manual shipment reference. No courier integration.
-    const labSel = action === 'dispatch' ? h('select', { class: 'p-input' }, h('option', { value: '' }, t('m4.labChoose'))) : null;
+    const labSel = action === 'dispatch' ? h('select', { class: 'p-input', required: true, 'aria-required': 'true' }, h('option', { value: '' }, t('m4.labChoose'))) : null;
     if (labSel) api('GET', '/staff/laboratories').then(({ items }) => items.forEach((l) => labSel.append(h('option', { value: l.id }, `${l.code} · ${l.name}`)))).catch(() => {});
     const shipRef = action === 'dispatch' ? h('input', { class: 'p-input p-ltr', maxlength: 120, autocomplete: 'off' }) : null;
     const submit = h('button', { type: 'submit', class: 'p-btn p-btn--dark' }, t(`sample.action.${action}`));
@@ -71,6 +71,7 @@ export default async function render({ app }) {
       h('div', { class: 'p-row p-row--between' }, h('h2', { class: 'p-h2 p-ltr', id: 'sample-title', dir: 'ltr' }, sample.sampleId), sampleBadge(sample.status)),
       h('dl', { class: 'p-dl p-dl--strong' },
         h('dt', {}, t('staff.trackingId')), h('dd', { class: 'p-ltr', dir: 'ltr' }, sample.trackingId),
+        h('dt', {}, t('m4.kitId')), h('dd', { class: 'p-ltr', dir: 'ltr' }, sample.kitId || '–'),
         h('dt', {}, t('staff.age')), h('dd', {}, formatAge(sample.patientAge)),
         h('dt', {}, t('staff.gender')), h('dd', {}, genderLabel(sample.patientGender)),
         h('dt', {}, t('staff.sampleType')), h('dd', {}, t('staff.sampleHair')),

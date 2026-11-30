@@ -15,7 +15,7 @@ import { parseSampleCode, sampleTokenHmac } from './sample-qr.ts';
 import { releaseKitForRecollection } from '../identifiers/kit-link.ts';
 import { parseKitCode, resolveKit } from '../identifiers/kits.ts';
 import { consentState } from '../consents/pack.ts';
-import { labQuestionnaireView } from '../operations/lab-view.ts';
+import { assertLabAccess, labQuestionnaireView } from '../operations/lab-view.ts';
 
 // Chain of custody for physical samples (Phase 6).
 //
@@ -75,13 +75,15 @@ type SampleRow = {
   id: string; registration_id: string; sample_code: string; sample_seq: number; status: SampleStatus; status_changed_at: Date;
   collected_at: Date; branch_id: string; collected_by: string; tracking_id: string; reg_status: string; dob: string; gender: string;
   b_code: string; b_name_en: string; b_name_ar: string; b_city_en: string; b_city_ar: string;
+  kit_code: string | null; laboratory_id: string | null;
 };
 const SAMPLE_SELECT = `
   SELECT s.id, s.registration_id, s.sample_code, s.sample_seq, s.status, s.status_changed_at, s.collected_at, s.branch_id, s.collected_by,
          r.tracking_id, r.status AS reg_status, patient_birth_text(p.date_of_birth, p.birth_year, p.birth_month, p.dob_precision) AS dob, p.gender,
-         b.code AS b_code, b.name_en AS b_name_en, b.name_ar AS b_name_ar, b.city_en AS b_city_en, b.city_ar AS b_city_ar
+         b.code AS b_code, b.name_en AS b_name_en, b.name_ar AS b_name_ar, b.city_en AS b_city_en, b.city_ar AS b_city_ar,
+         k.kit_code, s.laboratory_id
     FROM samples s JOIN registrations r ON r.id = s.registration_id JOIN patients p ON p.id = r.patient_id
-    JOIN collection_branches b ON b.id = s.branch_id`;
+    JOIN collection_branches b ON b.id = s.branch_id LEFT JOIN kits k ON k.id = s.kit_ref`;
 
 /** Resolves scanned/typed text to a sample. Unknown, malformed and revoked codes look the same. */
 export async function resolveSample(db: Queryable, deps: Deps, code: string): Promise<{ sample: SampleRow; identifiedBy: 'sample_qr' | 'sample_id_entry' | 'kit_qr' | 'kit_id_entry' }> {
@@ -133,7 +135,8 @@ const age = (dob: string) => {
 
 /** Operational core shared by every audience: no personal data at all. */
 function core(s: SampleRow) {
-  return { id: s.id, sampleId: s.sample_code, trackingId: s.tracking_id, sampleType: 'hair' as const, status: s.status, statusChangedAt: iso(s.status_changed_at), collectedAt: iso(s.collected_at), branch: branchOut(s) };
+  // K1 (owner correction, 1 Dec 2026): staff and laboratory see the Order ID, the permanent Kit ID and the sample ID.
+  return { id: s.id, sampleId: s.sample_code, trackingId: s.tracking_id, kitId: s.kit_code, sampleType: 'hair' as const, status: s.status, statusChangedAt: iso(s.status_changed_at), collectedAt: iso(s.collected_at), branch: branchOut(s) };
 }
 
 async function custodyFacts(db: Queryable, sampleId: string) {
@@ -177,6 +180,7 @@ export async function labSampleView(db: Queryable, s: SampleRow, deps?: Deps) {
   // Milestone 4: identifiers, initials and the questionnaire (questions + answers), never consent information.
   const q = deps ? await labQuestionnaireView(deps, s.id) : null;
   return {
+    // Identifiers (Kit ID, Customer ID, Order ID, Partner ID), initials ("M. A." format, K1 D4), age and gender; never a name.
     ...(q ? { identifiers: q.identifiers, patientInitials: q.patientInitials, questionnaire: q.questionnaire } : {}),
     ...core(s), patientAge: labAge(s.dob), patientGender: s.gender === 'male' || s.gender === 'female' ? s.gender : null,
     dispatch: f.dispatch, receipt: f.receipt, rejection: f.rejection, steps: f.steps, allowedActions: allowedActions('laboratory', s.status),
@@ -185,8 +189,8 @@ export async function labSampleView(db: Queryable, s: SampleRow, deps?: Deps) {
   };
 }
 
-export const STAFF_SAMPLE_KEYS = ['allowedActions', 'branch', 'collectedAt', 'dispatch', 'id', 'patientAge', 'patientGender', 'sampleId', 'sampleType', 'status', 'statusChangedAt', 'steps', 'trackingId'];
-export const LAB_SAMPLE_KEYS = ['allowedActions', 'branch', 'collectedAt', 'dispatch', 'id', 'identifiers', 'lisId', 'patientAge', 'patientGender', 'patientInitials', 'questionnaire', 'receipt', 'rejection', 'report', 'sampleId', 'sampleType', 'status', 'statusChangedAt', 'steps', 'trackingId'];
+export const STAFF_SAMPLE_KEYS = ['allowedActions', 'branch', 'collectedAt', 'dispatch', 'id', 'kitId', 'patientAge', 'patientGender', 'sampleId', 'sampleType', 'status', 'statusChangedAt', 'steps', 'trackingId'];
+export const LAB_SAMPLE_KEYS = ['allowedActions', 'branch', 'collectedAt', 'dispatch', 'id', 'identifiers', 'kitId', 'lisId', 'patientAge', 'patientGender', 'patientInitials', 'questionnaire', 'receipt', 'rejection', 'report', 'sampleId', 'sampleType', 'status', 'statusChangedAt', 'steps', 'trackingId'];
 
 function invalid(code: string, message: string) {
   return new AppError(422, code, message);
@@ -207,6 +211,8 @@ export async function recordCustodyAction(deps: Deps, actor: SessionInfo, side: 
     throw invalid('DISPATCH_DETAILS_REQUIRED', 'Enter the courier company and the shipment tracking number.');
   }
   if (input.action === 'receive' && !input.condition) throw invalid('CONDITION_REQUIRED', 'Record the condition of the sample on receipt.');
+  // K1: every dispatch names its destination laboratory, so a sample is never visible to laboratories in general.
+  if (input.action === 'dispatch' && !input.laboratoryId) throw invalid('LABORATORY_REQUIRED', 'Choose the destination laboratory.');
   if (input.action === 'dispatch' && input.laboratoryId) {
     const lab = await deps.db.query('SELECT 1 FROM laboratories WHERE id = $1 AND active', [input.laboratoryId]);
     if (!lab.rowCount) throw invalid('LABORATORY_INVALID', 'Choose an active destination laboratory.');
@@ -242,6 +248,8 @@ export async function recordCustodyAction(deps: Deps, actor: SessionInfo, side: 
         throw new AppError(409, 'TRANSITION_NOT_ALLOWED', 'This action isn’t possible at the sample’s current stage.', { currentStatus: cur.status });
       }
       if (side === 'branch' && !(await assignedTo(tx, actor.userId, cur.branch_id))) throw new AppError(403, 'BRANCH_NOT_AUTHORIZED', 'You are no longer assigned to this branch.');
+      // K1: laboratory assignment re-checked inside the transaction (an assignment revoked meanwhile is refused).
+      if (side === 'laboratory') await assertLabAccess(tx, actor.userId, { id: found.id });
       // Milestone 4: after a required consent is withdrawn, no further laboratory processing (Part A §10.2). The lab learns
       // only that processing is not permitted, never the consent details. Receipt and rejection stay possible.
       if (side === 'laboratory' && ['start_analysis', 'complete_analysis', 'report_available'].includes(input.action)) {
@@ -339,12 +347,12 @@ export async function recordInitialCustody(tx: Queryable, sample: { id: string; 
 // ---- Labels ------------------------------------------------------------------------------
 export const LABEL_SIZES = ['50x30', '50x25', '62x29'] as const;
 
-/** Label content: brand, tracking ID, physical sample ID, sample type, collection date. Nothing personal. */
+/** Label content: brand, Order ID, permanent Kit ID, physical sample ID, sample type, collection date. Nothing personal. */
 export function labelData(s: SampleRow) {
   const collectedOn = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(s.collected_at);
-  return { id: s.id, sampleId: s.sample_code, trackingId: s.tracking_id, sampleType: 'hair' as const, collectedOn, status: s.status };
+  return { id: s.id, sampleId: s.sample_code, trackingId: s.tracking_id, kitId: s.kit_code, sampleType: 'hair' as const, collectedOn, status: s.status };
 }
-export const LABEL_KEYS = ['collectedOn', 'id', 'prints', 'sampleId', 'sampleType', 'sizes', 'status', 'trackingId'];
+export const LABEL_KEYS = ['collectedOn', 'id', 'kitId', 'prints', 'sampleId', 'sampleType', 'sizes', 'status', 'trackingId'];
 
 export async function labelPrints(db: Queryable, sampleId: string): Promise<number> {
   return Number((await db.query<{ n: string }>('SELECT count(*) AS n FROM sample_label_prints WHERE sample_id = $1', [sampleId])).rows[0]!.n);

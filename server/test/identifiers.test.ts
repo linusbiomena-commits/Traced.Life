@@ -13,6 +13,7 @@ import { makePdf } from './helpers/pdf.ts';
 import { setupTestApp, type TestClient, type TestEnv } from './helpers/test-app.ts';
 
 // Phase 9 Package 2A: five linked identifiers (owner approval I1-I8). Synthetic data only.
+let DEV_LAB = ''; // K1: every dispatch names its destination laboratory
 let t: TestEnv;
 let branch: Record<string, string>;
 let staffRuh: Awaited<ReturnType<TestEnv['staff']>>;
@@ -24,13 +25,14 @@ const meta = { actorUserId: null, actorRole: 'test', ip: null, userAgent: null, 
 
 beforeAll(async () => {
   t = await setupTestApp();
+  DEV_LAB = await t.devLabId();
   const { rows } = await t.db.query<{ code: string; id: string }>('SELECT code, id FROM collection_branches');
   branch = Object.fromEntries(rows.map((r) => [r.code, r.id]));
   staffRuh = await t.staff(['collection_staff']);
   await assignBranch(t, staffRuh.userId, branch['DEV-RUH-01']!);
   staffJed = await t.staff(['collection_staff']);
   await assignBranch(t, staffJed.userId, branch['DEV-JED-01']!);
-  lab = await t.mfaStaff(['lab_operator']);
+  lab = await t.labOperator();
   admin = await t.mfaStaff(['admin']);
   labId = (await t.db.query<{ id: string }>(`SELECT id FROM laboratories WHERE code = 'DEV-LAB-01'`)).rows[0]!.id;
 }, 120_000);
@@ -51,7 +53,7 @@ async function received() {
   const col = await staffRuh.c.post(`/staff/collection-sessions/${sid}/collect`, { instructionsId: ready.collectionInstructions.id, checklist: ready.collectionInstructions.checklist.map((i: { id: string }) => i.id) });
   const sample = col.body.collection.sample as { id: string; sampleId: string };
   const code = decodeQrPng((await getBinary(t, staffRuh.c, `/staff/samples/${sample.id}/qr.png`)).body)!;
-  for (const [a, s, x] of [['package', 'collected', {}], ['ready_for_dispatch', 'packaged', {}], ['dispatch', 'ready_for_dispatch', { courier: 'Aramex', shipmentTrackingNumber: 'A-1' }]] as const) await act(staffRuh.c, 'staff', code, a, s, x);
+  for (const [a, s, x] of [['package', 'collected', {}], ['ready_for_dispatch', 'packaged', {}], ['dispatch', 'ready_for_dispatch', { courier: 'Aramex', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'A-1' }]] as const) await act(staffRuh.c, 'staff', code, a, s, x);
   return { cust, sample, code, sid };
 }
 
@@ -154,10 +156,11 @@ describe('external Partner ID', () => {
 describe('external LIS ID and the Package 1 upload', () => {
   it('needs a laboratory assignment and a received sample; unique per laboratory; the report must carry the same ID', async () => {
     const { sample, code } = await received();
-    expect((await lab.c.post(`/lab/samples/${sample.id}/lis-id`, { lisId: 'LB000149EXP' })).body.error.code).toBe('LAB_NOT_ASSIGNED');
-    expect((await lab.c.post(`/admin/laboratories/${labId}/operators`, { userId: lab.userId })).status).toBe(403);
+    const fresh = await t.mfaStaff(['lab_operator']); // K1: not assigned to any laboratory yet
+    expect((await fresh.c.post(`/lab/samples/${sample.id}/lis-id`, { lisId: 'LB000149EXP' })).body.error.code).toBe('LAB_NOT_ASSIGNED');
+    expect((await fresh.c.post(`/admin/laboratories/${labId}/operators`, { userId: fresh.userId })).status).toBe(403);
     expect((await admin.c.post(`/admin/laboratories/${labId}/operators`, { userId: staffRuh.userId })).body.error.code).toBe('NOT_A_LAB_OPERATOR');
-    expect((await admin.c.post(`/admin/laboratories/${labId}/operators`, { userId: lab.userId })).status).toBe(200);
+    expect((await admin.c.post(`/admin/laboratories/${labId}/operators`, { userId: fresh.userId })).status).toBe(200);
     expect((await lab.c.post(`/lab/samples/${sample.id}/lis-id`, { lisId: 'LB000149EXP' })).body.error.code).toBe('LIS_NOT_ALLOWED'); // not received yet
     await act(lab.c, 'lab', code, 'receive', 'dispatched', { condition: 'intact' });
     expect((await lab.c.post(`/lab/samples/${sample.id}/lis-id`, { lisId: 'lb000149exp' })).body).toEqual({ lisId: 'LB000149EXP', unchanged: false });
@@ -186,13 +189,23 @@ describe('external LIS ID and the Package 1 upload', () => {
 });
 
 describe('initials, partners and the branch directory', () => {
-  it('initials are server-side, Latin upper-cased, Arabic as written', () => {
-    expect(patientInitials('Mohd', 'Muzzammil')).toBe('MM');
-    expect(patientInitials('ahmed', 'khalid')).toBe('AK');
-    expect(patientInitials('Sarah', 'Abdullah')).toBe('SA');
-    expect(patientInitials('Mohammed', 'Al Qahtani')).toBe('MA');
-    expect(patientInitials('مُحَمَّد', 'القحطاني')).toBe('ما');
-    expect(patientInitials('  إبراهيم ', 'سعيد')).toBe('إس');
+  it('initials (owner decision D4): literal first letter of each recorded field, "M. A." format, Arabic and English', () => {
+    expect(patientInitials('Mohammed', 'Ahmed')).toBe('M. A.');
+    expect(patientInitials('Sarah', 'Abdullah')).toBe('S. A.');
+    expect(patientInitials('Abdulrahman', 'Al-Qahtani')).toBe('A. A.');
+    expect(patientInitials('Fatima', 'Mohammed')).toBe('F. M.');
+    expect(patientInitials('ahmed', 'khalid')).toBe('A. K.');
+    expect(patientInitials('Mohammed', 'Al Qahtani')).toBe('M. A.'); // compound surname: first letter of the field
+    expect(patientInitials('محمد', 'أحمد')).toBe('م. أ.');
+    expect(patientInitials('سارة', 'عبدالله')).toBe('س. ع.');
+    expect(patientInitials('عبدالرحمن', 'القحطاني')).toBe('ع. ا.');
+    expect(patientInitials('مُحَمَّد', 'القحطاني')).toBe('م. ا.'); // diacritics removed
+    expect(patientInitials('  إبراهيم ', 'سعيد')).toBe('إ. س.');
+    expect(patientInitials('Émile', 'Øster')).toBe('É. Ø.'); // other Unicode letters
+    // Missing or letterless names: a placeholder, never any other data.
+    expect(patientInitials('', 'Ahmed')).toBe('–. A.');
+    expect(patientInitials('Sarah', null)).toBe('S. –.');
+    expect(patientInitials('123', '-')).toBe('–. –.');
   });
 
   it('existing branches belong to Wareed; the 83-entry directory imports inactive with every TRACED flag off, once', async () => {
@@ -216,7 +229,7 @@ describe('initials, partners and the branch directory', () => {
     const cust = await customerWithRegistration(t, { branchId: branch['DEV-RUH-01'] });
     for (const c of [staffRuh.c, lab.c, cust.c]) expect((await c.get(`/admin/registrations/${cust.registration.id}/identifiers`)).status).toBe(403);
     const ok = await admin.c.get(`/admin/registrations/${cust.registration.id}/identifiers`);
-    expect(ok.body.identifiers).toMatchObject({ orderId: cust.registration.trackingId, patientInitials: 'LA', kits: [], partnerRefs: [] });
+    expect(ok.body.identifiers).toMatchObject({ orderId: cust.registration.trackingId, patientInitials: 'L. A.', kits: [], partnerRefs: [] });
     expect(ok.body.identifiers.customerId).toMatch(/^CUS-SA-/);
     expect((await t.db.query(`SELECT count(*)::int AS n FROM audit_logs WHERE action = 'order.identifiers_viewed' AND target_id = $1`, [cust.registration.id])).rows[0].n).toBe(1);
     expect((await lab.c.get('/admin/laboratories')).status).toBe(403);

@@ -12,6 +12,7 @@ import { makePdf } from './helpers/pdf.ts';
 import { setupTestApp, totpCode, type TestClient, type TestEnv } from './helpers/test-app.ts';
 
 // Phase 9 Package 1: laboratory PDF upload into encrypted pilot storage. Synthetic data only.
+let DEV_LAB = ''; // K1: every dispatch names its destination laboratory
 let t: TestEnv;
 let branch: Record<string, string>;
 let lab: Awaited<ReturnType<TestEnv['mfaStaff']>>;
@@ -26,6 +27,7 @@ let dir: string;
 
 beforeAll(async () => {
   t = await setupTestApp();
+  DEV_LAB = await t.devLabId();
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'traced-reports-'));
   // Minimal clamd stand-in speaking the real INSTREAM protocol; "infected" when the EICAR marker is present.
   clamd = createServer((sock) => {
@@ -46,8 +48,8 @@ beforeAll(async () => {
   t.config.reports = { dir, maxBytes: 25 * 1024 * 1024, quotaBytes: 500 * 1024 * 1024, minFreeBytes: 10 * 1024 * 1024, clamd: { host: '127.0.0.1', port } };
   const { rows } = await t.db.query<{ code: string; id: string }>('SELECT code, id FROM collection_branches');
   branch = Object.fromEntries(rows.map((r) => [r.code, r.id]));
-  lab = await t.mfaStaff(['lab_operator']);
-  lab2 = await t.mfaStaff(['lab_operator']);
+  lab = await t.labOperator();
+  lab2 = await t.labOperator();
   admin = await t.mfaStaff(['admin']);
   superAdmin = await t.mfaStaff(['super_admin']);
   staffRuh = await t.staff(['collection_staff']);
@@ -72,7 +74,7 @@ async function analysed(patient: Record<string, unknown> = {}, contact: Record<s
     instructionsId: ready.collectionInstructions.id, checklist: ready.collectionInstructions.checklist.map((i: { id: string }) => i.id) });
   const sample = col.body.collection.sample as { id: string; sampleId: string };
   const code = decodeQrPng((await getBinary(t, staffRuh.c, `/staff/samples/${sample.id}/qr.png`)).body)!;
-  for (const [a, s, x] of [['package', 'collected', {}], ['ready_for_dispatch', 'packaged', {}], ['dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: 'T-1' }]] as const) {
+  for (const [a, s, x] of [['package', 'collected', {}], ['ready_for_dispatch', 'packaged', {}], ['dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'T-1' }]] as const) {
     expect((await act(staffRuh.c, 'staff', code, a, s, x)).status).toBe(200);
   }
   for (const [a, s, x] of [['receive', 'dispatched', { condition: 'intact' }], ['start_analysis', 'received_by_laboratory', {}], ['complete_analysis', 'analysis_in_progress', {}]] as const) {
@@ -191,8 +193,9 @@ describe('laboratory PDF upload (pilot storage)', () => {
     const ready = (await staffRuh.c.post(`/staff/collection-sessions/${v.collectionSessionId}/identity/dev`, { outcome: 'verified' })).body;
     const col = await staffRuh.c.post(`/staff/collection-sessions/${v.collectionSessionId}/collect`, { instructionsId: ready.collectionInstructions.id, checklist: ready.collectionInstructions.checklist.map((i: { id: string }) => i.id) });
     const res = await upload(lab.c, col.body.collection.sample, makePdf());
-    expect(res.status).toBe(409);
-    expect(res.body.error.code).toBe('REPORT_NOT_ALLOWED');
+    // K1: a sample not yet dispatched to this laboratory is not visible to it at all (looks unknown).
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe('SAMPLE_NOT_RECOGNISED');
   });
 
   it('upload sessions belong to their operator; damaged chunks and changed files are refused', async () => {

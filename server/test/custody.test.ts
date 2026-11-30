@@ -5,6 +5,7 @@ import { extractCustomerToken } from '../src/modules/qr/qr.service.ts';
 import { assignBranch, customerWithRegistration, decodeQrPng, getBinary, yearsAgo } from './helpers/registration.ts';
 import { setupTestApp, type TestClient, type TestEnv } from './helpers/test-app.ts';
 
+let DEV_LAB = ''; // K1: every dispatch names its destination laboratory
 let t: TestEnv;
 let branch: Record<string, string>;
 let lab: Awaited<ReturnType<TestEnv['mfaStaff']>>;
@@ -13,9 +14,10 @@ let staffRuh: Awaited<ReturnType<TestEnv['staff']>>;
 
 beforeAll(async () => {
   t = await setupTestApp();
+  DEV_LAB = await t.devLabId();
   const { rows } = await t.db.query<{ code: string; id: string }>('SELECT code, id FROM collection_branches');
   branch = Object.fromEntries(rows.map((r) => [r.code, r.id]));
-  lab = await t.mfaStaff(['lab_operator']);
+  lab = await t.labOperator();
   admin = await t.mfaStaff(['admin']);
   staffRuh = await staffAt(['DEV-RUH-01']);
 });
@@ -58,7 +60,7 @@ const act = (c: TestClient, side: 'staff' | 'lab', code: string, action: string,
 async function toDispatched(code: string) {
   expect((await act(staffRuh.c, 'staff', code, 'package', 'collected')).status).toBe(200);
   expect((await act(staffRuh.c, 'staff', code, 'ready_for_dispatch', 'packaged')).status).toBe(200);
-  expect((await act(staffRuh.c, 'staff', code, 'dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: 'TEST-123456' })).status).toBe(200);
+  expect((await act(staffRuh.c, 'staff', code, 'dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'TEST-123456' })).status).toBe(200);
 }
 const events = async (sampleRowId: string) => (await t.db.query('SELECT * FROM custody_events WHERE sample_id = $1 ORDER BY id', [sampleRowId])).rows;
 
@@ -137,13 +139,13 @@ describe('branch custody: package, ready, dispatch', () => {
     expect(scan.body.sample).toMatchObject({ status: 'collected', patientGender: 'male', allowedActions: ['package'] });
     expect(JSON.stringify(scan.body)).not.toMatch(/Canary|Hidden|@|551112299|dateOfBirth/);
     expect((await events(sample.id))).toHaveLength(1);
-    expect((await act(staffRuh.c, 'staff', code, 'dispatch', 'collected', { courier: 'X', shipmentTrackingNumber: 'Y' })).body.error.code).toBe('TRANSITION_NOT_ALLOWED');
+    expect((await act(staffRuh.c, 'staff', code, 'dispatch', 'collected', { courier: 'X', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'Y' })).body.error.code).toBe('TRANSITION_NOT_ALLOWED');
     expect((await act(staffRuh.c, 'staff', code, 'package', 'packaged')).body.error.code).toBe('STATUS_CHANGED');
     expect((await act(staffRuh.c, 'staff', code, 'receive', 'collected', { condition: 'intact' })).body.error.code).toBe('ACTION_NOT_ALLOWED');
     expect((await act(staffRuh.c, 'staff', code, 'package', 'collected')).body.status).toBe('packaged');
     expect((await act(staffRuh.c, 'staff', code, 'ready_for_dispatch', 'packaged')).body.status).toBe('ready_for_dispatch');
     expect((await act(staffRuh.c, 'staff', code, 'dispatch', 'ready_for_dispatch')).body.error.code).toBe('DISPATCH_DETAILS_REQUIRED');
-    const d = await act(staffRuh.c, 'staff', code, 'dispatch', 'ready_for_dispatch', { courier: 'Aramex', shipmentTrackingNumber: 'AWB-778899' });
+    const d = await act(staffRuh.c, 'staff', code, 'dispatch', 'ready_for_dispatch', { courier: 'Aramex', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'AWB-778899' });
     expect(d.body.sample.dispatch).toMatchObject({ courier: 'Aramex', shipmentTrackingNumber: 'AWB-778899' });
     const ev = await events(sample.id);
     expect(ev.map((e) => e.to_status)).toEqual(['collected', 'packaged', 'ready_for_dispatch', 'dispatched']);

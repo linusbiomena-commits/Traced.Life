@@ -17,13 +17,16 @@ const plain = (s: string): T => ({ en: s, ar: s });
 const S1 = QUESTIONNAIRE.section1;
 const q1 = (key: string) => S1.items.find((i) => i.key === key)!.text;
 
-/** The laboratory may act on a sample only if it is not yet routed to a laboratory, or routed to one of theirs. */
+/**
+ * K1 (owner approval 1 Dec 2026): the laboratory may see or act on a sample ONLY when it is routed to one of the
+ * operator's laboratories. Unrouted samples (no destination laboratory) are not visible to laboratories at all; an
+ * administrator assigns the laboratory first. Another laboratory's or an unrouted sample looks exactly like an unknown label.
+ */
 export async function assertLabAccess(db: Queryable, userId: string, sample: { id: string }) {
-  const r = (await db.query<{ laboratory_id: string | null; ok: boolean }>(
-    `SELECT s.laboratory_id, EXISTS (SELECT 1 FROM staff_lab_assignments a WHERE a.user_id = $2 AND a.laboratory_id = s.laboratory_id AND a.revoked_at IS NULL) AS ok
-       FROM samples s WHERE s.id = $1`, [sample.id, userId])).rows[0];
-  // Another laboratory's sample looks exactly like an unknown label: nothing about it is revealed.
-  if (!r || (r.laboratory_id && !r.ok)) throw new AppError(404, 'SAMPLE_NOT_RECOGNISED', 'This is not a recognised TRACED sample label.');
+  const r = (await db.query<{ ok: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM staff_lab_assignments a WHERE a.user_id = $2 AND a.laboratory_id = s.laboratory_id AND a.revoked_at IS NULL) AS ok
+       FROM samples s WHERE s.id = $1 AND s.laboratory_id IS NOT NULL`, [sample.id, userId])).rows[0];
+  if (!r?.ok) throw new AppError(404, 'SAMPLE_NOT_RECOGNISED', 'This is not a recognised TRACED sample label.');
 }
 
 /** Identifiers + initials + questionnaire for one sample. Consent is never read here. */

@@ -139,7 +139,7 @@ export function staffReportRoutes(deps: Deps) {
   const r = new Hono<AppEnv>();
   r.get('/reports', requirePermission(deps, 'report.partner_view'), async (c) => {
     releaseEnabled(deps);
-    return c.json({ items: await partnerReports(deps, c.get('session')!.userId), canDownload: c.get('session')!.permissions.has('report.partner_download') }, 200, NO_STORE);
+    return c.json({ items: await partnerReports(deps, c.get('session')!.userId), canDownload: false }, 200, NO_STORE); // K1 D5
   });
   r.get('/reports/:id/file', requirePermission(deps, 'report.partner_view'), async (c) => {
     releaseEnabled(deps);

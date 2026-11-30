@@ -38,6 +38,8 @@ async function invite(roles: RoleKey[], name: string, branchCodes: string[] = []
     const { userId, setupLink } = await createStaffAccount({ config, db, mailer: new MemoryMailer() }, { email, roles, locale: 'en', meta: { actorUserId: null, actorRole: 'system_cli', ip: null, userAgent: 'e2e', requestId: null } });
     await db.query('UPDATE users SET full_name = $2 WHERE id = $1', [userId, name]);
     for (const code of branchCodes) await db.query('INSERT INTO staff_branch_assignments (user_id, branch_id) SELECT $1, id FROM collection_branches WHERE code = $2', [userId, code]);
+    // K1: laboratory operators see only samples routed to their laboratory (synthetic DEV-LAB-01).
+    if (roles.includes('lab_operator')) await db.query(`INSERT INTO staff_lab_assignments (user_id, laboratory_id) SELECT $1, id FROM laboratories WHERE code = 'DEV-LAB-01'`, [userId]);
     return { email, token: /#token=([A-Za-z0-9_-]+)/.exec(setupLink)![1]! };
   } finally {
     await db.end();
@@ -146,6 +148,10 @@ test('full chain of custody: collection → label → package → dispatch → l
   await staffAction(staff.page, sampleId, 'Record dispatch', async (form) => {
     await form.getByLabel('Courier company').fill('SMSA Express');
     await form.getByLabel('Shipment tracking number').fill('SMSA-0001-TEST');
+    // K1: the destination laboratory is required at dispatch.
+    const labSel = form.getByLabel('Destination laboratory');
+    await expect(labSel.locator('option')).not.toHaveCount(1);
+    await labSel.selectOption({ index: 1 });
   });
   await expect(staff.page.locator('.p-badge').filter({ hasText: 'Dispatched' }).first()).toBeVisible();
   await expect(staff.page.getByText('Female')).toBeVisible(); // age/gender only
@@ -252,6 +258,10 @@ test('rejection and admin-authorised recollection: rejected sample kept, new QR,
   await staffAction(staff.page, sampleId, 'Record dispatch', async (form) => {
     await form.getByLabel('Courier company').fill('Aramex');
     await form.getByLabel('Shipment tracking number').fill('ARX-9999-TEST');
+    // K1: the destination laboratory is required at dispatch.
+    const labSel = form.getByLabel('Destination laboratory');
+    await expect(labSel.locator('option')).not.toHaveCount(1);
+    await labSel.selectOption({ index: 1 });
   });
   const lab = await signedIn(browser, ['lab_operator'], 'Laila Lab');
   await lab.page.goto(`/traced/lab/scan/?sample=${encodeURIComponent(sampleId)}`);

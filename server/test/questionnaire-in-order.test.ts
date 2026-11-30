@@ -8,6 +8,7 @@ import { setupTestApp, type TestClient, type TestEnv } from './helpers/test-app.
 
 // Milestone 4 correction: the Part C questionnaire (section 1 + current residential location, optional Q1–Q10) is
 // part of the order wizard and REQUIRED by the server at order creation. Synthetic data only.
+let DEV_LAB = ''; // K1: every dispatch names its destination laboratory
 let t: TestEnv;
 let ruh: string;
 let admin: Awaited<ReturnType<TestEnv['mfaStaff']>>;
@@ -15,6 +16,7 @@ let staff: Awaited<ReturnType<TestEnv['staff']>>;
 
 beforeAll(async () => {
   t = await setupTestApp();
+  DEV_LAB = await t.devLabId();
   t.config.consentPack = true;
   ruh = (await t.db.query<{ id: string }>(`SELECT id FROM collection_branches WHERE code = 'DEV-RUH-01'`)).rows[0]!.id;
   admin = await t.mfaStaff(['admin']);
@@ -150,10 +152,10 @@ describe('who sees the residence', () => {
     const v = (await staff.c.get(`/staff/collection-sessions/${sid}`)).body;
     const done = await staff.c.post(`/staff/collection-sessions/${sid}/collect`, { instructionsId: v.collectionInstructions.id, checklist: v.collectionInstructions.checklist.map((i: { id: string }) => i.id), collectionArea: 'back_of_head' });
     expect(done.status, JSON.stringify(done.body)).toBe(200);
-    for (const [action, expectedStatus, extra] of [['package', 'collected', {}], ['ready_for_dispatch', 'packaged', {}], ['dispatch', 'ready_for_dispatch', { courier: 'DHL', shipmentTrackingNumber: 'DHL-R-1' }]] as const) {
+    for (const [action, expectedStatus, extra] of [['package', 'collected', {}], ['ready_for_dispatch', 'packaged', {}], ['dispatch', 'ready_for_dispatch', { courier: 'DHL', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'DHL-R-1' }]] as const) {
       expect((await staff.c.post('/staff/samples/action', { code: kit!.qr, action, expectedStatus, idempotencyKey: randomUUID(), ...extra })).status).toBe(200);
     }
-    const lab = await t.mfaStaff(['lab_operator']);
+    const lab = await t.labOperator();
     const scan = (await lab.c.post('/lab/samples/scan', { code: kit!.qr })).body.sample;
     const R = Object.fromEntries(scan.questionnaire.residence.items.map((i: { key: string }) => [i.key, i]));
     expect(R.residence_country).toMatchObject({ answer: { en: 'Saudi Arabia' }, state: 'answered' });

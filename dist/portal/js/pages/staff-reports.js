@@ -1,12 +1,10 @@
 import { api } from '../core/api.js';
 import { h, mount } from '../core/dom.js';
 import { formatDateTime, t } from '../core/i18n.js';
-import { reportButtons } from '../core/report-file.js';
 import { alertBox, errorMessage, loading, pageHeading } from '../core/ui.js';
 
-// Phase 9 Milestone 5: authorised partner report viewers see RELEASED final reports of orders at their assigned
-// branches only (initials, no other patient data in the list). Download is a separate permission. Every opening is
-// audited. Ordinary collection staff do not have this page.
+// K1 (owner decision D5, 1 Dec 2026): partner accounts see the operational status only: which kits of their assigned
+// branches have a completed, released report. No initials, names, Order ID, clinical flags or report files.
 export default async function render({ app }) {
   const host = h('div', {}, loading());
   const status = h('div', { 'aria-live': 'polite' });
@@ -19,14 +17,10 @@ export default async function render({ app }) {
   }
   if (!res.items.length) return mount(host, h('div', { class: 'p-card' }, h('p', { class: 'p-muted' }, t('srep.empty'))));
   const onError = (err) => mount(status, alertBox('error', errorMessage(err)));
+  void onError;
   mount(host, h('ul', { class: 'p-list p-stack' }, res.items.map((r) => h('li', { class: 'p-card' },
     h('dl', { class: 'p-dl' },
-      h('dt', {}, t('rep.orderId')), h('dd', { class: 'p-ltr', dir: 'ltr' }, r.orderId || '–'),
       h('dt', {}, t('srep.kit')), h('dd', { class: 'p-ltr', dir: 'ltr' }, r.kitId || '–'),
-      h('dt', {}, t('srep.initials')), h('dd', {}, r.patientInitials),
-      h('dt', {}, t('rep.releasedAt')), h('dd', {}, formatDateTime(r.releasedAt)),
-      h('dt', {}, t('rep.version')), h('dd', {}, String(r.version)),
-      h('dt', {}, t('rep.physician')), h('dd', {}, r.physicianReviewed ? t('rep.physicianYes') : t('rep.physicianNo')),
-      h('dt', {}, t('srep.consult')), h('dd', {}, r.consultationOffered ? t('admin.yes') : t('admin.no'))),
-    reportButtons({ h, t, path: `/staff/reports/${r.id}/file`, canDownload: res.canDownload, onError })))));
+      h('dt', {}, t('admin.col.status')), h('dd', {}, t('srep.completed')),
+      h('dt', {}, t('rep.releasedAt')), h('dd', {}, formatDateTime(r.releasedAt)))))));
 }

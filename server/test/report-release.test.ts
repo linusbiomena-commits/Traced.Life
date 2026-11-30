@@ -13,6 +13,7 @@ import { setupTestApp, totpCode, type TestClient, type TestEnv } from './helpers
 
 // Phase 9 Milestone 5: LinusBio MENA QA review → physician review → local personalisation → authorised release →
 // My Reports, report-ready email, partner viewing. Synthetic data only.
+let DEV_LAB = ''; // K1: every dispatch names its destination laboratory
 let t: TestEnv;
 let branch: Record<string, string>;
 type Staff = Awaited<ReturnType<TestEnv['mfaStaff']>>;
@@ -23,6 +24,7 @@ let dir: string;
 
 beforeAll(async () => {
   t = await setupTestApp();
+  DEV_LAB = await t.devLabId();
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'traced-release-'));
   clamd = createServer((sock) => {
     let buf = Buffer.alloc(0);
@@ -39,7 +41,7 @@ beforeAll(async () => {
   t.config.reportRelease = true;
   const { rows } = await t.db.query<{ code: string; id: string }>('SELECT code, id FROM collection_branches');
   branch = Object.fromEntries(rows.map((r) => [r.code, r.id]));
-  lab = await t.mfaStaff(['lab_operator']);
+  lab = await t.labOperator();
   reviewer = await t.mfaStaff(['report_reviewer']);
   physician = await t.mfaStaff(['physician_reviewer']);
   admin = await t.mfaStaff(['admin']);
@@ -68,7 +70,7 @@ async function analysed(over: Record<string, unknown> = {}) {
     instructionsId: ready.collectionInstructions.id, checklist: ready.collectionInstructions.checklist.map((i: { id: string }) => i.id) });
   const sample = col.body.collection.sample as { id: string; sampleId: string };
   const code = decodeQrPng((await getBinary(t, staffRuh.c, `/staff/samples/${sample.id}/qr.png`)).body)!;
-  for (const [a, s, x] of [['package', 'collected', {}], ['ready_for_dispatch', 'packaged', {}], ['dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: 'T-1' }]] as const) {
+  for (const [a, s, x] of [['package', 'collected', {}], ['ready_for_dispatch', 'packaged', {}], ['dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'T-1' }]] as const) {
     expect((await act(staffRuh.c, 'staff', code, a, s, x)).status).toBe(200);
   }
   for (const [a, s, x] of [['receive', 'dispatched', { condition: 'intact' }], ['start_analysis', 'received_by_laboratory', {}], ['complete_analysis', 'analysis_in_progress', {}]] as const) {
@@ -148,7 +150,7 @@ describe('adult report: QA → personalisation → release → My Reports', () =
     // Queue: awaiting QA, initials only.
     const q = await reviewer.c.get('/admin/report-review?state=awaiting_qa');
     const item = q.body.items.find((i: { reportFileId: string }) => i.reportFileId === rep.id);
-    expect(item).toMatchObject({ state: 'awaiting_qa', patientInitials: 'NH' });
+    expect(item).toMatchObject({ state: 'awaiting_qa', patientInitials: 'N. H.' });
     expect(JSON.stringify(q.body)).not.toMatch(/Noura|Harbi/);
     // Release is refused before any review.
     const early = await releaser();
@@ -386,23 +388,30 @@ describe('who can see what', () => {
     await assignBranch(t, viewer.userId, branch['DEV-RUH-01']!);
     const list = (await viewer.c.get('/staff/reports')).body;
     expect(list.canDownload).toBe(false);
-    expect(list.items.find((i: { id: string }) => i.id === pid)).toMatchObject({ patientInitials: 'AG' });
-    expect((await readFile(viewer.c, `/staff/reports/${pid}/file?purpose=view`)).status).toBe(200);
-    expect((await viewer.c.get(`/staff/reports/${pid}/file?purpose=download&part=0`)).status).toBe(403);
+    // K1 (D5): operational status only; no initials, names, Order ID, flags or files for partner accounts.
+    expect(list.items.length).toBeGreaterThan(0);
+    for (const i of list.items) expect(Object.keys(i).sort()).toEqual(['kitId', 'releasedAt', 'status']);
+    expect(JSON.stringify(list)).not.toMatch(/Amal|Ghamdi|A\. G\.|patientInitials|orderId|TRC-SA-\d{2}\//);
+    for (const purpose of ['view', 'download']) {
+      const f = await viewer.c.get(`/staff/reports/${pid}/file?purpose=${purpose}&part=0`);
+      expect(f.status).toBe(403);
+      expect(f.body.error.code).toBe('PARTNER_REPORT_FILES_DISABLED');
+    }
     const dl = await t.mfaStaff(['partner_report_downloader']);
     await assignBranch(t, dl.userId, branch['DEV-RUH-01']!);
-    expect((await readFile(dl.c, `/staff/reports/${pid}/file?purpose=download`)).status).toBe(200);
+    expect((await dl.c.get(`/staff/reports/${pid}/file?purpose=download&part=0`)).body.error.code).toBe('PARTNER_REPORT_FILES_DISABLED');
+    expect((await t.db.query(`SELECT 1 FROM audit_logs WHERE action = 'report.partner_file_refused' AND actor_user_id = $1`, [dl.userId])).rowCount).toBe(1);
     const elsewhere = await t.mfaStaff(['partner_report_viewer']);
     const otherBranch = Object.entries(branch).find(([k]) => k !== 'DEV-RUH-01')![1];
     await assignBranch(t, elsewhere.userId, otherBranch);
-    expect((await elsewhere.c.get('/staff/reports')).body.items.find((i: { id: string }) => i.id === pid)).toBeUndefined();
-    expect((await elsewhere.c.get(`/staff/reports/${pid}/file?part=0`)).status).toBe(404);
+    expect((await elsewhere.c.get('/staff/reports')).body.items).toHaveLength(0);
+    expect((await elsewhere.c.get(`/staff/reports/${pid}/file?part=0`)).status).toBe(403);
     // Partner viewers must use two-step verification (medical reports).
     const noMfa = await t.staff(['partner_report_viewer']);
     expect((await noMfa.c.get('/staff/reports')).status).toBe(403);
     // Collection staff keep seeing availability only (existing order view flag).
     const views = (await t.db.query(`SELECT count(*)::int AS n FROM audit_logs WHERE action IN ('report.viewed', 'report.downloaded') AND target_id = $1`, [rep.id])).rows[0].n;
-    expect(views).toBe(2);
+    expect(views).toBe(0); // K1 D5: no partner ever opened the file
     void superAdmin;
   });
 

@@ -241,7 +241,7 @@ describe('withdrawal and changed choices', () => {
     expect((await admin.c.post(`/admin/registrations/${registration.id}/consent-pack/changes`, { item: 'O3', value: true, channel: 'dpo' })).status).toBe(422); // reason required
     const staff = await t.staff(['collection_staff']);
     expect((await staff.c.get(`/admin/registrations/${registration.id}/consent-pack`)).status).toBe(403);
-    const lab = await t.mfaStaff(['lab_operator']);
+    const lab = await t.labOperator();
     expect((await lab.c.get(`/admin/registrations/${registration.id}/consent-pack`)).status).toBe(403);
     const auditRow = (await t.db.query(`SELECT fields_accessed FROM audit_logs WHERE target_id = $1 AND action = 'consent_pack.viewed'`, [registration.id])).rows[0];
     expect(auditRow.fields_accessed).toEqual(expect.arrayContaining(['questionnaire.sample', 'questionnaire.lifestyle']));

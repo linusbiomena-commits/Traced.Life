@@ -42,13 +42,19 @@ const chunkBody = z.strictObject({ index: z.number().int().min(0).max(63), data:
 export function labReportRoutes(deps: Deps) {
   const r = new Hono<AppEnv>();
   const upload = requirePermission(deps, 'report.upload');
+  /** K1: the upload session's sample must still be routed to one of the operator's laboratories. */
+  const sessionLabAccess = async (uploadId: string, userId: string) => {
+    const s = (await deps.db.query<{ sample_id: string }>('SELECT sample_id FROM report_upload_sessions WHERE id = $1', [uploadId])).rows[0];
+    if (!s) throw Errors.notFound();
+    await assertLabAccess(deps.db, userId, { id: s.sample_id });
+  };
 
   r.post('/reports/uploads', upload, async (c) => {
     enabled(deps);
     const body = await parseBody(c, uploadBody);
     await enforceRateLimit(deps.db, { key: `report_upload:user:${c.get('session')!.userId}`, limit: 30, windowSeconds: 3600 });
-    // Milestone 4: a sample routed to another laboratory cannot receive this operator's report.
-    if ((await deps.db.query('SELECT 1 FROM samples WHERE id = $1', [body.sampleId])).rowCount) await assertLabAccess(deps.db, c.get('session')!.userId, { id: body.sampleId });
+    // K1: only a sample routed to one of the operator's laboratories (others look unknown).
+    await assertLabAccess(deps.db, c.get('session')!.userId, { id: body.sampleId });
     return c.json(await createUpload(deps, c.get('session')!, body, actorFrom(c)), 201);
   });
 
@@ -57,12 +63,14 @@ export function labReportRoutes(deps: Deps) {
     const id = idParam(c);
     const body = await parseBody(c, chunkBody);
     await enforceRateLimit(deps.db, { key: `report_chunk:user:${c.get('session')!.userId}`, limit: 400, windowSeconds: 3600 });
+    await sessionLabAccess(id, c.get('session')!.userId);
     return c.json(await putChunk(deps, c.get('session')!, id, body.index, body.data));
   });
 
   r.post('/reports/uploads/:id/complete', upload, async (c) => {
     enabled(deps);
     const id = idParam(c);
+    await sessionLabAccess(id, c.get('session')!.userId); // K1: an assignment revoked during the upload is refused
     const row = await completeUpload(deps, c.get('session')!, id, actorFrom(c));
     return c.json({ report: labReportView(row) }, 201);
   });
@@ -71,6 +79,7 @@ export function labReportRoutes(deps: Deps) {
   r.get('/samples/:id/reports', upload, async (c) => {
     enabled(deps);
     const id = idParam(c);
+    await assertLabAccess(deps.db, c.get('session')!.userId, { id }); // K1: own laboratory's samples only
     const { rows } = await deps.db.query<ReportRow>(
       `SELECT rf.id, rf.version, rf.status, rf.scan_status, rf.privacy_status, rf.findings, rf.lab_test_id, rf.report_date::text AS report_date,
               rf.file_name, rf.size_bytes, rf.uploaded_at, rf.flag_physician_review, rf.flag_toxic_high

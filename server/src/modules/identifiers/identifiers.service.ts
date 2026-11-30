@@ -12,17 +12,19 @@ type AuditMeta = { actorUserId: string | null; actorRole: string | null; ip: str
 
 const AR_MARKS = /[ؐ-ًؚ-ٰٟۖ-ۭـ]/g;
 /**
- * Patient initials, computed on the server: first letter of the first name + first letter of the last
- * name (Latin letters upper-cased; Arabic letters as written, without diacritics). "Al"/"Abdul"-style
- * prefixes are NOT skipped: the owner's example "Mohammed Al Qahtani" → "MA". Never an identifier.
+ * Patient initials, computed on the server only (owner decision D4, 1 Dec 2026): the literal first letter of the
+ * recorded first-name field and of the recorded last-name field, formatted "M. A." / "م. أ.". Latin letters are
+ * upper-cased; Arabic letters are kept as written without diacritics. Prefixes are NOT skipped ("Al-Qahtani" → "A",
+ * "القحطاني" → "ا"). A missing name gives "–" (never any other data). Never an identifier: matching always uses
+ * the Kit ID / sample ID.
  */
-export function patientInitials(firstName: string, lastName: string): string {
-  const first = (s: string) => {
-    const clean = s.normalize('NFKC').replace(AR_MARKS, '').trim();
-    const ch = [...clean].find((c) => /\p{L}/u.test(c)) ?? '';
-    return ch.toLocaleUpperCase('en');
+export function patientInitials(firstName: string | null | undefined, lastName: string | null | undefined): string {
+  const first = (s: string | null | undefined) => {
+    const clean = (s ?? '').normalize('NFKC').replace(AR_MARKS, '').trim();
+    const ch = [...clean].find((c) => /\p{L}/u.test(c));
+    return ch ? ch.toLocaleUpperCase('en') : '–';
   };
-  return `${first(firstName)}${first(lastName.trim().split(/\s+/)[0] ?? '')}`;
+  return `${first(firstName)}. ${first(lastName)}.`;
 }
 
 const REF_RE = /^[A-Za-z0-9][A-Za-z0-9/._-]{1,39}$/;
@@ -80,8 +82,9 @@ export async function recordLisId(deps: Deps, actor: SessionInfo, sampleId: stri
         WHERE a.user_id = $1 AND a.revoked_at IS NULL AND l.active`, [actor.userId])).rows;
     if (labs.length !== 1) throw new AppError(403, 'LAB_NOT_ASSIGNED', 'Your account is not assigned to a laboratory. Ask an administrator.');
     const lab = labs[0]!;
-    const sample = (await tx.query<{ registration_id: string; status: string }>('SELECT registration_id, status FROM samples WHERE id = $1', [sampleId])).rows[0];
-    if (!sample) throw Errors.notFound();
+    const sample = (await tx.query<{ registration_id: string; status: string; laboratory_id: string | null }>('SELECT registration_id, status, laboratory_id FROM samples WHERE id = $1', [sampleId])).rows[0];
+    // K1: only a sample routed to the operator's own laboratory (another laboratory's or an unrouted sample looks unknown).
+    if (!sample || sample.laboratory_id !== lab.laboratory_id) throw Errors.notFound();
     if (!['received_by_laboratory', 'analysis_in_progress', 'analysis_completed', 'report_available'].includes(sample.status)) {
       throw new AppError(409, 'LIS_NOT_ALLOWED', 'Enter the laboratory ID after the sample has been received.', { currentStatus: sample.status });
     }

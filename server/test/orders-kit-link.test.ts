@@ -140,7 +140,7 @@ describe('partner kit linking', () => {
     // Partner ID + lookup by kit identifies the order.
     expect((await staffRuh.c.post(`/staff/collection-sessions/${v.collectionSessionId}/partner-ref`, { externalRef: 'WRD-778899' })).status).toBe(200);
     const look = (await staffRuh.c.post('/staff/kits/lookup', { code: other!.qr })).body;
-    expect(look).toMatchObject({ kit: { kitId: other!.kitId, status: 'assigned' }, order: { identifiers: { orderId: registration.trackingId, customerId: registration.customerId, partnerRef: 'WRD-778899' }, patient: { initials: 'LA' } } });
+    expect(look).toMatchObject({ kit: { kitId: other!.kitId, status: 'assigned' }, order: { identifiers: { orderId: registration.trackingId, customerId: registration.customerId, partnerRef: 'WRD-778899' }, patient: { initials: 'L. A.' } } }); // K1 D4 format
     expect((await staffJed.c.post('/staff/kits/lookup', { code: other!.qr })).body.error.code).toBe('KIT_NOT_RECOGNISED'); // cross-branch
 
     // Collect: kit goes with the sample and is consumed; never reusable.

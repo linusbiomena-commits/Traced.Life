@@ -7,6 +7,7 @@ import { setupTestApp, type TestClient, type TestEnv } from './helpers/test-app.
 // Phase 9 Milestone 4: collection workflows, identity + guardian verification, payment, home visit, home kit, final
 // role permissions (staff = indicators only; laboratory = questionnaire, no consent), lab kit-QR alignment, Part D,
 // label PDF. Synthetic data only.
+let DEV_LAB = ''; // K1: every dispatch names its destination laboratory
 let t: TestEnv;
 let branch: Record<string, string>;
 let lab01: string;
@@ -16,6 +17,7 @@ let staffJed: Awaited<ReturnType<TestEnv['staff']>>;
 
 beforeAll(async () => {
   t = await setupTestApp();
+  DEV_LAB = await t.devLabId();
   t.config.consentPack = true;
   branch = Object.fromEntries((await t.db.query<{ code: string; id: string }>('SELECT code, id FROM collection_branches')).rows.map((r) => [r.code, r.id]));
   lab01 = (await t.db.query<{ id: string }>(`SELECT id FROM laboratories WHERE code = 'DEV-LAB-01'`)).rows[0]!.id;
@@ -64,8 +66,9 @@ describe('final collection-staff permissions: indicators only', () => {
     const o = await readyChildOrder();
     await o.c.put(`/me/registrations/${o.reg.id}/questionnaire`, { section: 'lifestyle', answers: { Q10: 'kidney' } });
     const view = (await staff.c.get(`/staff/collection-sessions/${o.v.collectionSessionId}/order`)).body.order;
-    expect(view.identifiers).toMatchObject({ kitId: o.kit.kitId, customerId: o.reg.customerId, orderId: o.reg.trackingId });
-    expect(view.patient).toMatchObject({ initials: 'LA', gender: 'female', age: { years: 7 } });
+    // Owner correction (1 Dec 2026): collection staff see all six identifiers when available, plus initials, age and gender.
+    expect(view.identifiers).toEqual({ kitId: o.kit.kitId, customerId: o.reg.customerId, orderId: o.reg.trackingId, partnerRef: null, lisId: null });
+    expect(view.patient).toMatchObject({ initials: 'L. A.', gender: 'female', age: { years: 7 } });
     expect(view.indicators).toMatchObject({
       mandatoryConsent: { status: 'completed', given: 4, total: 4 }, requiredQuestionnaire: 'completed', optionalQuestionnaire: 'partial',
       guardianAuthorization: 'completed', guardianVerification: 'pending', identityVerification: 'pending', kitAssociation: 'valid',
@@ -75,6 +78,7 @@ describe('final collection-staff permissions: indicators only', () => {
     expect(raw).not.toMatch(/kidney|12286|henna|"O1"|"O2"|"O3"|signature|mother|childAgreement|Layla|Al-Harbi|Fatimah/i);
     const look = (await staff.c.post('/staff/kits/lookup', { code: o.kit.qr })).body;
     expect(JSON.stringify(look)).not.toMatch(/kidney|12286|henna|"O1"|signature|Layla|Fatimah/i);
+    expect(look.order.identifiers).toMatchObject({ kitId: o.kit.kitId, orderId: o.reg.trackingId, customerId: o.reg.customerId });
     expect(look.order.indicators.mandatoryConsent.given).toBe(4);
     // Permission removed server-side, not just hidden.
     expect((await t.db.query(`SELECT 1 FROM role_permissions WHERE role_key = 'collection_staff' AND permission_key LIKE 'questionnaire.%'`)).rowCount).toBe(0);
@@ -137,7 +141,8 @@ describe('Wareed home visit', () => {
     expect((await staff.c.get('/staff/home-visits')).status).toBe(403); // ordinary collection staff: no contact list
     const list = (await coord.c.get('/staff/home-visits')).body.items;
     const mine = list.find((x: { orderId: string }) => x.orderId === o.reg.trackingId);
-    expect(mine).toMatchObject({ patientInitials: 'NA', contact: { name: 'Noura Al-Qahtani', mobile: '+966551234567' }, visit: { status: 'requested' } });
+    expect(mine).toMatchObject({ patientInitials: 'N. A.', customerId: o.reg.customerId, contact: { name: 'Noura Al-Qahtani', mobile: '+966551234567' }, visit: { status: 'requested' } });
+    expect((await t.db.query(`SELECT 1 FROM audit_logs WHERE action = 'home_visit.list_viewed' AND actor_user_id = $1`, [coord.userId])).rowCount).toBeGreaterThan(0);
     expect(JSON.stringify(mine)).not.toMatch(/12286|"O1"|signature|@example\.com/);
     const coordJed = await t.staff(['home_visit_coordinator']);
     await assignBranch(t, coordJed.userId, branch['DEV-JED-01']!);
@@ -151,8 +156,9 @@ describe('Wareed home visit', () => {
     expect((await ev({ status: 'staff_assigned', assignedUserId: staffJed.userId })).body.error.code).toBe('STAFF_NOT_AUTHORIZED');
     expect((await ev({ status: 'staff_assigned', assignedUserId: staff.userId })).body.visit.assignedTo.userId).toBe(staff.userId);
     expect((await ev({ status: 'completed' })).status).toBe(422); // only collection completes a visit
+    // Assigned collection staff: order, initials, appointment; never contact data.
     const assigned = (await staff.c.get('/staff/home-visits/assigned')).body.items.find((x: { orderId: string }) => x.orderId === o.reg.trackingId);
-    expect(assigned).toEqual({ orderId: o.reg.trackingId, patientInitials: 'NA', orderStatus: 'awaiting_sample_collection', visit: { status: 'staff_assigned', appointmentAt: when } });
+    expect(assigned).toEqual({ orderId: o.reg.trackingId, patientInitials: 'N. A.', orderStatus: 'awaiting_sample_collection', visit: { status: 'staff_assigned', appointmentAt: when } });
     expect((await coord.c.post(`/staff/home-visits/${o.reg.id}/payment`, { status: 'paid', reference: 'HV-PAY-1' })).body.payment.status).toBe('paid');
     expect((await coord.c.post(`/staff/collection-sessions/00000000-0000-4000-8000-000000000000/collect`, {})).status).toBe(403); // coordinators never collect
     // Collection at home (same QR + kit flow).
@@ -233,11 +239,13 @@ describe('laboratory: permanent Kit QR, questionnaire, no consent, lab isolation
 
     const labOther = await t.mfaStaff(['lab_operator']); // not assigned to DEV-LAB-01
     expect((await labOther.c.post('/lab/samples/scan', { code: o.kit.qr })).body.error.code).toBe('SAMPLE_NOT_RECOGNISED');
-    const lab = await t.mfaStaff(['lab_operator']);
-    await t.db.query('INSERT INTO staff_lab_assignments (user_id, laboratory_id) VALUES ($1, $2)', [lab.userId, lab01]);
+    const lab = await t.labOperator(); // assigned to DEV-LAB-01 (lab01)
     const scan = (await lab.c.post('/lab/samples/scan', { code: o.kit.qr })).body.sample;
+    // Owner correction (1 Dec 2026): the laboratory sees the identifiers, the "M. A." initials, age and gender.
     expect(scan.identifiers).toEqual({ kitId: o.kit.kitId, customerId: o.reg.customerId, orderId: o.reg.trackingId, partnerRef: null });
-    expect(scan.patientInitials).toBe('LA');
+    expect(scan.kitId).toBe(o.kit.kitId);
+    expect(scan.trackingId).toBe(o.reg.trackingId);
+    expect(scan.patientInitials).toBe('L. A.');
     expect(scan.patientAge).toEqual({ years: 7 });
     const A = Object.fromEntries(scan.questionnaire.sectionA.items.map((i: { key: string }) => [i.key, i]));
     expect(A.postal_code).toMatchObject({ question: { en: 'Home postal code (5 digits)' }, answer: { en: '12286' }, state: 'answered' });
@@ -271,9 +279,9 @@ describe('laboratory: permanent Kit QR, questionnaire, no consent, lab isolation
     expect(done.status).toBe(200);
     await staff.c.post('/staff/samples/action', { code: o.kit.qr, action: 'package', expectedStatus: 'collected', idempotencyKey: randomUUID() });
     await staff.c.post('/staff/samples/action', { code: o.kit.qr, action: 'ready_for_dispatch', expectedStatus: 'packaged', idempotencyKey: randomUUID() });
-    await staff.c.post('/staff/samples/action', { code: o.kit.qr, action: 'dispatch', expectedStatus: 'ready_for_dispatch', idempotencyKey: randomUUID(), courier: 'Wareed', shipmentTrackingNumber: 'WRD-1' });
-    const lab = await t.mfaStaff(['lab_operator']);
-    const q = (await lab.c.post('/lab/samples/scan', { code: o.kit.qr })).body.sample.questionnaire; // not routed to a lab: legacy-compatible
+    await staff.c.post('/staff/samples/action', { code: o.kit.qr, action: 'dispatch', expectedStatus: 'ready_for_dispatch', idempotencyKey: randomUUID(), courier: 'Wareed', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'WRD-1' });
+    const lab = await t.labOperator();
+    const q = (await lab.c.post('/lab/samples/scan', { code: o.kit.qr })).body.sample.questionnaire;
     expect(q.sectionB.status).toBe('skipped');
     expect(q.sectionB.items.every((i: { state: string; answer: unknown }) => i.state === 'skipped' && i.answer === null)).toBe(true);
   });

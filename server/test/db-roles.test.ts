@@ -8,10 +8,12 @@ import { setupTestApp, type TestClient, type TestEnv } from './helpers/test-app.
 // work, and everything outside its grants must be refused by PostgreSQL itself (42501), not only
 // by the append-only triggers.
 
+let DEV_LAB = ''; // K1: every dispatch names its destination laboratory
 let t: TestEnv;
 let branchId: string;
 beforeAll(async () => {
   t = await setupTestApp({ appRole: true });
+  DEV_LAB = await t.devLabId();
   t.config.auditCheckpointKey = randomBytes(32).toString('base64');
   branchId = (await t.db.query<{ id: string }>(`SELECT id FROM collection_branches WHERE code = 'DEV-RUH-01'`)).rows[0]!.id;
 });
@@ -30,7 +32,7 @@ describe('application running as traced_app', () => {
   it('full journey works: sign-up, registration, QR, collection, custody, laboratory, admin, MFA, audit integrity', async () => {
     const staff = await t.staff(['collection_staff']);
     await assignBranch(t, staff.userId, branchId);
-    const lab = await t.mfaStaff(['lab_operator']);
+    const lab = await t.labOperator();
     const sa = await t.mfaStaff(['super_admin']);
     const cust = await customerWithRegistration(t, { branchId });
     const text = decodeQrPng((await getBinary(t, cust.c, `/me/registrations/${cust.registration.id}/qr.png`)).body)!;
@@ -45,7 +47,7 @@ describe('application running as traced_app', () => {
     const code = decodeQrPng((await getBinary(t, staff.c, `/staff/samples/${sampleRowId}/qr.png`)).body)!;
     expect((await act(staff.c, 'staff', code, 'package', 'collected')).status).toBe(200);
     expect((await act(staff.c, 'staff', code, 'ready_for_dispatch', 'packaged')).status).toBe(200);
-    expect((await act(staff.c, 'staff', code, 'dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: 'TEST-1' })).status).toBe(200);
+    expect((await act(staff.c, 'staff', code, 'dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'TEST-1' })).status).toBe(200);
     expect((await act(lab.c, 'lab', code, 'receive', 'dispatched', { condition: 'intact' })).status).toBe(200);
     expect((await act(lab.c, 'lab', code, 'start_analysis', 'received_by_laboratory')).status).toBe(200);
     expect((await cust.c.get(`/me/registrations/${cust.registration.id}`)).status).toBe(200);

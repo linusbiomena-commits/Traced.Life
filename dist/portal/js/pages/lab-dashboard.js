@@ -22,10 +22,10 @@ export default async function render({ app }) {
         stat(d.today.received, t('lab.stat.receivedToday')), stat(d.today.reportsAvailable, t('lab.stat.reportsToday'))),
       h('section', { class: 'p-card', 'aria-labelledby': 'incoming' }, h('h2', { class: 'p-h2', id: 'incoming' }, t('lab.incoming')),
         h('p', { class: 'p-small p-muted p-mt-s' }, t('lab.incomingNote')),
-        h('div', { class: 'p-mt-m' }, table([t('label.sampleId'), t('staff.trackingId'), t('admin.col.branch'), t('sample.courier'), t('sample.shipmentTracking'), t('admin.col.status'), t('lab.since')],
-          d.incoming.map((s) => [open(s), h('span', { class: 'p-ltr', dir: 'ltr' }, s.trackingId), branchShort(s.branch), s.dispatch?.courier || '–', s.dispatch?.shipmentTrackingNumber ? h('span', { class: 'p-ltr', dir: 'ltr' }, s.dispatch.shipmentTrackingNumber) : '–', sampleBadge(s.status), formatDateTime(s.statusChangedAt)])))),
+        h('div', { class: 'p-mt-m' }, table([t('label.sampleId'), t('m4.kitId'), t('staff.trackingId'), t('admin.col.branch'), t('sample.courier'), t('sample.shipmentTracking'), t('admin.col.status'), t('lab.since')],
+          d.incoming.map((s) => [open(s), h('span', { class: 'p-ltr', dir: 'ltr' }, s.kitId || '–'), h('span', { class: 'p-ltr', dir: 'ltr' }, s.trackingId), branchShort(s.branch), s.dispatch?.courier || '–', s.dispatch?.shipmentTrackingNumber ? h('span', { class: 'p-ltr', dir: 'ltr' }, s.dispatch.shipmentTrackingNumber) : '–', sampleBadge(s.status), formatDateTime(s.statusChangedAt)])))),
       h('section', { class: 'p-card', 'aria-labelledby': 'inlab' }, h('h2', { class: 'p-h2', id: 'inlab' }, t('lab.inLab')),
-        h('div', { class: 'p-mt-m' }, table([t('label.sampleId'), t('staff.trackingId'), t('admin.col.status'), t('lab.since')],
-          d.inLaboratory.map((s) => [open(s), h('span', { class: 'p-ltr', dir: 'ltr' }, s.trackingId), sampleBadge(s.status), formatDateTime(s.statusChangedAt)])))))));
+        h('div', { class: 'p-mt-m' }, table([t('label.sampleId'), t('m4.kitId'), t('staff.trackingId'), t('admin.col.status'), t('lab.since')],
+          d.inLaboratory.map((s) => [open(s), h('span', { class: 'p-ltr', dir: 'ltr' }, s.kitId || '–'), h('span', { class: 'p-ltr', dir: 'ltr' }, s.trackingId), sampleBadge(s.status), formatDateTime(s.statusChangedAt)])))))));
   focusTitle();
 }

@@ -196,6 +196,14 @@ export async function setupTestApp(opts: { appRole?: boolean } = {}) {
     return { ...s, secret, recoveryCodes: enable.body.recoveryCodes as string[] };
   };
 
+  /** K1: the synthetic DEV-LAB-01 laboratory, and a lab operator (MFA) assigned to it (lab endpoints show only that laboratory's samples). */
+  const devLabId = async () => (await db.query<{ id: string }>(`SELECT id FROM laboratories WHERE code = 'DEV-LAB-01'`)).rows[0]!.id;
+  const labOperator = async () => {
+    const s = await mfaStaff(['lab_operator']);
+    await db.query('INSERT INTO staff_lab_assignments (user_id, laboratory_id) VALUES ($1, $2)', [s.userId, await devLabId()]);
+    return s;
+  };
+
   const close = async () => {
     if (appDb !== db) await appDb.end();
     await db.end();
@@ -205,7 +213,7 @@ export async function setupTestApp(opts: { appRole?: boolean } = {}) {
     await a.end();
   };
 
-  return { app, db, appDb, mailer, config, deps, client, tokenFromMail, waitForMail, settleMail, customer, staff, mfaStaff, close };
+  return { app, db, appDb, mailer, config, deps, client, tokenFromMail, waitForMail, settleMail, customer, staff, mfaStaff, devLabId, labOperator, close };
 }
 
 /** Current TOTP code, optionally offset by whole 30-second steps. */

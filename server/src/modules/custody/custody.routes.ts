@@ -2,7 +2,7 @@ import { assertLabAccess } from '../operations/lab-view.ts';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { actorFrom, type AppContext, type AppEnv, type Deps } from '../../context.ts';
-import { Errors } from '../../lib/errors.ts';
+import { AppError, Errors } from '../../lib/errors.ts';
 import { check, parseBody } from '../../lib/validate.ts';
 import { enforceRateLimit } from '../../middleware/rate-limit.ts';
 import { requirePermission } from '../../middleware/rbac.ts';
@@ -84,15 +84,15 @@ export function staffCustodyRoutes(deps: Deps) {
     const q = check(z.strictObject({ branchId: uuid.optional(), status: z.enum(['collected', 'packaged', 'ready_for_dispatch', 'dispatched']).optional() }), c.req.query());
     const s = c.get('session')!;
     const { rows } = await db.query(
-      `SELECT sm.id, sm.sample_code, sm.status, sm.status_changed_at, sm.collected_at, r.tracking_id, b.code, b.name_en, b.name_ar, b.city_en, b.city_ar
-         FROM samples sm JOIN registrations r ON r.id = sm.registration_id JOIN collection_branches b ON b.id = sm.branch_id
+      `SELECT sm.id, sm.sample_code, sm.status, sm.status_changed_at, sm.collected_at, r.tracking_id, k.kit_code, b.code, b.name_en, b.name_ar, b.city_en, b.city_ar
+         FROM samples sm JOIN registrations r ON r.id = sm.registration_id JOIN collection_branches b ON b.id = sm.branch_id LEFT JOIN kits k ON k.id = sm.kit_ref
         WHERE sm.branch_id IN (SELECT branch_id FROM staff_branch_assignments WHERE user_id = $1 AND revoked_at IS NULL)
           AND ($2::uuid IS NULL OR sm.branch_id = $2) AND sm.status = ANY($3::text[])
         ORDER BY sm.status_changed_at DESC LIMIT 200`,
       [s.userId, q.branchId ?? null, q.status ? [q.status] : ['collected', 'packaged', 'ready_for_dispatch', 'dispatched']]);
     return c.json({
       items: rows.map((x) => ({
-        id: x.id, sampleId: x.sample_code, trackingId: x.tracking_id, status: x.status, statusChangedAt: iso(x.status_changed_at), collectedAt: iso(x.collected_at),
+        id: x.id, sampleId: x.sample_code, trackingId: x.tracking_id, kitId: x.kit_code, status: x.status, statusChangedAt: iso(x.status_changed_at), collectedAt: iso(x.collected_at),
         branch: { code: x.code, nameEn: x.name_en, nameAr: x.name_ar, cityEn: x.city_en, cityAr: x.city_ar },
       })),
     });
@@ -141,20 +141,22 @@ export function labRoutes(deps: Deps) {
   /** Expected incoming samples, samples in the laboratory, and today's figures. Operational data only. */
   r.get('/dashboard', lab, async (c) => {
     const list = async (statuses: string[]) => (await db.query(
-      `SELECT sm.id, sm.sample_code, sm.status, sm.status_changed_at, r.tracking_id, b.code, b.name_en, b.name_ar, b.city_en, b.city_ar,
+      `SELECT sm.id, sm.sample_code, sm.status, sm.status_changed_at, r.tracking_id, k.kit_code, b.code, b.name_en, b.name_ar, b.city_en, b.city_ar,
               (SELECT e.handover FROM custody_events e WHERE e.sample_id = sm.id AND e.to_status = 'dispatched' ORDER BY e.id DESC LIMIT 1) AS dispatch
-         FROM samples sm JOIN registrations r ON r.id = sm.registration_id JOIN collection_branches b ON b.id = sm.branch_id
+         FROM samples sm JOIN registrations r ON r.id = sm.registration_id JOIN collection_branches b ON b.id = sm.branch_id LEFT JOIN kits k ON k.id = sm.kit_ref
         WHERE sm.status = ANY($1::text[])
-          -- Milestone 4: samples routed to a laboratory appear only for that laboratory's operators.
-          AND (sm.laboratory_id IS NULL OR EXISTS (SELECT 1 FROM staff_lab_assignments a WHERE a.user_id = $2 AND a.laboratory_id = sm.laboratory_id AND a.revoked_at IS NULL))
+          -- K1: only samples routed to one of this operator's laboratories (unrouted samples are never listed).
+          AND sm.laboratory_id IN (SELECT a.laboratory_id FROM staff_lab_assignments a WHERE a.user_id = $2 AND a.revoked_at IS NULL)
         ORDER BY sm.status_changed_at LIMIT 200`, [statuses, c.get('session')!.userId])).rows.map((x) => ({
-      id: x.id, sampleId: x.sample_code, trackingId: x.tracking_id, status: x.status, statusChangedAt: iso(x.status_changed_at),
+      id: x.id, sampleId: x.sample_code, trackingId: x.tracking_id, kitId: x.kit_code, status: x.status, statusChangedAt: iso(x.status_changed_at),
       branch: { code: x.code, nameEn: x.name_en, nameAr: x.name_ar, cityEn: x.city_en, cityAr: x.city_ar },
       dispatch: x.dispatch ? { courier: x.dispatch.courier ?? null, shipmentTrackingNumber: x.dispatch.shipmentTrackingNumber ?? null } : null,
     }));
     const today = (await db.query<{ received: string; reports: string }>(
-      `SELECT count(*) FILTER (WHERE to_status = 'received_by_laboratory') AS received, count(*) FILTER (WHERE to_status = 'report_available') AS reports
-         FROM custody_events WHERE (occurred_at AT TIME ZONE 'Asia/Riyadh')::date = (now() AT TIME ZONE 'Asia/Riyadh')::date`)).rows[0]!;
+      `SELECT count(*) FILTER (WHERE e.to_status = 'received_by_laboratory') AS received, count(*) FILTER (WHERE e.to_status = 'report_available') AS reports
+         FROM custody_events e JOIN samples sm ON sm.id = e.sample_id
+        WHERE (e.occurred_at AT TIME ZONE 'Asia/Riyadh')::date = (now() AT TIME ZONE 'Asia/Riyadh')::date
+          AND sm.laboratory_id IN (SELECT a.laboratory_id FROM staff_lab_assignments a WHERE a.user_id = $1 AND a.revoked_at IS NULL)`, [c.get('session')!.userId])).rows[0]!;
     return c.json({
       incoming: await list(['dispatched', 'in_transit']),
       inLaboratory: await list(['received_by_laboratory', 'analysis_in_progress', 'analysis_completed']),
@@ -168,7 +170,7 @@ export function labRoutes(deps: Deps) {
     const { sample, identifiedBy } = await resolveSample(db, deps, code);
     await assertLabAccess(db, c.get('session')!.userId, sample); // another laboratory's sample looks unknown
     await audit(db, { ...actorFrom(c), action: 'sample.scanned', outcome: 'success', targetType: 'sample', targetId: sample.id,
-      fieldsAccessed: ['patient.initials', 'patient.age', 'patient.gender', 'questionnaire.sample', 'questionnaire.lifestyle'], metadata: { identifiedBy, side: 'laboratory' } });
+      fieldsAccessed: ['patient.initials', 'patient.age', 'patient.gender', 'questionnaire.sample', 'questionnaire.residence', 'questionnaire.lifestyle'], metadata: { identifiedBy, side: 'laboratory' } });
     return c.json({ sample: await labSampleView(db, sample, deps) });
   });
 
@@ -181,17 +183,18 @@ export function labRoutes(deps: Deps) {
     return c.json({ ...result, sample: await labSampleView(db, sample, deps) });
   });
 
-  /** Samples this laboratory has handled (operational data only). */
+  /** Samples this laboratory has handled (operational data only; K1: the operator's own laboratories only). */
   r.get('/history', lab, async (c) => {
     const q = check(z.strictObject({ status: z.enum(SAMPLE_STATUSES as [string, ...string[]]).optional(), sampleId: z.string().trim().max(40).optional() }), c.req.query());
     const { rows } = await db.query(
-      `SELECT sm.id, sm.sample_code, sm.status, sm.status_changed_at, r.tracking_id, b.code,
+      `SELECT sm.id, sm.sample_code, sm.status, sm.status_changed_at, r.tracking_id, k.kit_code, b.code,
               (SELECT max(e.occurred_at) FROM custody_events e WHERE e.sample_id = sm.id AND e.location_type = 'laboratory') AS last_lab_event
-         FROM samples sm JOIN registrations r ON r.id = sm.registration_id JOIN collection_branches b ON b.id = sm.branch_id
+         FROM samples sm JOIN registrations r ON r.id = sm.registration_id JOIN collection_branches b ON b.id = sm.branch_id LEFT JOIN kits k ON k.id = sm.kit_ref
         WHERE EXISTS (SELECT 1 FROM custody_events e WHERE e.sample_id = sm.id AND e.location_type = 'laboratory')
-          AND ($1::text IS NULL OR sm.status = $1) AND ($2::text IS NULL OR sm.sample_code = upper($2))
-        ORDER BY last_lab_event DESC LIMIT 200`, [q.status ?? null, q.sampleId ?? null]);
-    return c.json({ items: rows.map((x) => ({ id: x.id, sampleId: x.sample_code, trackingId: x.tracking_id, status: x.status, statusChangedAt: iso(x.status_changed_at), branchCode: x.code, lastLaboratoryEventAt: iso(x.last_lab_event) })) });
+          AND sm.laboratory_id IN (SELECT a.laboratory_id FROM staff_lab_assignments a WHERE a.user_id = $3 AND a.revoked_at IS NULL)
+          AND ($1::text IS NULL OR sm.status = $1) AND ($2::text IS NULL OR sm.sample_code = upper($2) OR k.kit_code = upper($2) OR r.tracking_id = upper($2))
+        ORDER BY last_lab_event DESC LIMIT 200`, [q.status ?? null, q.sampleId ?? null, c.get('session')!.userId]);
+    return c.json({ items: rows.map((x) => ({ id: x.id, sampleId: x.sample_code, trackingId: x.tracking_id, kitId: x.kit_code, status: x.status, statusChangedAt: iso(x.status_changed_at), branchCode: x.code, lastLaboratoryEventAt: iso(x.last_lab_event) })) });
   });
   return r;
 }
@@ -262,6 +265,23 @@ export function adminCustodyRoutes(deps: Deps) {
         authorizeRecollection: sess.permissions.has('registration.manage') && s.status === 'rejected' && s.reg_status === 'rejected' && latest?.id === s.id && !recollection.rows[0],
       },
     });
+  });
+
+  // K1: an unrouted sample (dispatched before a destination laboratory was required) is invisible to laboratories
+  // until an administrator names its laboratory. Set once only (the database refuses a change once set), audited.
+  r.post('/samples/:id/laboratory', requirePermission(deps, 'registration.read_full', 'custody.correct'), async (c) => {
+    const id = c.req.param('id');
+    if (!z.uuid().safeParse(id).success) throw Errors.notFound();
+    const body = await parseBody(c, z.strictObject({ laboratoryId: uuid, reason: z.string().trim().min(5).max(500) }));
+    const lab = (await db.query<{ code: string }>('SELECT code FROM laboratories WHERE id = $1 AND active', [body.laboratoryId])).rows[0];
+    if (!lab) throw new AppError(422, 'LABORATORY_INVALID', 'Choose an active laboratory.');
+    const upd = await db.query('UPDATE samples SET laboratory_id = $2 WHERE id = $1 AND laboratory_id IS NULL', [id, body.laboratoryId]);
+    if (!upd.rowCount) {
+      if (!(await db.query('SELECT 1 FROM samples WHERE id = $1', [id])).rowCount) throw Errors.notFound();
+      throw new AppError(409, 'LABORATORY_ALREADY_SET', 'This sample already has a destination laboratory.');
+    }
+    await audit(db, { ...actorFrom(c), action: 'sample.laboratory_assigned', outcome: 'success', targetType: 'sample', targetId: id, metadata: { laboratory: lab.code, reason: body.reason } });
+    return c.json({ assigned: true, laboratory: lab.code });
   });
 
   r.post('/samples/:id/correct', requirePermission(deps, 'registration.read_full', 'custody.correct'), async (c) => {
