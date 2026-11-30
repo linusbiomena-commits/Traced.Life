@@ -407,6 +407,13 @@ export async function releaseProblems(db: Queryable, ctx: Context): Promise<stri
 }
 
 export async function releaseReport(deps: Deps, actor: SessionInfo, reportFileId: string, code: string, meta: AuditMeta) {
+  // Milestone 6 (UX, no weakening): unmet conditions are reported BEFORE the authenticator code is checked, so a refused
+  // release does not use up the code. The code is still single-use, and every condition is checked again under lock.
+  const pre = await releaseProblems(deps.db, await loadContext(deps.db, reportFileId));
+  if (pre.length) {
+    await audit(deps.db, { ...meta, action: 'report.release_refused', outcome: 'failure', targetType: 'report', targetId: reportFileId, metadata: { problems: pre, codeChecked: false } });
+    throw conflict('RELEASE_NOT_ALLOWED', 'This report cannot be released yet.', { problems: pre });
+  }
   await freshCode(deps, actor, code, reportFileId, 'report.release', meta);
   const out = await withTx(deps.db, async (tx) => {
     await tx.query('SELECT 1 FROM registrations WHERE id = (SELECT registration_id FROM report_files WHERE id = $1) FOR UPDATE', [reportFileId]);
@@ -456,6 +463,8 @@ export async function releaseReport(deps: Deps, actor: SessionInfo, reportFileId
 
 /** Withdraws a report from the customer (released) or stops a review. History and files are kept. */
 export async function revokeReview(deps: Deps, actor: SessionInfo, reportFileId: string, input: { reason: string; code: string }, meta: AuditMeta) {
+  const pre = await loadContext(deps.db, reportFileId);
+  if (!pre.review || ['revoked', 'replaced'].includes(stateOf(pre))) throw conflict('REVIEW_STATE_INVALID', 'There is no active review to revoke.', { state: stateOf(pre) });
   await freshCode(deps, actor, input.code, reportFileId, 'report.review_revoke', meta);
   return withTx(deps.db, async (tx) => {
     await tx.query('SELECT 1 FROM registrations WHERE id = (SELECT registration_id FROM report_files WHERE id = $1) FOR UPDATE', [reportFileId]);

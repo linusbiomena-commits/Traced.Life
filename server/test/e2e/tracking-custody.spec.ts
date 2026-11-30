@@ -156,7 +156,7 @@ test('full chain of custody: collection → label → package → dispatch → l
   const lab = await signedIn(browser, ['lab_operator'], 'Laila Lab');
   await lab.page.goto('/traced/lab/');
   await expect(lab.page.getByRole('link', { name: sampleId })).toBeVisible();
-  await expect(lab.page.getByText('SMSA-0001-TEST')).toBeVisible();
+  await expect(lab.page.locator('li, tr', { hasText: sampleId }).filter({ hasText: 'SMSA-0001-TEST' }).first()).toBeVisible();
   await shot(lab.page, 'b04-lab-dashboard-incoming');
   await lab.page.goto('/traced/lab/scan/');
   const labCam = track(await cameraPage(lab.page, sampleQr, '/traced/lab/scan/')); // the operator holds the sample label up to the camera
@@ -235,7 +235,7 @@ test('full chain of custody: collection → label → package → dispatch → l
   await expect(admin.page.getByRole('heading', { name: 'Laboratory reports' })).toBeVisible();
   await expect(admin.page.getByText('Report files cannot be opened or downloaded here.')).toBeVisible();
   await expect(admin.page.locator('table').getByText(sampleId)).toBeVisible();
-  await expect(admin.page.locator('table').getByText('Validated')).toBeVisible();
+  await expect(admin.page.locator('tr', { hasText: sampleId }).getByText('Validated')).toBeVisible();
   await expect(admin.page.getByRole('link', { name: /download|open/i })).toHaveCount(0);
   await shot(admin.page, 'b08a-admin-lab-reports');
   for (const c of [cust, staff, lab, admin]) await c.ctx.close();

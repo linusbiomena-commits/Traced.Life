@@ -22,6 +22,11 @@ beforeAll(async () => {
   roles.auditor = (await t.mfaStaff(['auditor'])).c;
   roles.admin = (await t.mfaStaff(['admin'])).c;
   roles.super_admin = (await t.mfaStaff(['super_admin'])).c;
+  // Milestone 6: every role added since Phase 7.
+  roles.home_visit_coordinator = (await t.staff(['home_visit_coordinator'])).c;
+  roles.report_reviewer = (await t.mfaStaff(['report_reviewer'])).c;
+  roles.physician_reviewer = (await t.mfaStaff(['physician_reviewer'])).c;
+  roles.partner_report_viewer = (await t.mfaStaff(['partner_report_viewer'])).c;
 });
 afterAll(async () => t.close());
 
@@ -38,6 +43,12 @@ const ALLOWED: Record<string, (route: string) => boolean> = {
   // laboratory role is approved), so the operational-only lab API is intentionally reachable.
   admin: (r) => PUBLIC.includes(r) || SELF.includes(r) || / \/(admin|lab)\//.test(r),
   super_admin: (r) => PUBLIC.includes(r) || SELF.includes(r) || / \/(admin|lab)\//.test(r),
+  home_visit_coordinator: (r) => PUBLIC.includes(r) || SELF.includes(r) || / \/staff\//.test(r),
+  // Report reviewers and physicians: the review area and report STATUS metadata only (no other admin area).
+  report_reviewer: (r) => PUBLIC.includes(r) || SELF.includes(r) || / \/admin\/report-review/.test(r) || /^GET \/admin\/lab-reports(\/storage|\/:id)?$/.test(r),
+  physician_reviewer: (r) => PUBLIC.includes(r) || SELF.includes(r) || / \/admin\/report-review/.test(r) || /^GET \/admin\/lab-reports(\/storage|\/:id)?$/.test(r),
+  // Partner report viewers: released reports of assigned branches only.
+  partner_report_viewer: (r) => PUBLIC.includes(r) || SELF.includes(r) || / \/staff\/reports/.test(r),
 };
 // Admin-area routes an ordinary admin must NOT reach (super-admin only).
 const SUPER_ONLY = ['POST /admin/exports/personal-data', 'POST /admin/lab-reports/:id/revoke', 'POST /admin/staff/:id/mfa-reset', 'POST /admin/audit-integrity/checkpoint'];

@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-11-30 (Account 2), Milestone 5 DEPLOYED to the restricted pilot: backend `traced-api:462c92a` (`PILOT_REPORT_RELEASE` on), website `dpl_HLcmgy2MUYt6XkeK5SU6tmCfBUd2`, `traced_preview` 0001–0022, production 0001–0011 untouched; journeys 167/167 (re-run) + 21/21; `npm test` 418/418, e2e 33/33. Next: Milestone 6.
+**Last updated:** 2026-11-30 (Account 2), Milestone 6 (final testing, security, readiness) done locally: fixes F1/F2, `npm test` 418/418, e2e 33/33, server backup/restore checks passed; readiness matrix and approval register in `docs/milestone-6/`. Pilot still `traced-api:462c92a` / `dpl_HLcmgy2MUYt6XkeK5SU6tmCfBUd2` until the M6 redeploy; `traced_preview` 0001–0022, production 0001–0011 untouched. NOT ready for production (approvals + physical tests).
 
 | Item | State |
 |---|---|
@@ -56,6 +56,32 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**30 Nov (Milestone 6: final testing, security, readiness; Account 2; documents in `docs/milestone-6/`):**
+- **Server checks** (Oracle session valid until 22:09):
+  - `vm_20`: production `traced` read-only, 0001–0011, audit chain intact, nightly backup timer active.
+  - `vm_05`: production backup now + isolated restore 34/34 tables (212 s).
+  - `vm_30`: pilot report store 12/12 restored and verified (239 s).
+- **Fixes:**
+  - F1: `verifyReportStore` now also verifies personalised final reports.
+  - F2: a release refused for unmet conditions no longer uses up the authenticator code. Replay still refused; release and revoke forms explain the single-use code.
+  - `authz-matrix` extended to 11 roles.
+  - Two e2e isolation bugs fixed in `tracking-custody.spec.ts`.
+- **Verified:**
+  - kit label PDF rendered (45.00 × 25.00 mm, Kit ID visible, QR decodes to the matching payload);
+  - all 9 pilot switches refused in production;
+  - email DNS: DKIM + return-path SPF present, DMARC `p=none`;
+  - 13 regions match ISO 3166-2:SA; city list still a starter list.
+- **Tests:**
+  - `npm test` **418/418** (first run);
+  - `test:e2e` **33/33** (first run);
+  - camera spec repeated: decode 19/20, one unexplained miss (R1);
+  - `test:perf` local: no errors.
+- **Not done in M6 so far:**
+  - pilot redeploy of the M6 code (needs the owner's Oracle sign-in; session expired 22:09);
+  - authenticated manual walk-through on www (needs the pilot password typed by the owner);
+  - physical label, scanner and inbox tests.
+- **Next action:** owner signs in to Oracle → `vm_22` → `vm_23 <M6 commit>` (no migration) → upload journeys → `vm_13` + `vm_28` → `vm_30` (now checks personalised files) → Vercel deploy → gate → `vm_31`. Rollback `vm_23_preview_set_ref.sh 462c92a`, website `dpl_HLcmgy2MUYt6XkeK5SU6tmCfBUd2`.
+
 **30 Nov (Milestone 5 DEPLOYED to the restricted pilot, Account 2, owner-authorised):**
 - **Backup:** `db/preview/traced_preview-20261130T181239Z.dump.gpg` (59 entries, sha256 ce5474e1…).
 - **Migration:** `vm_02 <vault> 462c92a traced_preview` applied **0022** (re-run applied 0; roles re-applied).

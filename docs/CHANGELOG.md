@@ -1,5 +1,10 @@
 # TRACED: Changelog
 
+## 2026-11-30: Milestone 6 (local)
+- Report-store recovery check covers personalised reports; a refused release no longer uses up the authenticator code; clearer single-use code hints.
+- Authorisation sweep covers 11 roles; e2e isolation fixes; performance results regenerated.
+- Milestone 6 documents (readiness matrix, approval register, security assessment, runbook, checklists).
+
 ## 2026-11-30: Milestone 5 deployed to the pilot
 - Backend `traced-api:462c92a`, migration 0022 on `traced_preview` only, `PILOT_REPORT_RELEASE` on (vm_36), website `dpl_HLcmgy2MUYt6XkeK5SU6tmCfBUd2`. Journeys 167/167 (re-run after a journey fix) + 21/21; resources stable.
 

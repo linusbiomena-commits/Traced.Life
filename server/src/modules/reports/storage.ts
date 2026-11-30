@@ -135,8 +135,8 @@ export class ReportStore {
 }
 
 /**
- * Recovery check (B8): every stored report row must have its file, decrypt (GCM tag) and match its
- * SHA-256. Revoked rows whose file was removed after a virus finding are skipped. Reads nothing else.
+ * Recovery check (B8): every stored report row (laboratory and, since Milestone 5, personalised) must have its file,
+ * decrypt (GCM tag) and match its SHA-256. Revoked rows whose file was removed after a virus finding are skipped. Reads nothing else.
  */
 export async function verifyReportStore(db: { query: (sql: string) => Promise<{ rows: unknown[] }> }, dir: string, dataKey: Buffer) {
   const store = new ReportStore(dir, dataKey);
@@ -152,5 +152,18 @@ export async function verifyReportStore(db: { query: (sql: string) => Promise<{ 
       failures.push({ id: r.id, version: r.version, problem: (err as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'unreadable_or_changed' });
     }
   }
-  return { checked: rows.length, ok, skipped, failures };
+  // Milestone 5: locally personalised final reports live in the same store and must restore too. Older databases
+  // (before migration 0022) have no such table; that is not a failure.
+  const personalised = await db.query(`SELECT id, version, sha256, storage_key FROM report_personalised_files ORDER BY uploaded_at`)
+    .then((r) => r.rows as { id: string; version: number; sha256: string; storage_key: string }[])
+    .catch(() => [] as { id: string; version: number; sha256: string; storage_key: string }[]);
+  for (const r of personalised) {
+    try {
+      await store.getReport(r.storage_key, r.id, r.version, r.sha256);
+      ok += 1;
+    } catch (err) {
+      failures.push({ id: r.id, version: r.version, problem: (err as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'unreadable_or_changed' });
+    }
+  }
+  return { checked: rows.length + personalised.length, ok, skipped, failures, laboratoryFiles: rows.length, personalisedFiles: personalised.length };
 }

@@ -183,7 +183,8 @@ describe('adult report: QA → personalisation → release → My Reports', () =
     expect((await o.c.get(`/me/reports/${p.body.personalised.id}/file`)).status).toBe(404);
 
     // Release: fresh authenticator code required.
-    const rel = await releaser();
+    // Milestone 6: the release refused before review (above) did NOT use up `early.code`: the same code works now.
+    const rel = early;
     expect((await rel.c.post(`/admin/report-review/${rep.id}/release`, { code: '000000' })).body.error.code).toBe('FRESH_CODE_REQUIRED');
     const done = await rel.c.post(`/admin/report-review/${rep.id}/release`, { code: rel.code });
     expect(done.status, JSON.stringify(done.body)).toBe(200);
@@ -200,6 +201,13 @@ describe('adult report: QA → personalisation → release → My Reports', () =
     expect(mail.data.link).toMatch(/\/traced\/account\/reports\/$/);
     expect(mail.attachments ?? []).toEqual([]);
     expect(JSON.stringify(mail)).not.toMatch(/Noura|Harbi|LB000149EXP/);
+    // Milestone 6: the recovery check covers personalised final reports too.
+    const { verifyReportStore } = await import('../src/modules/reports/storage.ts');
+    const vr = await verifyReportStore(t.db, dir, t.config.dataEncryptionKey);
+    expect(vr.failures).toEqual([]);
+    expect(vr.personalisedFiles).toBeGreaterThanOrEqual(1);
+    // Replay protection unchanged: a code that has been used cannot be used again.
+    expect((await rel.c.post(`/admin/report-review/${rep.id}/revoke`, { reason: 'Synthetic replay check', code: rel.code })).body.error.code).toBe('FRESH_CODE_REQUIRED');
     // A second release is refused (no duplicate email).
     const again = await releaser();
     expect((await again.c.post(`/admin/report-review/${rep.id}/release`, { code: again.code })).status).toBe(409);
