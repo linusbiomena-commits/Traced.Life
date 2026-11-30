@@ -361,6 +361,7 @@ async function main() {
   const pd = await reviewer.c.post(`/admin/report-review/uploads/${ps.body?.uploadId}/complete`);
   ok('M5 personalised final report stored after a clean virus scan', pd.status === 201 && pd.body?.state === 'ready_for_release', `status ${pd.status} ${pd.body?.error?.code ?? ''}`);
   ok('M5 release without a fresh authenticator code refused', (await reviewer.c.post(`/admin/report-review/${rep?.id}/release`, { code: '000000' })).body?.error?.code === 'FRESH_CODE_REQUIRED');
+  await sleep(31_000); // each authenticator step works once: the 'release before review' check above used the next one
   const rel = await reviewer.c.post(`/admin/report-review/${rep?.id}/release`, { code: totpNext(reviewer.secret) });
   ok('M5 authorised release', rel.status === 200 && rel.body?.state === 'released', `status ${rel.status} ${JSON.stringify(rel.body?.error ?? '')}`);
   const mine = (await cust.get('/me/reports')).body?.items?.find((i) => i.report);
