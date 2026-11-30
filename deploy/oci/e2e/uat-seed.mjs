@@ -264,7 +264,11 @@ async function main() {
   step('partner viewer at ANOTHER branch sees none of the UAT reports', !other.some((x) => /UAT/.test(JSON.stringify(x))) && other.length === 0, `${other.length} item(s)`);
   step('auditor cannot open the report review queue', (await A.auditor.c.get('/admin/report-review')).status === 403);
   step('collection staff cannot open released reports', (await A.collector.c.get('/staff/reports')).status === 403);
-  for (const who of OWNER) step(`password-reset link requested for ${addr(who)}`, (await new Client().post('/auth/password/forgot', { email: addr(who) }, { 'x-forwarded-for': `203.0.113.${100 + OWNER.indexOf(who)}` })).status < 300);
+  // One source address for every reset (the normal per-source limit of 10 per hour applies; 9 requests). No header tricks.
+  for (const who of OWNER) step(`password-reset link requested for ${addr(who)}`, (await new Client().post('/auth/password/forgot', { email: addr(who) })).status < 300);
+  // The seed-only releaser is not needed after seeding: deactivated (audited, sessions revoked, assignments ended).
+  const rel = await sa.post(`/admin/staff/${userId('seed-releaser')}/status`, { status: 'deactivated', reason: 'UAT seed finished: seed-only release account' });
+  step('seed-only releaser account deactivated', rel.status === 200, rel.body?.error?.code ?? '');
 
   log('== IDENTIFIERS');
   for (const s of summary) log(JSON.stringify({ scenario: s.scenario, kitId: s.kit ?? s.kits?.[0]?.kitId ?? null, customerId: s.customerId, orderId: s.orderId, partnerId: s.partner ?? s.partnerRefs?.[0]?.partnerRef ?? null, lisId: s.lis ?? null }));
