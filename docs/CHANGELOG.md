@@ -1,5 +1,8 @@
 # TRACED: Changelog
 
+## 2026-11-30: Identifier architecture assessment
+- `docs/phase-9/identifier-architecture.md`: reuse map, additive model (kits, partners, laboratories, external refs), one-QR permission model, consent-pack gap, decisions I1–I8, revised estimate. No code changes.
+
 ## 2026-11-29: Phase 9 Package 1 (built, not deployed)
 - Lab PDF upload (chunked), worker-thread PDF inspection (structure, active content, identity EN/AR incl. metadata/hidden text/file name), ClamAV, quarantine/pending review, versions, encrypted pilot storage with quota and recovery check, admin lab-reports page (status only), migration 0014, `PILOT_REPORTS` (refused in production), vm_29/30/31. Tests 345/345, e2e 32/32.
 

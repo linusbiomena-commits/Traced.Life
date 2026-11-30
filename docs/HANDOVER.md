@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-11-29, Phase 9 Package 1 (lab PDF upload + encrypted pilot storage) built, tested, pushed `dadec2a`, NOT deployed (waiting for the owner's Oracle sign-in). Live pilot unchanged: backend `traced-api:3e5c26e`, website `dpl_HsiwsisDarGoeF8HEbHh7zmzTMgu`; production DB untouched.
+**Last updated:** 2026-11-30, identifier architecture assessment (`docs/phase-9/identifier-architecture.md`, decisions I1–I8 awaiting the owner). Package 1 pushed (`dadec2a`), deploy blocked by a Windows port reservation on the Oracle sign-in. Live pilot unchanged: backend `traced-api:3e5c26e`, website `dpl_HsiwsisDarGoeF8HEbHh7zmzTMgu`.
 
 | Item | State |
 |---|---|
@@ -56,6 +56,10 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**30 Nov (owner's consolidated instruction: five identifiers, kit inventory, partners, expanded views):** supersedes earlier Kit ID/lab-view rules. Impact assessment + decisions **I1–I8** in `docs/phase-9/identifier-architecture.md` (Order ID = existing registration tracking ID; new Kit ID counter `TRC-SA-00001`; Customer ID `CUS-SA-00001` proposed; external Partner ID and LIS ID stored, never generated; expanded lab/partner views only behind `PILOT_EXPANDED_VIEWS`). **No identifier migration until the owner confirms I1–I8.** Revised remaining estimate ≈ 260–320 h.
+- **Package 1 deploy still BLOCKED:** the Oracle CLI browser sign-in needs `localhost:8181`, and Windows currently reserves TCP 8081–8380 (`netsh interface ipv4 show excludedportrange protocol=tcp`; dynamic WinNAT/Hyper-V reservation). Fix (owner, admin PowerShell): `net stop winnat` then `net start winnat` (or reboot), then `oci session authenticate --region me-riyadh-1 --profile-name TRACED`. `--no-browser` needs an API key; none exists by design.
+- Live pilot unchanged: backend `traced-api:3e5c26e`, website `dpl_HsiwsisDarGoeF8HEbHh7zmzTMgu`, `traced_preview` 0001–0013, `traced` 0001–0011. Package 1 deploy steps unchanged (entry below).
+
 **29 Nov (Phase 9 PACKAGE 1 built, tested, pushed `dadec2a`; NOT yet deployed; owner approval B1–B14 = A41):** laboratory PDF upload + encrypted pilot storage + validation + ClamAV + quarantine + versions + admin report status (`docs/phase-9/stage-c-d-acceleration-plan.md` step 1–3).
 - **Built:** migration **0014** (`report_files`, `report_upload_sessions`, `samples.kit_id`, permissions report.upload/view_status/manage/correct); `server/src/modules/reports/` (storage AES-256-GCM, worker-thread PDF inspection with pdf.js 4.10.38, clamd client, service, routes); lab scan page upload form; admin page `/traced/admin/lab-reports/` (status only, no file access); `PILOT_REPORTS` (refused in production); CLI `verify-report-store`; scripts `vm_29_pilot_reports.sh` (store dir, ClamAV container capped 1.5 GB / 0.8 CPU, switches, volume), `vm_30_report_store_backup.sh` (backup to existing bucket `reports/preview/` + restore verification), `vm_31_report_metrics.sh` (CPU/RAM/scan time/API+PostgreSQL latency); deployed journey `preview-journey.mjs` +12 P1 checks.
 - **Tests (local):** typecheck clean; `npm test` **345/345**; upload/inspection/authz re-run after the chunk change 18/18; `test:e2e` **32/32**; `check:portal` pass (88 shells).

@@ -18,6 +18,8 @@ Customer registration, secure QR and chain-of-custody platform for TRACED (Linus
 | 5 | Trusted-proxy fix; admin portal (MFA, dashboard, audited search/records, transfers, cancellation, corrections, customer lock, QR, staff, branches, instruction drafts/publish, email monitor, audit viewer, operational CSV); migration 0008 | `phase-5-report.md` |
 
 ## 3. Current phase
+**Phase 9 identifiers (30 Nov):** five-identifier architecture and expanded role views assessed (`docs/phase-9/identifier-architecture.md`); decisions I1–I8 pending; Package 1 deploy pending Oracle sign-in.
+
 **Phase 9 Package 1 (29 Nov):** lab PDF upload + encrypted pilot storage built and tested, pushed `dadec2a`, pilot deploy pending (`docs/HANDOVER.md`). B1–B14 approved for pilot development (A41).
 
 **Phase 9 Stage C/D acceleration (29 Nov):** three-group split, decision sheet B1–B14, sequence and ≈ 214–264 h in `docs/phase-9/stage-c-d-acceleration-plan.md`; awaiting owner approval.
