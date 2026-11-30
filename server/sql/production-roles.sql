@@ -70,6 +70,8 @@ GRANT SELECT, INSERT, UPDATE ON report_files TO traced_app;
 GRANT SELECT, UPDATE ON customer_sequence, kit_sequence TO traced_app;
 GRANT SELECT, INSERT, UPDATE ON partners, laboratories, staff_lab_assignments, kits, order_partner_refs, lab_accessions, kit_assignments TO traced_app;
 GRANT SELECT, INSERT ON kit_batches, kit_events TO traced_app;
+-- Phase 9 Package 2B (0016): dispatches and label prints are append-only.
+GRANT SELECT, INSERT ON kit_dispatches, kit_label_prints TO traced_app;
 
 -- 3. Rows the code deletes by design: expired rate-limit windows, replaced recovery codes,
 --    removed role grants.

@@ -30,7 +30,7 @@ export const config = { matcher: ['/:path*'] };
 
 export const PILOT_COOKIE = '__Host-traced_pilot';
 const COOKIE_TTL_SECONDS = 12 * 3600;
-const GATED = [/^\/(ar\/)?traced\/(account|staff|admin|lab|c|s)(\/|$)/, /^\/portal(\/|$)/, /^\/api\/v1(\/|$)/];
+const GATED = [/^\/(ar\/)?traced\/(account|staff|admin|lab|c|s|k)(\/|$)/, /^\/portal(\/|$)/, /^\/api\/v1(\/|$)/];
 const ACCESS_PAGE = { en: '/traced/pilot-access/', ar: '/ar/traced/pilot-access/' };
 const enc = new TextEncoder();
 

@@ -340,6 +340,11 @@ html[lang^="ar"] .p-stat__value { font-family: Tahoma, Arial, sans-serif; font-w
 .p-slabel__brand { font-weight: 700; font-size: 7pt; letter-spacing: .06em; }
 .p-slabel__id { font-weight: 700; font-size: 5.6pt; word-break: break-all; margin-top: .6mm !important; }
 .p-slabel__line { font-size: 5.2pt; word-break: break-all; }
+/* Phase 9 Package 2B: kit labels (KIT marker + Kit ID; never personal data). Batch print = one label per page. */
+.p-kitlabels { display: flex; flex-wrap: wrap; gap: 4mm; justify-content: center; }
+.p-slabel__kit { font-weight: 700; font-size: 6pt; letter-spacing: .12em; border: .3mm solid #000; padding: 0 .8mm; display: inline-block; margin-bottom: .6mm !important; }
+.p-kitid { font-weight: 700; font-size: 7.5pt; word-break: break-all; margin-top: .6mm !important; }
+@media print { .p-kitlabels { display: block; } .p-kitlabels .p-slabel { break-after: page; } .p-kitlabels .p-slabel:last-child { break-after: auto; } }
 @page label-50x30 { size: 50mm 30mm; margin: 0; }
 @page label-50x25 { size: 50mm 25mm; margin: 0; }
 @page label-62x29 { size: 62mm 29mm; margin: 0; }

@@ -36,6 +36,12 @@ const PAGES = {
   'admin-integrity': () => import('./pages/admin-integrity.js'),
   'admin-exports': () => import('./pages/admin-exports.js'),
   'admin-lab-reports': () => import('./pages/admin-lab-reports.js'),
+  'admin-kits': () => import('./pages/admin-kits.js'),
+  'admin-kit': () => import('./pages/admin-kit.js'),
+  'admin-kit-scan': () => import('./pages/admin-kit-scan.js'),
+  'admin-kit-labels': () => import('./pages/admin-kit-labels.js'),
+  'staff-kits': () => import('./pages/staff-kits.js'),
+  'kit-info': () => import('./pages/kit-info.js'),
   'sample-info': () => import('./pages/sample-info.js'),
   'staff-samples': () => import('./pages/staff-samples.js'),
   'staff-label': () => import('./pages/sample-label.js'),
@@ -59,5 +65,5 @@ if (TOKEN_PAGES.has(page)) {
   });
 }
 // The QR landing page must never keep (or send) the scanned token: drop the #fragment at once.
-if ((page === 'qr-info' || page === 'sample-info') && location.hash) history.replaceState(null, '', location.pathname);
+if ((page === 'qr-info' || page === 'sample-info' || page === 'kit-info') && location.hash) history.replaceState(null, '', location.pathname);
 if (PAGES[page]) boot(page, PAGES[page]);

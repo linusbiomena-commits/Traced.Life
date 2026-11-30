@@ -17,6 +17,7 @@ import { labRoutes, staffCustodyRoutes } from './modules/custody/custody.routes.
 import { internalRoutes } from './modules/mail/internal.routes.ts';
 import { adminLabReportRoutes, labReportRoutes } from './modules/reports/reports.routes.ts';
 import { adminIdentifierRoutes, labIdentifierRoutes, staffIdentifierRoutes } from './modules/identifiers/identifiers.routes.ts';
+import { adminKitRoutes, staffKitRoutes } from './modules/identifiers/kits.routes.ts';
 import { CHUNK_BODY_LIMIT } from './modules/reports/reports.service.ts';
 
 export const errorHandler: ErrorHandler<AppEnv> = (err, c) => {
@@ -87,6 +88,8 @@ export function createApi(deps: Deps): Hono<AppEnv> {
   api.route('/staff', staffIdentifierRoutes(deps));
   api.route('/lab', labIdentifierRoutes(deps));
   api.route('/admin', adminIdentifierRoutes(deps));
+  api.route('/admin', adminKitRoutes(deps));
+  api.route('/staff', staffKitRoutes(deps));
   api.route('/internal', internalRoutes(deps));
 
   api.onError(errorHandler);

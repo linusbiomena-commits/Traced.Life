@@ -197,7 +197,8 @@ describe('initials, partners and the branch directory', () => {
 
   it('existing branches belong to Wareed; the 83-entry directory imports inactive with every TRACED flag off, once', async () => {
     const parts = (await admin.c.get('/admin/partners')).body.items;
-    expect(parts.find((p: { code: string }) => p.code === 'WAREED')).toMatchObject({ authorisedBranches: 0 });
+    // Only the 3 synthetic [DEV] pilot branches are authorised; the imported directory branches never are.
+    expect(parts.find((p: { code: string }) => p.code === 'WAREED')).toMatchObject({ authorisedBranches: 3 });
     expect((await t.db.query(`SELECT count(*)::int AS n FROM collection_branches WHERE partner_id IS NULL`)).rows[0].n).toBe(0);
     const csv = readFileSync(path.resolve('docs/phase-9/wareed-branch-directory.csv'), 'utf8');
     const dry = await importPartnerBranches(t.db, 'WAREED', csv, { dryRun: true });

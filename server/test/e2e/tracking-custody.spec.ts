@@ -313,3 +313,59 @@ test('Arabic laboratory portal (RTL) and mobile staff/lab sample pages fit the s
     await m.ctx.close();
   }
 });
+
+test('kit inventory: generate, print labels, allocate, dispatch, partner receipt, admin kit scan (Phase 9 Package 2B)', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const admin = await signedIn(browser, ['admin'], 'Kit Admin');
+  await admin.page.goto('/traced/admin/kits/');
+  await expect(admin.page.getByRole('heading', { name: 'Kit inventory', level: 1 })).toBeVisible();
+  await admin.page.getByLabel('Quantity').fill('3');
+  await admin.page.getByRole('button', { name: 'Generate', exact: true }).click();
+  const done = admin.page.getByText(/3 kits generated: TRC-SA-\d{5} to TRC-SA-\d{5}\./);
+  await expect(done).toBeVisible();
+  const [, first] = /generated: (TRC-SA-\d{5})/.exec((await done.textContent()) ?? '')!;
+  await shot(admin.page, 'k01-admin-kit-inventory');
+  // Labels: KIT marker + Kit ID + QR, nothing personal; the print is recorded.
+  await admin.page.getByRole('link', { name: 'Print labels' }).first().click();
+  await expect(admin.page.locator('.p-slabel')).toHaveCount(3);
+  await expect(admin.page.locator('.p-slabel').first()).toContainText('KIT');
+  await expect(admin.page.locator('.p-slabel').first()).toContainText(first!);
+  await admin.page.getByRole('button', { name: 'Print label' }).click();
+  await expect(admin.page.getByText('3 label print(s) recorded.')).toBeVisible();
+  // Allocate the batch to the synthetic Riyadh branch, then dispatch it.
+  await admin.page.goto('/traced/admin/kits/');
+  await admin.page.getByRole('link', { name: 'Show kits' }).first().click();
+  await expect(admin.page.getByRole('link', { name: first! })).toBeVisible();
+  await admin.page.getByRole('checkbox', { name: 'Select all kits on this page' }).check();
+  const alloc = admin.page.locator('details').filter({ hasText: 'Allocate to a partner branch' });
+  const ruh = await alloc.locator('select option', { hasText: 'DEV-RUH-01' }).getAttribute('value');
+  await alloc.locator('select').selectOption(ruh!);
+  await alloc.getByRole('button', { name: 'Allocate' }).click();
+  await expect(admin.page.getByText('Allocated: 3 (already allocated there: 0).')).toBeVisible();
+  await admin.page.getByRole('checkbox', { name: 'Select all kits on this page' }).check();
+  const disp = admin.page.locator('details').filter({ hasText: 'Dispatch to the partner' });
+  await disp.locator('summary').click();
+  await disp.getByLabel('Shipment reference').fill('SMSA 777');
+  await disp.getByRole('button', { name: 'Dispatch' }).click();
+  await expect(admin.page.getByText('Dispatched: 3.')).toBeVisible();
+  // Partner staff at that branch receive: one ticked, one typed; a repeat changes nothing.
+  const staff = await signedIn(browser, ['collection_staff'], 'Kit Receiver', ['DEV-RUH-01']);
+  await staff.page.goto('/traced/staff/kits/');
+  await expect(staff.page.getByText(`KIT ${first}`)).toBeVisible();
+  await staff.page.getByRole('checkbox', { name: first! }).check();
+  await staff.page.getByRole('button', { name: 'Confirm receipt of selected kits' }).click();
+  await expect(staff.page.getByText('Received: 1 (already received: 0).')).toBeVisible();
+  await staff.page.getByLabel('Kit label content or Kit ID').fill(first!.toLowerCase());
+  await staff.page.getByRole('button', { name: 'Find kit' }).click();
+  await expect(staff.page.getByText('Received: 0 (already received: 1).')).toBeVisible();
+  await shot(staff.page, 'k03-staff-kit-receipt');
+  // Admin scan: full kit record, no order linked yet.
+  await admin.page.goto('/traced/admin/kit-scan/');
+  await admin.page.getByLabel('Kit label content or Kit ID').fill(first!);
+  await admin.page.getByRole('button', { name: 'Find kit' }).click();
+  await expect(admin.page.getByRole('heading', { name: `KIT ${first}` })).toBeVisible();
+  await expect(admin.page.getByText('No customer order is linked to this kit yet.')).toBeVisible();
+  await expect(admin.page.locator('table').getByText('Received by partner').first()).toBeVisible();
+  await shot(admin.page, 'k04-admin-kit-scan');
+  for (const c of [admin, staff]) await c.ctx.close();
+});

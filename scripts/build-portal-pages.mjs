@@ -57,6 +57,12 @@ export const PAGES = [
   { id: 'admin-sample', dir: 'admin/sample', title: { en: 'Sample record', ar: 'سجل العينة' } },
   { id: 'admin-sample-label', dir: 'admin/sample-label', title: { en: 'Sample label', ar: 'ملصق العينة' } },
   { id: 'admin-lab-reports', dir: 'admin/lab-reports', title: { en: 'Laboratory reports', ar: 'تقارير المختبر' } },
+  { id: 'admin-kits', dir: 'admin/kits', title: { en: 'Kit inventory', ar: 'مخزون المجموعات' } },
+  { id: 'admin-kit', dir: 'admin/kit', title: { en: 'Kit record', ar: 'سجل المجموعة' } },
+  { id: 'admin-kit-scan', dir: 'admin/kit-scan', title: { en: 'Scan kit', ar: 'مسح المجموعة' } },
+  { id: 'admin-kit-labels', dir: 'admin/kit-labels', title: { en: 'Kit labels', ar: 'ملصقات المجموعات' } },
+  { id: 'staff-kits', dir: 'staff/kits', title: { en: 'Kits', ar: 'المجموعات' } },
+  { id: 'kit-info', dir: 'k', title: { en: 'TRACED kit label', ar: 'ملصق مجموعة TRACED' } },
 ];
 
 const TEXT = {

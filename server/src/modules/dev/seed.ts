@@ -27,6 +27,9 @@ export async function seedDevData(db: Queryable, env: string): Promise<{ branche
   // Phase 9 (I6/I7): synthetic branches belong to Wareed, the first partner; one synthetic laboratory.
   await db.query(`UPDATE collection_branches SET partner_id = (SELECT id FROM partners WHERE code = 'WAREED')
                    WHERE code LIKE 'DEV-%' AND partner_id IS NULL`);
+  // Synthetic branches are the authorised branches for pilot tests (the 83 imported Wareed branches stay off).
+  await db.query(`UPDATE collection_branches SET traced_collection = true, traced_dropoff = true, traced_home = true
+                   WHERE code LIKE 'DEV-%' AND NOT (traced_collection AND traced_dropoff AND traced_home)`);
   await db.query(`INSERT INTO laboratories (code, name, country) VALUES ('DEV-LAB-01', '[DEV] Synthetic laboratory (not a real laboratory)', 'US')
                   ON CONFLICT (code) DO NOTHING`);
   let consents = 0;

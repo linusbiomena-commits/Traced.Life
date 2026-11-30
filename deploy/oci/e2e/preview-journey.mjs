@@ -208,6 +208,27 @@ async function main() {
   const idsView = (await sa.c.get(`/admin/registrations/${regId}/identifiers`)).body?.identifiers;
   ok('P2A admin sees the linked identifiers', idsView?.customerId === customerId && /^TRC-SA-\d{2}\/\d{2}-\d{5}$/.test(idsView?.orderId ?? '') && idsView?.partnerRefs?.[0]?.partnerRef === `WRD-${RUN}` && idsView?.samples?.[0]?.lisIds?.[0]?.lisId === `LB${RUN}`.slice(0, 20).toUpperCase(), JSON.stringify({ c: idsView?.customerId, o: idsView?.orderId }));
   ok('P2A laboratory cannot read the admin identifiers view', (await lab.c.get(`/admin/registrations/${regId}/identifiers`)).status === 403);
+
+  // Phase 9 Package 2B: kit inventory (generate, allocate, dispatch, partner receipt, admin scan).
+  const gen = await sa.c.post('/admin/kits/batches', { quantity: 2, note: `journey ${RUN}` });
+  ok('P2B kit batch generated (TRC-SA-00001 format)', gen.status === 201 && /^TRC-SA-\d{5,}$/.test(gen.body?.firstKitId ?? ''), `${gen.body?.firstKitId} .. ${gen.body?.lastKitId}`);
+  const kitList = (await sa.c.get(`/admin/kits?batchId=${gen.body?.batchId}`)).body?.items ?? [];
+  const kitIds = kitList.map((k) => k.id);
+  const imported = (await sa.c.get('/admin/kits/branches')).body?.items ?? [];
+  ok('P2B only authorised synthetic branches can receive kits (no imported Wareed branch)', imported.length > 0 && imported.every((b) => b.code.startsWith('DEV-')), imported.map((b) => b.code).join(','));
+  ok('P2B kits allocated to the synthetic Riyadh branch', (await sa.c.post('/admin/kits/allocate', { kitIds, branchId: ruh.id })).body?.changed === 2);
+  ok('P2B kits dispatched with a manual shipment reference', (await sa.c.post('/admin/kits/dispatch', { kitIds, shipmentRef: `JRN ${RUN}` })).body?.changed === 2);
+  const kitPng = await sa.c.get(`/admin/kits/${kitIds[0]}/qr.png`);
+  const kitQr = qrText(kitPng.buf);
+  ok('P2B permanent kit QR is opaque (no Kit ID inside)', !!kitQr && /#k1_/.test(kitQr) && !kitQr.includes(gen.body?.firstKitId ?? 'x'));
+  ok('P2B partner staff receive the scanned kit', (await staff.c.post('/staff/kits/receive', { code: kitQr })).body?.changed === 1);
+  ok('P2B repeated scan creates no second receipt', (await staff.c.post('/staff/kits/receive', { code: kitQr })).body?.unchanged === 1);
+  ok('P2B laboratory cannot use the kit inventory', (await lab.c.get('/admin/kits')).status === 403);
+  const kscan = await sa.c.post('/admin/kits/scan', { code: kitQr });
+  ok('P2B admin scan shows the kit record, no order linked yet', kscan.status === 200 && kscan.body?.kit?.status === 'received' && kscan.body?.orders?.length === 0
+    && (kscan.body?.history ?? []).map((h) => h.event).join(',') === 'generated,allocated,dispatched,received');
+  const kstats = (await sa.c.get('/admin/kits/stats')).body?.stats;
+  ok('P2B inventory statistics come from the database', kstats?.total >= 2 && kstats?.byStatus?.received >= 1);
   ok('report availability status set (status only)', (await act(lab.c, 'lab', scode, 'report_available', 'analysis_completed', { reportDeliveryConfirmed: true })).body?.status === 'report_available');
   const custView = await cust.get(`/me/registrations/${regId}`);
   ok('customer sees progress', custView.status === 200 && JSON.stringify(custView.body).includes('report_available'));

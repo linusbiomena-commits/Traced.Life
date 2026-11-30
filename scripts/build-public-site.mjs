@@ -18,7 +18,7 @@ const OUT = path.join(ROOT, '.vercel-public');
 // Top-level portal sections under /traced/ and /ar/traced/ (every PAGES[].dir in
 // scripts/build-portal-pages.mjs starts with one of these; not imported because that
 // script regenerates files when loaded).
-const portalTop = ['account', 'staff', 'admin', 'lab', 'c', 's'];
+const portalTop = ['account', 'staff', 'admin', 'lab', 'c', 's', 'k'];
 // TRACED_BUILD_PORTAL=1 keeps the operational portal pages. A Vercel PRODUCTION build includes them only when
 // they are protected or launch is approved: either the pilot gate is on with TRACED_PILOT_PASSWORD (12+) and
 // middleware.ts present, or BOTH TRACED_PILOT_GATE=off and TRACED_LAUNCH_APPROVED=yes are set (final release).

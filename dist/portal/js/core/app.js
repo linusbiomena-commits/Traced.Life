@@ -56,6 +56,13 @@ const ACCESS = {
   'admin-exports': 'admin',
   // Phase 9 Package 1: laboratory PDF report status (no file access).
   'admin-lab-reports': 'admin',
+  // Phase 9 Package 2B: kit inventory (admins), kit receipt (partner staff), public kit label landing.
+  'admin-kits': 'admin',
+  'admin-kit': 'admin',
+  'admin-kit-scan': 'admin',
+  'admin-kit-labels': 'admin',
+  'staff-kits': 'staff',
+  'kit-info': 'any',
 };
 
 // Admin navigation: each item appears only for a permission the account holds. The server checks
@@ -65,6 +72,7 @@ export const ADMIN_NAV = [
   ['admin-registrations', 'admin.nav.registrations', ['registration.read_full']],
   ['admin-samples', 'admin.nav.samples', ['registration.read_full']],
   ['admin-lab-reports', 'admin.nav.labReports', ['report.view_status']],
+  ['admin-kits', 'admin.nav.kits', ['kit.manage']],
   ['admin-staff', 'admin.nav.staff', ['staff.manage', 'admin.manage']],
   ['admin-branches', 'admin.nav.branches', ['branch.manage']],
   ['admin-instructions', 'admin.nav.instructions', ['instructions.draft']],
@@ -82,6 +90,9 @@ const ADMIN_PAGE_PERMS = {
   'admin-staff-member': ['staff.manage', 'admin.manage'],
   'admin-sample': ['registration.read_full'],
   'admin-sample-label': ['registration.read_full'],
+  'admin-kit': ['kit.manage'],
+  'admin-kit-scan': ['kit.manage'],
+  'admin-kit-labels': ['kit.manage'],
 };
 const ADMIN_PERMS = ['stats.read', 'registration.read_full', 'staff.manage', 'admin.manage', 'branch.manage', 'instructions.draft', 'email.manage', 'audit.read'];
 const ADMIN_PAGES = new Set(Object.keys(ACCESS).filter((p) => p.startsWith('admin-') && p !== 'admin-accept-invite'));
@@ -97,7 +108,7 @@ export function adminHome(session) {
   return pageUrl(first ? first[0] : 'admin-settings');
 }
 
-const STAFF_PAGES = new Set(['staff-sign-in', 'staff-dashboard', 'staff-scan', 'staff-samples', 'staff-label', 'staff-history', 'staff-settings', 'staff-accept-invite']);
+const STAFF_PAGES = new Set(['staff-sign-in', 'staff-dashboard', 'staff-scan', 'staff-samples', 'staff-kits', 'staff-label', 'staff-history', 'staff-settings', 'staff-accept-invite']);
 const LAB_PAGES = new Set(['lab-sign-in', 'lab-dashboard', 'lab-scan', 'lab-history']);
 
 /** UI routing only; every staff API call is authorised again on the server. */
@@ -188,7 +199,7 @@ function renderHeader(page, session) {
   } else if (STAFF_PAGES.has(page) && isStaff(session)) {
     nav.setAttribute('aria-label', t('staff.nav.main'));
     items.length = 0;
-    for (const [id, key] of [['staff-dashboard', 'staff.nav.dashboard'], ['staff-scan', 'staff.nav.scan'], ['staff-samples', 'staff.nav.samples'], ['staff-history', 'staff.nav.history'], ['staff-settings', 'staff.nav.settings']]) {
+    for (const [id, key] of [['staff-dashboard', 'staff.nav.dashboard'], ['staff-scan', 'staff.nav.scan'], ['staff-samples', 'staff.nav.samples'], ['staff-kits', 'staff.nav.kits'], ['staff-history', 'staff.nav.history'], ['staff-settings', 'staff.nav.settings']]) {
       items.push(h('a', { href: pageUrl(id), 'aria-current': page === id ? 'page' : undefined }, t(key)));
     }
     items.push(h('button', { type: 'button', class: 'p-link', onclick: signOut }, t('nav.signOut')));

@@ -1,0 +1,151 @@
+import { Hono } from 'hono';
+import { z } from 'zod';
+import { actorFrom, type AppContext, type AppEnv, type Deps } from '../../context.ts';
+import { AppError, Errors } from '../../lib/errors.ts';
+import { check, parseBody } from '../../lib/validate.ts';
+import { enforceRateLimit } from '../../middleware/rate-limit.ts';
+import { requirePermission } from '../../middleware/rbac.ts';
+import { audit } from '../audit/audit.service.ts';
+import { renderQrPng, renderQrSvg } from '../qr/qr.service.ts';
+import {
+  allocateKits, dispatchKits, KIT_LABEL_SIZES, KIT_STATUSES, kitRecord, kitStats, listBatches, listKits, markKits, receiveKits, recordKitLabelPrints, scanKit, staffKits, unallocateKits,
+} from './inventory.ts';
+import { generateKits, kitQrUrl, kitToken, resolveKit } from './kits.ts';
+
+const uuid = z.uuid();
+const idParam = (c: AppContext) => {
+  const id = c.req.param('id');
+  if (!id || !uuid.safeParse(id).success) throw Errors.notFound();
+  return id;
+};
+const kitIds = z.array(uuid).min(1).max(1000);
+const reason = z.string().trim().min(5).max(500);
+const date = z.iso.date().optional();
+
+/** LinusBio MENA administrators (kit.manage): generation, labels, allocation, dispatch, status, scan. */
+export function adminKitRoutes(deps: Deps) {
+  const r = new Hono<AppEnv>();
+  const { db } = deps;
+  const manage = requirePermission(deps, 'kit.manage');
+  const limit = (c: AppContext, key: string, n = 120) => enforceRateLimit(db, { key: `kit_${key}:user:${c.get('session')!.userId}`, limit: n, windowSeconds: 3600 });
+
+  r.get('/kits/stats', manage, async (c) => c.json({ stats: await kitStats(db) }));
+
+  r.get('/kits', manage, async (c) => {
+    const q = check(z.strictObject({
+      status: z.enum(KIT_STATUSES).optional(), batchId: uuid.optional(), partner: z.string().trim().max(32).optional(), branchId: uuid.optional(),
+      q: z.string().trim().max(60).optional(), createdFrom: date, createdTo: date, dispatchedFrom: date, dispatchedTo: date, page: z.coerce.number().int().min(1).max(10000).optional(),
+    }), c.req.query());
+    return c.json(await listKits(db, q));
+  });
+
+  r.get('/kits/batches', manage, async (c) => c.json({ items: await listBatches(db) }));
+
+  r.post('/kits/batches', manage, async (c) => {
+    const body = await parseBody(c, z.strictObject({ quantity: z.number().int().min(1).max(1000), note: z.string().trim().max(500).optional() }));
+    await limit(c, 'generate', 30);
+    return c.json(await generateKits(deps, c.get('session')!.userId, body.quantity, body.note || null, actorFrom(c)), 201);
+  });
+
+  /** Branches kits may be allocated to: active, TRACED-authorised, of an active partner. */
+  r.get('/kits/branches', manage, async (c) => {
+    const { rows } = await db.query(
+      `SELECT b.id, b.code, b.name_en, b.name_ar, b.city_en, b.city_ar, p.code AS partner FROM collection_branches b JOIN partners p ON p.id = b.partner_id
+        WHERE b.active AND p.active AND (b.traced_collection OR b.traced_dropoff OR b.traced_home) ORDER BY p.code, b.sort_order, b.code`);
+    return c.json({ items: rows.map((x) => ({ id: x.id, code: x.code, nameEn: x.name_en, nameAr: x.name_ar, cityEn: x.city_en, cityAr: x.city_ar, partner: x.partner })) });
+  });
+
+  /** Label data for one batch or a list of kits: Kit IDs only (never personal data). */
+  r.get('/kits/labels', manage, async (c) => {
+    const q = check(z.strictObject({ batchId: uuid.optional(), ids: z.string().max(40_000).optional() }), c.req.query());
+    const ids = q.ids ? q.ids.split(',').filter(Boolean) : [];
+    if (!q.batchId && !ids.length) throw new AppError(422, 'KIT_SELECTION_INVALID', 'Choose a batch or kits.');
+    if (ids.some((i) => !uuid.safeParse(i).success) || ids.length > 1000) throw new AppError(422, 'KIT_SELECTION_INVALID', 'Choose a batch or kits.');
+    const { rows } = await db.query(
+      `SELECT k.id, k.kit_code, k.status, (SELECT count(*)::int FROM kit_label_prints lp WHERE lp.kit_id = k.id) AS prints
+         FROM kits k WHERE ($1::uuid IS NOT NULL AND k.batch_id = $1) OR k.id = ANY($2::uuid[]) ORDER BY k.kit_seq LIMIT 1000`, [q.batchId ?? null, ids]);
+    return c.json({ sizes: KIT_LABEL_SIZES, items: rows.map((x) => ({ id: x.id, kitId: x.kit_code, status: x.status, prints: x.prints })) });
+  });
+
+  r.post('/kits/label-print', manage, async (c) => {
+    const body = await parseBody(c, z.strictObject({ kitIds, size: z.enum(KIT_LABEL_SIZES), reason: z.string().trim().max(500).optional() }));
+    await limit(c, 'label', 200);
+    return c.json(await recordKitLabelPrints(deps, c.get('session')!, body.kitIds, body.size, body.reason, actorFrom(c)));
+  });
+
+  r.post('/kits/allocate', manage, async (c) => {
+    const body = await parseBody(c, z.strictObject({ kitIds, branchId: uuid }));
+    await limit(c, 'allocate');
+    return c.json(await allocateKits(deps, c.get('session')!, body.kitIds, body.branchId, actorFrom(c)));
+  });
+  r.post('/kits/unallocate', manage, async (c) => {
+    const body = await parseBody(c, z.strictObject({ kitIds, reason }));
+    await limit(c, 'allocate');
+    return c.json(await unallocateKits(deps, c.get('session')!, body.kitIds, body.reason, actorFrom(c)));
+  });
+  r.post('/kits/dispatch', manage, async (c) => {
+    const body = await parseBody(c, z.strictObject({ kitIds, shipmentRef: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9/._ -]{1,59}$/).optional(), note: z.string().trim().max(500).optional() }));
+    await limit(c, 'dispatch');
+    return c.json(await dispatchKits(deps, c.get('session')!, body.kitIds, body.shipmentRef ?? null, body.note || null, actorFrom(c)));
+  });
+  r.post('/kits/mark', manage, async (c) => {
+    const body = await parseBody(c, z.strictObject({ kitIds, status: z.enum(['damaged', 'missing', 'revoked']), reason }));
+    await limit(c, 'mark');
+    return c.json(await markKits(deps, c.get('session')!, body.kitIds, body.status, body.reason, actorFrom(c)));
+  });
+
+  r.post('/kits/scan', manage, async (c) => {
+    const { code } = await parseBody(c, z.strictObject({ code: z.string().trim().min(1).max(300) }));
+    await limit(c, 'scan', 600);
+    const out = await scanKit(db, deps, code);
+    await audit(db, { ...actorFrom(c), action: 'kit.viewed', outcome: 'success', targetType: 'kit', targetId: out.kit.id, metadata: { identifiedBy: out.kit.identifiedBy } });
+    return c.json(out.record);
+  });
+
+  r.get('/kits/:id', manage, async (c) => {
+    const id = idParam(c);
+    const rec = await kitRecord(db, id);
+    await audit(db, { ...actorFrom(c), action: 'kit.viewed', outcome: 'success', targetType: 'kit', targetId: id });
+    return c.json(rec);
+  });
+
+  for (const fmt of ['png', 'svg'] as const) {
+    r.get(`/kits/:id/qr.${fmt}`, manage, async (c) => {
+      const id = idParam(c);
+      await limit(c, 'qr_image', 3000);
+      const k = (await db.query<{ kit_code: string }>('SELECT kit_code FROM kits WHERE id = $1', [id])).rows[0];
+      const token = k ? await kitToken(db, deps, id) : null;
+      if (!k || !token) throw Errors.notFound();
+      const url = kitQrUrl(deps.config.appOrigin, token);
+      const download = c.req.query('download') === '1';
+      const headers = { 'Cache-Control': 'no-store', 'Content-Disposition': `${download ? 'attachment' : 'inline'}; filename="KIT-${k.kit_code}.${fmt}"` };
+      return fmt === 'png'
+        ? c.body(new Uint8Array(await renderQrPng(url, 600)), 200, { ...headers, 'Content-Type': 'image/png' })
+        : c.body(await renderQrSvg(url), 200, { ...headers, 'Content-Type': 'image/svg+xml' });
+    });
+  }
+  return r;
+}
+
+/** Partner staff (kit.receive): kits at their own branches, scan, confirm receipt. */
+export function staffKitRoutes(deps: Deps) {
+  const r = new Hono<AppEnv>();
+  const { db } = deps;
+  const receive = requirePermission(deps, 'kit.receive');
+
+  r.get('/kits', receive, async (c) => c.json({ items: await staffKits(db, c.get('session')!.userId) }));
+
+  r.post('/kits/receive', receive, async (c) => {
+    const body = await parseBody(c, z.strictObject({ kitIds: kitIds.optional(), code: z.string().trim().min(1).max(300).optional() }));
+    await enforceRateLimit(db, { key: `kit_receive:user:${c.get('session')!.userId}`, limit: 600, windowSeconds: 3600 });
+    let ids = body.kitIds ?? [];
+    if (body.code) {
+      const k = await resolveKit(db, deps, body.code);
+      if (!k) throw new AppError(404, 'KIT_NOT_RECOGNISED', 'This is not a recognised TRACED kit label.');
+      ids = [...ids, k.id];
+    }
+    if (!ids.length) throw new AppError(422, 'KIT_SELECTION_INVALID', 'Scan a kit or select kits.');
+    return c.json(await receiveKits(deps, c.get('session')!, ids, actorFrom(c)));
+  });
+  return r;
+}

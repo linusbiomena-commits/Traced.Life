@@ -77,7 +77,7 @@ async function* htmlFiles(dir) {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (['account', 'c', 's', 'staff', 'admin', 'lab', 'pilot-access'].includes(entry.name)) continue;
+      if (['account', 'c', 's', 'k', 'staff', 'admin', 'lab', 'pilot-access'].includes(entry.name)) continue;
       yield* htmlFiles(full);
     } else if (entry.name === 'index.html') yield full;
   }

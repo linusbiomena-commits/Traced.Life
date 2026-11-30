@@ -34,15 +34,15 @@ export function stepsList(steps) {
  * Camera + manual/USB entry. `onCode(code)` receives a validated sample code. Returns
  * { el, stop } so the page can release the camera.
  */
-export function sampleScanner(onCode) {
+export function sampleScanner(onCode, parse = sampleCodeFrom, labels = {}) {
   const video = h('video', { class: 'p-scanner__video', playsinline: true, muted: true, 'aria-label': t('scan.videoLabel') });
   let busy = false;
   const status = h('div', { 'aria-live': 'polite' });
   const handle = async (text) => {
     if (busy) return;
-    const code = sampleCodeFrom(text);
+    const code = parse(text);
     if (!code) {
-      mount(status, alertBox('error', t('sample.notALabel')));
+      mount(status, alertBox('error', t(labels.notALabel || 'sample.notALabel')));
       return;
     }
     busy = true;
@@ -86,8 +86,8 @@ export function sampleScanner(onCode) {
   const manualId = nextId('sample-code');
   const manual = h('input', { class: 'p-input p-ltr', id: manualId, type: 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', maxlength: 300, 'aria-describedby': `${manualId}-hint` });
   const form = h('form', { novalidate: true, class: 'p-mt-s' },
-    h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: manualId }, t('sample.manualLabel')), h('p', { class: 'p-hint', id: `${manualId}-hint` }, t('sample.manualHint')), manual),
-    h('div', { class: 'p-actions' }, h('button', { type: 'submit', class: 'p-btn p-btn--ghost' }, t('sample.find'))));
+    h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: manualId }, t(labels.manualLabel || 'sample.manualLabel')), h('p', { class: 'p-hint', id: `${manualId}-hint` }, t(labels.manualHint || 'sample.manualHint')), manual),
+    h('div', { class: 'p-actions' }, h('button', { type: 'submit', class: 'p-btn p-btn--ghost' }, t(labels.find || 'sample.find'))));
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const value = manual.value;
@@ -95,8 +95,8 @@ export function sampleScanner(onCode) {
     handle(value);
   });
   const el = h('section', { class: 'p-card p-stack', 'aria-labelledby': 'sample-scan-title' },
-    h('h2', { class: 'p-h3', id: 'sample-scan-title' }, t('sample.scanTitle')),
-    h('p', { class: 'p-muted p-small' }, t('sample.scanLead')),
+    h('h2', { class: 'p-h3', id: 'sample-scan-title' }, t(labels.scanTitle || 'sample.scanTitle')),
+    h('p', { class: 'p-muted p-small' }, t(labels.scanLead || 'sample.scanLead')),
     status, h('div', { class: 'p-actions' }, start, stop), frame, form);
   const prefill = (value) => { manual.value = value; };
   return { el, stop: stopCamera, status, prefill, submit: () => handle(manual.value) };
