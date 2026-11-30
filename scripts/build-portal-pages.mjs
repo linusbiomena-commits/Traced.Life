@@ -21,7 +21,7 @@ export const PAGES = [
   { id: 'reset-password', dir: 'account/reset-password', title: { en: 'Choose a new password', ar: 'اختر كلمة مرور جديدة' } },
   { id: 'settings', dir: 'account/settings', title: { en: 'Account settings', ar: 'إعدادات الحساب' } },
   { id: 'register', dir: 'account/register', title: { en: 'New TRACED registration', ar: 'تسجيل جديد في TRACED' } },
-  { id: 'registrations', dir: 'account/registrations', title: { en: 'My registrations', ar: 'تسجيلاتي' } },
+  { id: 'registrations', dir: 'account/registrations', title: { en: 'My orders', ar: 'طلباتي' } },
   { id: 'registration', dir: 'account/registration', title: { en: 'Registration details', ar: 'تفاصيل التسجيل' } },
   { id: 'qr-info', dir: 'c', title: { en: 'TRACED collection QR code', ar: 'رمز QR لجمع عينة TRACED' } },
   { id: 'staff-dashboard', dir: 'staff', title: { en: 'Staff portal', ar: 'بوابة الموظفين' } },

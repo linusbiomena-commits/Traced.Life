@@ -32,6 +32,10 @@ type Row = {
   address_ar: string;
   pilot_preview: boolean;
   map_url: string | null;
+  collection_method: string;
+  home_kit_handover: string | null;
+  kit_code: string | null;
+  customer_code: string | null;
 };
 
 const SELECT = `
@@ -39,8 +43,12 @@ const SELECT = `
          p.relationship, p.first_name, p.last_name, patient_birth_text(p.date_of_birth, p.birth_year, p.birth_month, p.dob_precision) AS date_of_birth, p.gender,
          r.contact_full_name, r.contact_email, r.contact_phone,
          b.id AS branch_id, b.code AS branch_code, b.name_en, b.name_ar, b.city_en, b.city_ar, b.address_en, b.address_ar,
-         (r.preferred_branch_id IS NOT NULL) AS pilot_preview, b.map_url
+         (r.preferred_branch_id IS NOT NULL) AS pilot_preview, b.map_url,
+         r.collection_method, r.home_kit_handover, u.customer_code,
+         -- Package 2C: the kit linked to the order (active link, else the most recent one)
+         (SELECT k.kit_code FROM kit_assignments ka JOIN kits k ON k.id = ka.kit_id WHERE ka.registration_id = r.id ORDER BY ka.released_at IS NULL DESC, ka.id DESC LIMIT 1) AS kit_code
     FROM registrations r
+    JOIN users u ON u.id = r.account_user_id
     JOIN patients p ON p.id = r.patient_id
     -- Phase 9 pilot: customers see the Wareed branch they chose (directory preview), not the synthetic test branch.
     JOIN collection_branches b ON b.id = coalesce(r.preferred_branch_id, r.branch_id)`;
@@ -57,6 +65,11 @@ function summary(r: Row) {
     createdAt: r.created_at.toISOString(),
     status: r.status,
     trackingId: r.tracking_id,
+    orderId: r.tracking_id, // Phase 9: the tracking ID is the Order ID
+    customerId: r.customer_code,
+    collectionMethod: r.collection_method,
+    homeKitHandover: r.home_kit_handover,
+    kitId: r.kit_code,
     patient: { firstName: r.first_name, lastName: r.last_name, relationship: r.relationship, gender: r.gender, age: age(r.date_of_birth) },
     branch: { id: r.branch_id, nameEn: r.name_en, nameAr: r.name_ar, cityEn: r.city_en, cityAr: r.city_ar, ...(r.pilot_preview ? { pilotPreview: true, mapUrl: r.map_url } : {}) },
     qrCode: r.tracking_id && (r.status === 'awaiting_sample_collection' || r.status === 'registration_completed')

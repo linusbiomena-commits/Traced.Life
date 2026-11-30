@@ -18,8 +18,11 @@ export default async function render({ app, session }) {
   }
 
   let config;
+  let savedPeople = [];
   try {
     config = await api('GET', `/me/registration-form?locale=${lang}`);
+    // Package 2C: people registered before on this account, to pick the right patient or dependent.
+    try { savedPeople = (await api('GET', '/me/patients')).items || []; } catch { savedPeople = []; }
   } catch (err) {
     mount(app, h('div', { class: 'p-medium' }, h('h1', { class: 'p-h1' }, t('reg.title')), alertBox('error', errorMessage(err))));
     return;
@@ -40,6 +43,8 @@ export default async function render({ app, session }) {
     branchId: config.branches.length === 1 ? config.branches[0].id : null,
     accepted: new Set(),
     pack: null, // Phase 9 Milestone 2: the signed consent pack choices (pilot)
+    collectionMethod: 'wareed_branch', // Package 2C (approved B2 values)
+    homeKitHandover: null,
     idempotencyKey: newIdempotencyKey(), // kept for retries so a resubmission can't duplicate
     submitted: false,
     dirty: false,
@@ -160,8 +165,28 @@ export default async function render({ app, session }) {
     for (const el of [dob.input, dob.year].filter(Boolean)) { el.addEventListener('input', updateAge); el.addEventListener('change', updateAge); }
     updateAge();
 
+    // Package 2C: choose someone registered before (fills the fields; the server reuses that person's record).
+    const people = savedPeople.filter((p) => p.relationship === state.relationship);
+    let picker = null;
+    if (people.length) {
+      const sel = h('select', { class: 'p-select', id: nextId('person') },
+        h('option', { value: '' }, t('orders.newPerson')),
+        people.map((p) => h('option', { value: p.id }, `${p.firstName} ${p.lastName}`)));
+      sel.addEventListener('change', () => {
+        const p = people.find((x) => x.id === sel.value);
+        if (!p) return;
+        first.input.value = p.firstName;
+        last.input.value = p.lastName;
+        if (monthMode) { dob.year.value = p.dateOfBirth.slice(0, 4); dob.input.value = p.dateOfBirth.slice(5, 7); }
+        else if (!monthMode) dob.input.value = /^\d{4}-\d{2}-\d{2}$/.test(p.dateOfBirth) ? p.dateOfBirth : '';
+        gender.wrap.querySelectorAll('input').forEach((i) => { i.checked = i.value === p.gender; });
+        updateAge();
+      });
+      picker = h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: sel.id }, t('orders.savedPerson')), sel, h('p', { class: 'p-hint' }, t('orders.savedPersonHint')));
+    }
+
     const { row } = nav();
-    const f = form([summary, first.wrap, last.wrap, dob.wrap, ageOut, h('div', { class: 'p-mt-m' }, gender.wrap), row], () => {
+    const f = form([summary, picker, first.wrap, last.wrap, dob.wrap, ageOut, h('div', { class: 'p-mt-m' }, gender.wrap), row], () => {
       const fn = normaliseName(first.input.value);
       const ln = normaliseName(last.input.value);
       const ok = validate(summary, [
@@ -218,6 +243,29 @@ export default async function render({ app, session }) {
       options: config.branches.map((b) => ({ value: b.id, label: branchName(b), description: lang === 'ar' ? b.addressAr : b.addressEn })),
     });
     if (!directoryMode) branch.onChange(() => branch.clearError());
+    // Package 2C: collection method (approved B2/B3/B13). No home kit under 18; a home visit needs a mobile number.
+    const age = ageParts(state.patient.dateOfBirth, config.rules.today);
+    const minor = !age || age.years < 18;
+    const method = choiceGroup({
+      legend: t('orders.method'), name: 'method', value: state.collectionMethod,
+      options: [
+        { value: 'wareed_branch', label: t('orders.method.wareed_branch'), description: t('orders.method.wareed_branchDesc') },
+        { value: 'wareed_home', label: t('orders.method.wareed_home'), description: t('orders.method.wareed_homeDesc') },
+        ...(minor ? [] : [{ value: 'home_kit', label: t('orders.method.home_kit'), description: t('orders.method.home_kitDesc') }]),
+      ],
+    });
+    const handover = choiceGroup({
+      legend: t('orders.handover'), name: 'handover', value: state.homeKitHandover, inline: true,
+      options: ['wareed_dropoff', 'dhl', 'aramex'].map((v) => ({ value: v, label: t(`orders.handover.${v}`) })),
+    });
+    const handoverBox = h('div', { class: 'p-mt-m', hidden: method.value !== 'home_kit' }, handover.wrap);
+    const methodNote = h('div', { class: 'p-mt-s' });
+    const drawNote = (v) => {
+      handoverBox.hidden = v !== 'home_kit';
+      mount(methodNote, v && v !== 'wareed_branch' ? alertBox('info', null, t(`orders.method.${v}Note`)) : null);
+    };
+    method.onChange((v) => { method.clearError(); drawNote(v); });
+    drawNote(method.value);
     const { row } = nav();
     const f = form([
       summary,
@@ -225,10 +273,19 @@ export default async function render({ app, session }) {
         h('dt', {}, t('reg.product')), h('dd', {}, t('reg.productValue')),
         h('dt', {}, t('reg.sampleType')), h('dd', {}, t('reg.sampleValue')),
         h('dt', {}, t('reg.country')), h('dd', {}, t('reg.countryValue'))),
+      h('div', { class: 'p-mt-m' }, method.wrap), methodNote, handoverBox,
+      minor ? h('p', { class: 'p-hint p-mt-s' }, t('orders.noHomeKitMinor')) : null,
       h('div', { class: 'p-mt-m' }, h('p', { class: 'p-hint' }, t('reg.branchHint')), h('div', { class: 'p-mt-s' }, branch.wrap)),
       row,
     ], () => {
-      if (!validate(summary, [[branch, branch.value ? null : t('v.branch')]])) return;
+      const m = method.value;
+      if (!validate(summary, [
+        [method, m ? (m === 'wareed_home' && !state.contact.phone ? t('orders.v.homeMobile') : null) : t('v.requiredChoice')],
+        ...(m === 'home_kit' ? [[handover, handover.value ? null : t('v.requiredChoice')]] : []),
+        [branch, branch.value ? null : t('v.branch')],
+      ])) return;
+      state.collectionMethod = m;
+      state.homeKitHandover = m === 'home_kit' ? handover.value : null;
       state.branchId = branch.value;
       show(5);
     });
@@ -380,6 +437,7 @@ export default async function render({ app, session }) {
         [t('reg.product'), t('reg.productValue')],
         [t('reg.sampleType'), t('reg.sampleValue')],
         [t('reg.country'), t('reg.countryValue')],
+        [t('orders.method'), t(`orders.method.${state.collectionMethod}`) + (state.homeKitHandover ? ` · ${t(`orders.handover.${state.homeKitHandover}`)}` : '')],
         [t('reg.branch'), dirBranch ? h('span', {}, h('span', { dir: 'rtl', lang: 'ar' }, dirBranch.nameAr), ' · ', t('reg.dir.previewBadge')) : branch ? branchName(branch) : ''],
       ]),
       block(t('reg.step5'), 5, packMode() && state.pack ? packReviewRows(config.consentPack, state.pack) : neededDocs().map((d) => [d.title, t('reg.accepted')])));
@@ -393,6 +451,8 @@ export default async function render({ app, session }) {
         contact: { fullName: state.contact.fullName, phone: state.contact.phone || null },
         branchId: state.branchId,
         ...(packMode() ? { consentDocumentIds: [], consentPack: state.pack } : { consentDocumentIds: [...state.accepted] }),
+        collectionMethod: state.collectionMethod,
+        homeKitHandover: state.collectionMethod === 'home_kit' ? state.homeKitHandover : null,
         saveToProfile: state.saveToProfile,
       };
       // Same details → same key (a retry can't duplicate). Edited after a failure → new key.

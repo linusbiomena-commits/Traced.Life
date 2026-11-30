@@ -12,6 +12,7 @@ import { ageParts, riyadhToday } from '../registrations/rules.ts';
 import { latestReportSummary } from '../reports/reports.service.ts';
 import { activeLisId } from '../identifiers/identifiers.service.ts';
 import { parseSampleCode, sampleTokenHmac } from './sample-qr.ts';
+import { releaseKitForRecollection } from '../identifiers/kit-link.ts';
 
 // Chain of custody for physical samples (Phase 6).
 //
@@ -363,6 +364,8 @@ export async function authorizeRecollection(deps: Deps, actor: SessionInfo, regi
     await tx.query('INSERT INTO recollection_authorizations (registration_id, rejected_sample_id, reason, authorized_by, actor_role) VALUES ($1, $2, $3, $4, $5)',
       [registrationId, latest.id, reason, actor.userId, role]);
     await tx.query(`UPDATE registrations SET status = 'awaiting_sample_collection' WHERE id = $1`, [registrationId]);
+    // Package 2C: the consumed kit stays with the rejected sample (history kept); the recollection needs a new kit.
+    await releaseKitForRecollection(tx, registrationId, actor.userId, reason);
     await tx.query(
       `INSERT INTO registration_status_history (registration_id, from_status, to_status, changed_by, actor_role, reason) VALUES ($1, 'rejected', 'awaiting_sample_collection', $2, $3, $4)`,
       [registrationId, actor.userId, role, `recollection authorised: ${reason}`.slice(0, 500)]);

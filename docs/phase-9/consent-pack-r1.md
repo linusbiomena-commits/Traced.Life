@@ -31,6 +31,30 @@ accuracy and is legally required for the test (PDPL Art. 29). C3 is therefore **
 removed. The accuracy wording is Declaration item 3, which is what r1 removes. If C3 was meant, say so and it will
 be marked retired (not deleted, not renumbered).
 
+## Owner decisions (30 Nov 2026, after the pilot deployment)
+
+- **C3 kept; only Declaration item 3 (accuracy) removed.** Confirmed by the owner. Mandatory consents stay **4/4**
+  (C1–C4), optional choices O1–O3 unchanged. The approved v1.0 text (with item 3) stays separate from draft r1;
+  historical consent records are untouched.
+- **Gender / الجنس** kept everywhere (registration, questionnaire, consent text, portal views). Authorised for the
+  synthetic pilot; **Medical Director and DPO approval required before production use** (recorded as M2-1).
+- **Date of birth:** the pilot keeps birth **month + year** (no mandatory day), as approved earlier; full-date
+  records are preserved. This **conflicts with the approved pack** (Part C §1 asks day / month / year) and is
+  recorded for formal approval (M2-4).
+- **Privacy notice:** the draft r1 notice stays inside the restricted pilot only. Public pages: see below.
+- **Placeholders** stay open, not invented (M2-5): effective date "[1 December 2026]", "[ninety (90)] days"
+  retention of the leftover sample, the official privacy email in Part D "[privacy email ●]". No other bracketed
+  placeholders were found in Parts A–C.
+
+### Public pages with outdated privacy wording (found 30 Nov 2026)
+
+| Page | Finding | Action |
+|---|---|---|
+| `/traced/policies/privacy-policy/` | Redirected visitors at once to a **LinusBio (US) corporate privacy-policy PDF** on a third-party CDN; body holds an older LinusBio MENA policy | Redirect removed; status notice added: TRACED MENA notice being finalised, the text below is an earlier policy for reference only, not the approved notice (`scripts/patch-privacy-status.mjs`) |
+| `/ar/traced/policies/privacy-policy/` | Same (Arabic) | Same, Arabic notice |
+| All other public pages | Only link to the pages above (footer "Privacy policy") | None needed |
+| Portal legacy consent documents (pre-pack orders) | Already labelled "[PROVISIONAL DRAFT – NOT LEGALLY APPROVED…]" | Unchanged (history) |
+
 ## What is implemented (pilot)
 
 - **Migration 0018** (`traced_preview` only): `consent_pack_versions` (immutable text, status draft → retired only),

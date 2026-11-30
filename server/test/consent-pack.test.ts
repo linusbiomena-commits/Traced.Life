@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CHANGE_HISTORY, CONSENT_FORM, PACK, PRIVACY_NOTICE, QUESTIONNAIRE } from '../src/content/consent-pack/lbm-trc-con-001-v1.0-r1.ts';
 import { packContentSha256 } from '../src/modules/consents/pack.ts';
+import { receivedKits } from './helpers/kits.ts';
 import { assignBranch, decodeQrPng, getBinary, register, registrationBody, yearsAgo } from './helpers/registration.ts';
 import { setupTestApp, type TestClient, type TestEnv } from './helpers/test-app.ts';
 
@@ -177,16 +178,21 @@ describe('Part C questionnaire', () => {
     const { c, registration } = await packOrder();
     const s = await staffAtRuh();
     let v = await scanReady(s.c, c, registration.id);
-    expect(v.orderChecks).toEqual({ consentPack: true, consent: 'complete', sampleQuestionnaire: 'missing', hairProducts48h: false, problems: ['QUESTIONNAIRE_INCOMPLETE'] });
+    expect(v.orderChecks).toEqual({ consentPack: true, consent: 'complete', sampleQuestionnaire: 'missing', hairProducts48h: false, kitLinked: false, paymentEligible: true, problems: ['QUESTIONNAIRE_INCOMPLETE', 'KIT_NOT_LINKED'] });
     expect(v.canCollect).toBe(false);
     expect(JSON.stringify(v)).not.toMatch(/postal|henna|12286/i); // staff see flags only, never the answers
     expect((await collect(s.c, v)).body.error.code).toBe('QUESTIONNAIRE_INCOMPLETE');
     await c.put(`/me/registrations/${registration.id}/questionnaire`, { section: 'sample', answers: { ...SAMPLE, hairProducts48h: 'yes' } });
     v = await scanReady(s.c, c, registration.id);
-    expect(v.orderChecks.problems).toEqual(['HAIR_PRODUCTS_48H']);
+    expect(v.orderChecks.problems).toEqual(['HAIR_PRODUCTS_48H', 'KIT_NOT_LINKED']);
     expect((await collect(s.c, v)).body.error.code).toBe('HAIR_PRODUCTS_48H');
     await c.put(`/me/registrations/${registration.id}/questionnaire`, { section: 'sample', answers: SAMPLE });
     v = await scanReady(s.c, c, registration.id);
+    expect(v.orderChecks.problems).toEqual(['KIT_NOT_LINKED']); // Package 2C: a kit received at the branch must be linked
+    const admin = await t.mfaStaff(['admin']);
+    const [kit] = await receivedKits(t, admin.c, s.c, ruh, 1);
+    expect((await s.c.post(`/staff/collection-sessions/${v.collectionSessionId}/kit`, { code: kit!.qr })).status).toBe(200);
+    v = (await s.c.get(`/staff/collection-sessions/${v.collectionSessionId}`)).body;
     expect(v.canCollect).toBe(true);
     expect((await collect(s.c, v)).status).toBe(200);
     expect((await c.put(`/me/registrations/${registration.id}/questionnaire`, { section: 'lifestyle', answers: { Q1: 'riyadh' } })).body.error.code).toBe('QUESTIONNAIRE_LOCKED');
@@ -206,11 +212,11 @@ describe('withdrawal and changed choices', () => {
     expect((await c.post(`${url}/changes`, { item: 'C3', value: false })).body.error.code).toBe('CONFIRMATION_REQUIRED');
     const w = (await c.post(`${url}/changes`, { item: 'C3', value: false, confirm: true })).body;
     expect(w.consent.requiredWithdrawn).toEqual(['C3']);
-    expect(w.checks).toMatchObject({ consent: 'withdrawn', canCollect: false, problems: ['CONSENT_WITHDRAWN'] });
+    expect(w.checks).toMatchObject({ consent: 'withdrawn', canCollect: false, paymentEligible: false, problems: ['CONSENT_WITHDRAWN', 'KIT_NOT_LINKED'] });
     expect((await c.post(`${url}/changes`, { item: 'C3', value: true, confirm: true })).body.error.code).toBe('CONSENT_CANNOT_BE_REGIVEN');
     const s = await staffAtRuh();
     const v = await scanReady(s.c, c, registration.id);
-    expect(v.orderChecks.problems).toEqual(['CONSENT_WITHDRAWN']);
+    expect(v.orderChecks.problems).toEqual(['CONSENT_WITHDRAWN', 'KIT_NOT_LINKED']);
     expect((await collect(s.c, v)).body.error.code).toBe('CONSENT_WITHDRAWN');
     const audits = (await t.db.query(`SELECT action FROM audit_logs WHERE target_id = $1 AND action LIKE 'consent.%' ORDER BY id`, [registration.id])).rows.map((r) => r.action);
     expect(audits).toEqual(['consent.choice_changed', 'consent.withdrawn']);
@@ -246,7 +252,7 @@ describe('withdrawal and changed choices', () => {
     expect((await cu.c.get(`/me/registrations/${res.body.registration.id}/consent`)).body.error.code).toBe('CONSENT_PACK_NOT_USED');
     const s = await staffAtRuh();
     const v = await scanReady(s.c, cu.c, res.body.registration.id);
-    expect(v.orderChecks).toEqual({ consentPack: false, consent: 'not_applicable', sampleQuestionnaire: 'not_applicable', hairProducts48h: false, problems: [] });
+    expect(v.orderChecks).toEqual({ consentPack: false, consent: 'not_applicable', sampleQuestionnaire: 'not_applicable', hairProducts48h: false, kitLinked: false, paymentEligible: true, problems: [] });
     expect(v.canCollect).toBe(true);
   });
 });

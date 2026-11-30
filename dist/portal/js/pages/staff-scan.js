@@ -188,9 +188,76 @@ export default async function render({ app }) {
       h('fieldset', { class: 'p-mt-m' }, h('legend', {}, t('check.title')), h('div', { class: 'p-stack' }, checks.map((c) => c.row))),
       h('div', { class: 'p-mt-m' }, confirm, gate));
 
-    mount(stage, status, details, idCard, insCard, h('div', { class: 'p-actions' }, h('button', { type: 'button', class: 'p-btn p-btn--ghost', onclick: () => scanStage() }, t('scan.again'))));
+    mount(stage, status, details, orderCard(v), idCard, insCard, h('div', { class: 'p-actions' }, h('button', { type: 'button', class: 'p-btn p-btn--ghost', onclick: () => scanStage() }, t('scan.again'))));
     refreshGate();
     focusStage();
+  }
+
+  // ---- Package 2C: order, kit link, partner ID, read-only consent/questionnaire status -------------
+  function orderCard(v) {
+    const body = h('div', {}, h('p', { class: 'p-muted p-small' }, t('app.loading')));
+    const status = h('div', { 'aria-live': 'polite' });
+    const sid = v.collectionSessionId;
+    const reload = async (notice) => {
+      try { resultStage(await api('GET', `/staff/collection-sessions/${sid}`), notice); } catch (err) { mount(status, alertBox('error', errorMessage(err))); }
+    };
+    const yesNo = (b) => (b ? t('common.yes') : t('common.no'));
+    api('GET', `/staff/collection-sessions/${sid}/order`).then(({ order: o }) => {
+      const code = h('input', { class: 'p-input', id: nextId('kit'), autocomplete: 'off', dir: 'ltr', 'aria-describedby': `${sid}-kit-lead` });
+      const reason = h('input', { class: 'p-input', id: nextId('kitreason'), maxlength: 500, hidden: true, 'aria-label': t('staffkit.replaceReason'), placeholder: t('staffkit.replaceReason') });
+      const linkBtn = h('button', { type: 'button', class: 'p-btn p-btn--dark' }, t('staffkit.link'));
+      linkBtn.addEventListener('click', async () => {
+        if (!code.value.trim()) { code.focus(); return; }
+        setBusy(linkBtn, true);
+        try {
+          const res = await api('POST', `/staff/collection-sessions/${sid}/kit`, { code: code.value.trim(), ...(reason.value.trim() ? { replaceReason: reason.value.trim() } : {}) });
+          await reload(alertBox('success', t('staffkit.linked', { kit: res.kitId, order: res.orderId })));
+        } catch (err) {
+          setBusy(linkBtn, false);
+          if (err.code === 'ORDER_HAS_KIT') reason.hidden = false;
+          mount(status, alertBox('error', errorMessage(err)));
+        }
+      });
+      const ref = h('input', { class: 'p-input', id: nextId('pref'), autocomplete: 'off', dir: 'ltr', value: o.partnerRef || '' });
+      const refBtn = h('button', { type: 'button', class: 'p-btn p-btn--ghost' }, t('common.save'));
+      refBtn.addEventListener('click', async () => {
+        setBusy(refBtn, true);
+        try {
+          await api('POST', `/staff/collection-sessions/${sid}/partner-ref`, { externalRef: ref.value.trim(), ...(o.partnerRef && o.partnerRef !== ref.value.trim() ? { correctionReason: 'corrected at the branch' } : {}) });
+          await reload();
+        } catch (err) { setBusy(refBtn, false); mount(status, alertBox('error', errorMessage(err))); }
+      });
+      const c = o.consent;
+      const q = o.questionnaire?.sample?.answers;
+      mount(body,
+        h('dl', { class: 'p-dl' },
+          h('dt', {}, t('orders.orderId')), h('dd', { class: 'p-ltr' }, o.orderId),
+          h('dt', {}, t('dash.customerId')), h('dd', { class: 'p-ltr' }, o.customerId || '–'),
+          h('dt', {}, t('orders.method')), h('dd', {}, t(`orders.method.${o.collectionMethod}`)),
+          h('dt', {}, t('staffkit.title')), h('dd', { class: 'p-ltr' }, o.kitId || '–'),
+          h('dt', {}, t('staffkit.payment')), h('dd', {}, o.checks.paymentEligible ? t('staffkit.eligible') : t('staffkit.notEligible'))),
+        h('h3', { class: 'p-h3 p-mt-m' }, t('staffkit.consent')),
+        c ? h('dl', { class: 'p-dl' },
+          h('dt', {}, t('staffkit.mandatory')), h('dd', {}, `${c.mandatoryGiven}/${c.mandatoryTotal}`),
+          h('dt', {}, t('staffkit.optional')), h('dd', {}, ['O1', 'O2', 'O3'].map((k) => `${k} ${yesNo(c.optional[k])}`).join(' · ')),
+          h('dt', {}, t('staffkit.guardian')), h('dd', {}, c.guardian.required ? `${c.guardian.relationship || ''}${c.guardian.childAgreement ? ` · ${t('staffkit.childAgreement')}: ${c.guardian.childAgreement}` : ''}` : t('staffkit.guardianNone')))
+          : h('p', { class: 'p-muted' }, t('staffkit.legacy')),
+        c && o.questionnaire?.sampleAccess ? [h('h3', { class: 'p-h3 p-mt-m' }, t('staffkit.sample')), q ? h('dl', { class: 'p-dl' },
+          h('dt', {}, t('staffkit.postal')), h('dd', { class: 'p-ltr' }, q.postalCode),
+          h('dt', {}, t('staffkit.treatments')), h('dd', {}, q.hairTreatments4w.answer === 'yes' ? q.hairTreatments4w.kinds.join(', ') : t('common.no')),
+          h('dt', {}, t('staffkit.products48')), h('dd', {}, yesNo(q.hairProducts48h === 'yes'))) : h('p', { class: 'p-muted' }, t('error.QUESTIONNAIRE_INCOMPLETE'))] : null,
+        h('p', { class: 'p-muted p-small p-mt-s' }, t('staffkit.readOnly')),
+        v.sampleStatus === 'awaiting_sample_collection' ? h('div', { class: 'p-review-section' },
+          h('h3', { class: 'p-h3' }, t('staffkit.title')),
+          h('p', { class: 'p-muted p-small', id: `${sid}-kit-lead` }, t('staffkit.lead')),
+          h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: code.id }, t('staffkit.code')), code), reason,
+          h('div', { class: 'p-actions' }, linkBtn)) : null,
+        h('div', { class: 'p-review-section' },
+          h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: ref.id }, t('staffkit.partnerRef')), ref),
+          h('div', { class: 'p-actions' }, refBtn)));
+    }).catch((err) => mount(body, alertBox('error', errorMessage(err))));
+    return h('section', { class: 'p-card', 'aria-labelledby': `${sid}-order-title` },
+      h('h2', { class: 'p-h3', id: `${sid}-order-title` }, t('staffkit.order')), status, body);
   }
 
   async function devVerify(v, outcome, button) {

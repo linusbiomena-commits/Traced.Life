@@ -28,11 +28,13 @@ export function registrationItem(r) {
       h('p', { class: 'p-item__meta' },
         h('span', {}, formatAge(r.patient.age)),
         h('span', {}, t(`reg.gender.${r.patient.gender}`)),
-        h('span', {}, t('list.registered', { date: formatDate(r.createdAt) })))),
+        h('span', {}, t('list.registered', { date: formatDate(r.createdAt) })),
+        r.collectionMethod ? h('span', {}, t(`orders.method.${r.collectionMethod}`)) : null,
+        r.kitId ? h('span', {}, t('orders.kit'), ' ', h('span', { class: 'p-ltr' }, r.kitId)) : null)),
     statusBadge(r.status),
     h('div', { class: 'p-item__actions p-row p-row--between' },
-      h('span', { class: 'p-small p-muted' }, r.trackingId ? h('span', { class: 'p-ltr' }, r.trackingId) : t('list.trackingPending')),
-      h('a', { href: pageUrl('registration', { id: r.id }), 'aria-label': `${t('common.viewDetails')}: ${patientName(r.patient)}` }, t('common.viewDetails'))));
+      h('span', { class: 'p-small p-muted' }, r.trackingId ? [t('orders.orderId'), ' ', h('span', { class: 'p-ltr' }, r.trackingId)] : t('list.trackingPending')),
+      h('a', { href: pageUrl('registration', { id: r.id }), 'aria-label': `${t('orders.track')}: ${r.trackingId || patientName(r.patient)}` }, t('orders.track'))));
 }
 
 export function supportCard() {

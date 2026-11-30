@@ -9,6 +9,7 @@ import { currentInstructions, type CollectionInstructions } from './instructions
 import { allocateSampleCode, recordInitialCustody } from '../custody/custody.service.ts';
 import { issueSampleQr } from '../custody/sample-qr.ts';
 import { CHECK_ERRORS, orderChecks, type OrderChecks } from '../consents/pack.ts';
+import { consumeKitForSample } from '../identifiers/kit-link.ts';
 
 // Sample collection by staff. PRIVACY: everything returned to staff is produced by the
 // allowlist functions in this file (age, gender and operational data only).
@@ -38,7 +39,7 @@ export type StaffScanView =
       identityVerification: { status: VerificationStatus; method: string | null };
       devVerificationAvailable: boolean;
       /** Phase 9 Milestone 2: consent pack + questionnaire status flags only (never the answers). */
-      orderChecks: Pick<OrderChecks, 'consentPack' | 'consent' | 'sampleQuestionnaire' | 'hairProducts48h' | 'problems'>;
+      orderChecks: Pick<OrderChecks, 'consentPack' | 'consent' | 'sampleQuestionnaire' | 'hairProducts48h' | 'kitLinked' | 'paymentEligible' | 'problems'>;
       canCollect: boolean;
     };
 
@@ -111,7 +112,7 @@ function toScanView(
     collectionInstructions: instructions,
     identityVerification: { status: verification.status, method: verification.method },
     devVerificationAvailable: Boolean(deps.config.devIdentityVerification),
-    orderChecks: { consentPack: checks.consentPack, consent: checks.consent, sampleQuestionnaire: checks.sampleQuestionnaire, hairProducts48h: checks.hairProducts48h, problems: checks.problems },
+    orderChecks: { consentPack: checks.consentPack, consent: checks.consent, sampleQuestionnaire: checks.sampleQuestionnaire, hairProducts48h: checks.hairProducts48h, kitLinked: checks.kitLinked, paymentEligible: checks.paymentEligible, problems: checks.problems },
     canCollect: r.status === 'awaiting_sample_collection' && verification.status === 'verified' && checks.canCollect,
   };
 }
@@ -305,6 +306,8 @@ export async function confirmCollection(
         [reg.id, s.branch_id, staff.userId, s.id, verification.id, instructions.id, JSON.stringify(given), code.seq, code.code],
       );
       const sampleRowId = sample.rows[0]!.id;
+      // Package 2C: the order's linked kit goes with this sample and is consumed (never reused).
+      await consumeKitForSample(tx, reg.id, sampleRowId, staff.userId, meta.actorRole);
       await issueSampleQr(tx, deps, sampleRowId, staff.userId);
       await recordInitialCustody(tx, { id: sampleRowId, registrationId: reg.id, branchId: s.branch_id }, staff.userId);
       await tx.query(`UPDATE registrations SET status = 'sample_collected' WHERE id = $1`, [reg.id]);

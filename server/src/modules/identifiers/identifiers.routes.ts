@@ -7,6 +7,7 @@ import { enforceRateLimit } from '../../middleware/rate-limit.ts';
 import { requirePermission } from '../../middleware/rbac.ts';
 import { audit } from '../audit/audit.service.ts';
 import { orderIdentifiers, recordLisId, recordPartnerRef } from './identifiers.service.ts';
+import { linkKitToSession, lookupKitForStaff, sessionOrderDetails } from './kit-link.ts';
 
 const uuid = z.uuid();
 const idParam = (c: AppContext, name = 'id') => {
@@ -24,6 +25,25 @@ export function staffIdentifierRoutes(deps: Deps) {
     const body = await parseBody(c, refBody('externalRef')) as { externalRef: string; correctionReason?: string };
     await enforceRateLimit(deps.db, { key: `partner_ref:user:${c.get('session')!.userId}`, limit: 120, windowSeconds: 3600 });
     return c.json(await recordPartnerRef(deps, c.get('session')!, id, body.externalRef, body.correctionReason, actorFrom(c)));
+  });
+
+  // Phase 9 Package 2C: link the permanent Kit QR to the scanned order; read-only order consent/questionnaire status.
+  const link = requirePermission(deps, 'kit.link');
+  r.post('/collection-sessions/:id/kit', link, async (c) => {
+    const id = idParam(c);
+    const body = await parseBody(c, z.strictObject({ code: z.string().trim().min(1).max(300), replaceReason: z.string().trim().max(500).optional() }));
+    await enforceRateLimit(deps.db, { key: `kit_link:user:${c.get('session')!.userId}`, limit: 240, windowSeconds: 3600 });
+    return c.json(await linkKitToSession(deps, c.get('session')!, id, body.code, body.replaceReason, actorFrom(c)));
+  });
+  r.get('/collection-sessions/:id/order', link, async (c) => {
+    const id = idParam(c);
+    await enforceRateLimit(deps.db, { key: `order_view:user:${c.get('session')!.userId}`, limit: 600, windowSeconds: 3600 });
+    return c.json({ order: await sessionOrderDetails(deps, c.get('session')!, id, actorFrom(c)) });
+  });
+  r.post('/kits/lookup', link, async (c) => {
+    const body = await parseBody(c, z.strictObject({ code: z.string().trim().min(1).max(300) }));
+    await enforceRateLimit(deps.db, { key: `kit_lookup:user:${c.get('session')!.userId}`, limit: 600, windowSeconds: 3600 });
+    return c.json(await lookupKitForStaff(deps, c.get('session')!, body.code, actorFrom(c)));
   });
   return r;
 }

@@ -43,13 +43,26 @@ type Job = {
   payload_enc: string | null; attempts: number; max_attempts: number;
 };
 
+const ORDER_STATUS: Record<string, Record<Locale, string>> = {
+  registration_completed: { en: 'Order received', ar: 'تم استلام الطلب' },
+  awaiting_sample_collection: { en: 'Awaiting sample collection', ar: 'بانتظار جمع العينة' },
+  sample_collected: { en: 'Sample collected', ar: 'تم جمع العينة' },
+};
+const COLLECTION_METHOD: Record<string, Record<Locale, string>> = {
+  wareed_branch: { en: 'At a Wareed branch', ar: 'في أحد فروع وريد' },
+  wareed_home: { en: 'Wareed home visit', ar: 'زيارة منزلية من وريد' },
+  home_kit: { en: 'Home collection kit', ar: 'عدّة الجمع المنزلي' },
+};
+
 async function buildMessage(deps: Deps, job: Job): Promise<MailMessage> {
   const data: Record<string, string> = job.payload_enc ? JSON.parse(decrypt(deps.config.dataEncryptionKey, job.payload_enc, PAYLOAD_CONTEXT)) : {};
   const msg: MailMessage = { to: job.to_email, template: job.kind, locale: job.locale, data, idempotencyKey: `traced-email/${job.id}` };
   if (job.kind === 'registration_confirmation' || job.kind === 'registration_qr_resend') {
-    const { rows } = await deps.db.query<{ tracking_id: string | null; contact_full_name: string; name_en: string; name_ar: string; city_en: string; city_ar: string; address_en: string; address_ar: string; preview: boolean }>(
-      `SELECT r.tracking_id, r.contact_full_name, b.name_en, b.name_ar, b.city_en, b.city_ar, b.address_en, b.address_ar, (r.preferred_branch_id IS NOT NULL) AS preview
-         FROM registrations r JOIN collection_branches b ON b.id = coalesce(r.preferred_branch_id, r.branch_id) WHERE r.id = $1`,
+    const { rows } = await deps.db.query<{ tracking_id: string | null; contact_full_name: string; name_en: string; name_ar: string; city_en: string; city_ar: string; address_en: string; address_ar: string; preview: boolean;
+      customer_code: string | null; created_at: Date; status: string; collection_method: string }>(
+      `SELECT r.tracking_id, r.contact_full_name, b.name_en, b.name_ar, b.city_en, b.city_ar, b.address_en, b.address_ar, (r.preferred_branch_id IS NOT NULL) AS preview,
+              u.customer_code, r.created_at, r.status, r.collection_method
+         FROM registrations r JOIN users u ON u.id = r.account_user_id JOIN collection_branches b ON b.id = coalesce(r.preferred_branch_id, r.branch_id) WHERE r.id = $1`,
       [job.registration_id],
     );
     const r = rows[0];
@@ -59,6 +72,11 @@ async function buildMessage(deps: Deps, job: Job): Promise<MailMessage> {
     msg.data = {
       name: r.contact_full_name, // the account holder / guardian, never the patient
       trackingId: r.tracking_id,
+      // Package 2C order details (no questionnaire answers, consent choices or findings).
+      ...(r.customer_code ? { customerId: r.customer_code } : {}),
+      orderDate: new Intl.DateTimeFormat(ar ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB', { timeZone: 'Asia/Riyadh', day: 'numeric', month: 'long', year: 'numeric' }).format(r.created_at),
+      orderStatus: ORDER_STATUS[r.status]?.[job.locale] ?? r.status,
+      collectionMethod: COLLECTION_METHOD[r.collection_method]?.[job.locale] ?? r.collection_method,
       branchName: ar ? r.name_ar : r.name_en,
       branchCity: ar ? r.city_ar : r.city_en,
       branchAddress: r.preview

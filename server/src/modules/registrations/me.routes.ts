@@ -57,6 +57,9 @@ export const registrationBody = z.strictObject({
       childAgreement: z.enum(['yes', 'not_applicable']).nullable().optional(),
     }).nullable().optional(),
   }).optional(),
+  // Package 2C: collection method (approved B2 values) and the home-kit hand-over (B13).
+  collectionMethod: z.enum(['wareed_branch', 'wareed_home', 'home_kit']).optional(),
+  homeKitHandover: z.enum(['wareed_dropoff', 'dhl', 'aramex']).nullable().optional(),
   saveToProfile: z.boolean().default(true),
 });
 
@@ -152,6 +155,15 @@ export function meRoutes(deps: Deps) {
     if (!result.replayed) void kickOutbox(deps); // deliver the confirmation email now (retries run in the background)
     const registration = await getOwnRegistration(db, s.userId, result.id);
     return c.json({ registration, replayed: result.replayed }, result.replayed ? 200 : 201);
+  });
+
+  // Package 2C: the people this account has registered before, to pick the right patient or dependent.
+  r.get('/patients', ...canRead, async (c) => {
+    const { rows } = await db.query<{ id: string; relationship: string; first_name: string; last_name: string; dob: string; gender: string; orders: number }>(
+      `SELECT p.id, p.relationship, p.first_name, p.last_name, patient_birth_text(p.date_of_birth, p.birth_year, p.birth_month, p.dob_precision) AS dob, p.gender,
+              (SELECT count(*)::int FROM registrations r WHERE r.patient_id = p.id) AS orders
+         FROM patients p WHERE p.account_user_id = $1 ORDER BY (p.relationship = 'self') DESC, p.first_name, p.last_name LIMIT 50`, [c.get('session')!.userId]);
+    return c.json({ items: rows.map((p) => ({ id: p.id, relationship: p.relationship, firstName: p.first_name, lastName: p.last_name, dateOfBirth: p.dob, gender: p.gender, orders: p.orders })) });
   });
 
   r.get('/registrations', ...canRead, async (c) => {

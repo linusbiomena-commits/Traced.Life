@@ -20,6 +20,9 @@ export type NewRegistration = {
   consentDocumentIds: string[];
   /** Phase 9 Milestone 2 (PILOT_CONSENT_PACK): the signed consent pack replaces the legacy consent documents. */
   consentPack?: ConsentPackInput;
+  /** Package 2C (approved B2 values). Defaults to a Wareed branch collection. */
+  collectionMethod?: 'wareed_branch' | 'wareed_home' | 'home_kit';
+  homeKitHandover?: 'wareed_dropoff' | 'dhl' | 'aramex' | null;
   saveToProfile: boolean;
 };
 
@@ -88,6 +91,8 @@ export async function createRegistration(
   const dobProblem = dateOfBirthProblem(input.patient.dateOfBirth, input.relationship, today);
   if (dobProblem) throw invalid('INVALID_DATE_OF_BIRTH', 'Check the date of birth.', { reason: dobProblem });
   const age = ageParts(input.patient.dateOfBirth, today)!;
+  const method = input.collectionMethod ?? 'wareed_branch';
+  checkCollectionMethod(method, input.homeKitHandover ?? null, age.years, input.contact.phone);
   const print = fingerprint(input);
 
   return withTx(deps.db, async (tx) => {
@@ -126,10 +131,10 @@ export async function createRegistration(
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO registrations (account_user_id, patient_id, branch_id, contact_full_name, contact_email, contact_phone,
                                   patient_age_months_at_registration, idempotency_key, request_fingerprint,
-                                  tracking_id, tracking_period, tracking_seq, status, preferred_branch_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'awaiting_sample_collection', $13) RETURNING id`,
+                                  tracking_id, tracking_period, tracking_seq, status, preferred_branch_id, collection_method, home_kit_handover)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'awaiting_sample_collection', $13, $14, $15) RETURNING id`,
       [owner.userId, patientId, branch.rows[0]!.id, input.contact.fullName, owner.email, input.contact.phone, age.totalMonths,
-        idempotencyKey, print, tracking.trackingId, tracking.period, tracking.seq, branch.preferredId],
+        idempotencyKey, print, tracking.trackingId, tracking.period, tracking.seq, branch.preferredId, method, method === 'home_kit' ? input.homeKitHandover : null],
     );
     const id = rows[0]!.id;
 
@@ -173,6 +178,20 @@ export async function createRegistration(
     await audit(tx, { ...meta, action: 'qr.issued', outcome: 'success', targetType: 'registration', targetId: id, metadata: { tokenType: 'customer' } });
     return { id, replayed: false };
   });
+}
+
+/**
+ * Package 2C, approved decisions B2/B3/B13: a Wareed home visit needs a mobile number (for that order only); no
+ * home kits for customers under 18 (K3 pending); a home kit needs its hand-over choice (Wareed drop-off, DHL or
+ * Aramex); the other methods have none.
+ */
+function checkCollectionMethod(method: string, handover: string | null, ageYears: number, phone: string | null): void {
+  if (method === 'wareed_home' && !phone) {
+    throw invalid('MOBILE_REQUIRED_FOR_HOME', 'A mobile number is required for a Wareed home visit.', { fields: [{ path: 'contact.phone', code: 'required' }] });
+  }
+  if (method === 'home_kit' && ageYears < 18) throw invalid('HOME_KIT_NOT_FOR_MINORS', 'Home kits are not available for customers under 18.');
+  if (method === 'home_kit' && !handover) throw invalid('VALIDATION_FAILED', 'Choose how the kit will be handed over.', { fields: [{ path: 'homeKitHandover', code: 'required' }] });
+  if (method !== 'home_kit' && handover) throw invalid('VALIDATION_FAILED', 'A hand-over option applies only to home kits.', { fields: [{ path: 'homeKitHandover', code: 'invalid' }] });
 }
 
 /** Every required consent must be accepted, each must be a current document, and nothing extra. */

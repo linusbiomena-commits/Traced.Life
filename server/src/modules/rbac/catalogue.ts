@@ -50,6 +50,8 @@ export const PERMISSIONS = [
   'questionnaire.read_sample',
   'questionnaire.read_lifestyle',
   'consent.withdraw_record',
+  // Phase 9 Package 2C (migration 0019): partner kit linking.
+  'kit.link',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -62,7 +64,7 @@ const ADMIN_COMMON: Permission[] = [
 
 export const ROLE_PERMISSIONS: Record<RoleKey, Permission[]> = {
   customer: ['registration.create_own', 'registration.read_own'],
-  collection_staff: ['collection.scan', 'collection.collect', 'custody.record_branch', 'partner_ref.record', 'kit.receive', 'questionnaire.read_sample'],
+  collection_staff: ['collection.scan', 'collection.collect', 'custody.record_branch', 'partner_ref.record', 'kit.receive', 'questionnaire.read_sample', 'kit.link'],
   lab_operator: ['custody.record_lab', 'report.upload', 'lab.accession'],
   admin: [...ADMIN_COMMON, 'report.view_status', 'report.manage', 'kit.manage', 'org.manage', 'questionnaire.read_sample', 'questionnaire.read_lifestyle', 'consent.withdraw_record'],
   super_admin: [...ADMIN_COMMON, 'report.export_pii', 'admin.manage', 'form.approve', 'consent.manage', 'report.view_status', 'report.manage', 'report.correct', 'kit.manage', 'org.manage', 'questionnaire.read_sample', 'questionnaire.read_lifestyle', 'consent.withdraw_record'],

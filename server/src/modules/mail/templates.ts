@@ -55,37 +55,52 @@ export function collectionInstructions(locale: Locale): string[] {
   return INSTRUCTIONS[locale];
 }
 
+// Phase 9 Package 2C: the order confirmation carries the Customer ID, Order ID, order date, order status and a
+// Track My Order link. Never questionnaire answers, consent choices or medical findings.
+function orderLines(locale: Locale, d: Record<string, string>): string[] {
+  const ar = locale === 'ar';
+  return [
+    d.customerId ? `${ar ? 'رقم العميل' : 'Customer ID'}: ${d.customerId}` : null,
+    `${ar ? 'رقم الطلب' : 'Order ID'}: ${d.trackingId}`,
+    d.orderDate ? `${ar ? 'تاريخ الطلب' : 'Order date'}: ${d.orderDate}` : null,
+    d.orderStatus ? `${ar ? 'حالة الطلب' : 'Order status'}: ${d.orderStatus}` : null,
+    d.collectionMethod ? `${ar ? 'طريقة الجمع' : 'Collection method'}: ${d.collectionMethod}` : null,
+  ].filter((x): x is string => Boolean(x));
+}
+
 function registrationCopy(locale: Locale, d: Record<string, string>, resend: boolean): Copy {
   const branchLines = [d.branchName, d.branchCity, d.branchAddress].filter((x): x is string => Boolean(x));
   if (locale === 'ar') {
     return {
-      subject: resend ? `رمز QR الخاص بتسجيلك في TRACED – ${d.trackingId}` : `تم تأكيد تسجيلك في TRACED – ${d.trackingId}`,
-      preheader: `رقم التتبع ${d.trackingId}. أحضر رمز QR إلى فرع جمع العينة.`,
-      heading: resend ? 'رمز QR الخاص بك' : 'تم تأكيد تسجيلك',
+      subject: resend ? `رمز QR الخاص بطلبك في TRACED – ${d.trackingId}` : `تم تأكيد طلبك في TRACED – ${d.trackingId}`,
+      preheader: `رقم الطلب ${d.trackingId}. أحضر رمز QR إلى فرع جمع العينة.`,
+      heading: resend ? 'رمز QR الخاص بك' : 'تم تأكيد طلبك',
       blocks: [
         { kind: 'p', text: T.ar.hello(d.name) },
-        { kind: 'p', text: resend ? 'كما طلبت، هذا رمز QR الخاص بتسجيلك في TRACED.' : 'شكرًا لك. تم استلام تسجيلك في اختبار TRACED للشعر بنجاح.' },
-        { kind: 'tracking', label: 'رقم التتبع', value: d.trackingId! },
-        { kind: 'qr', alt: `رمز QR لرقم التتبع ${d.trackingId}`, caption: 'اعرض هذا الرمز في فرع جمع العينة. لا تشاركه مع الآخرين.' },
+        { kind: 'p', text: resend ? 'كما طلبت، هذا رمز QR الخاص بطلبك في TRACED.' : 'شكرًا لك. تم تأكيد طلبك لاختبار TRACED للشعر بنجاح.' },
+        { kind: 'tracking', label: 'رقم الطلب', value: d.trackingId! },
+        { kind: 'info', title: 'تفاصيل الطلب', lines: orderLines(locale, d) },
+        { kind: 'qr', alt: `رمز QR لرقم الطلب ${d.trackingId}`, caption: 'اعرض هذا الرمز في فرع جمع العينة. لا تشاركه مع الآخرين.' },
         { kind: 'info', title: 'فرع جمع العينة', lines: branchLines },
         { kind: 'steps', title: 'تعليمات جمع العينة', items: INSTRUCTIONS.ar },
       ],
-      action: 'عرض تسجيلي',
+      action: 'تتبّع طلبي',
     };
   }
   return {
-    subject: resend ? `Your TRACED QR code – ${d.trackingId}` : `Your TRACED registration is confirmed – ${d.trackingId}`,
-    preheader: `Tracking ID ${d.trackingId}. Bring your QR code to the collection branch.`,
-    heading: resend ? 'Your QR code' : 'Registration confirmed',
+    subject: resend ? `Your TRACED QR code – ${d.trackingId}` : `Your TRACED order is confirmed – ${d.trackingId}`,
+    preheader: `Order ID ${d.trackingId}. Bring your QR code to the collection branch.`,
+    heading: resend ? 'Your QR code' : 'Order confirmed',
     blocks: [
       { kind: 'p', text: T.en.hello(d.name) },
-      { kind: 'p', text: resend ? 'As requested, here is the QR code for your TRACED registration.' : 'Thank you. Your TRACED hair test registration has been received.' },
-      { kind: 'tracking', label: 'Tracking ID', value: d.trackingId! },
-      { kind: 'qr', alt: `QR code for tracking ID ${d.trackingId}`, caption: 'Show this code at the collection branch. Please don’t share it.' },
+      { kind: 'p', text: resend ? 'As requested, here is the QR code for your TRACED order.' : 'Thank you. Your TRACED hair test order is confirmed.' },
+      { kind: 'tracking', label: 'Order ID', value: d.trackingId! },
+      { kind: 'info', title: 'Order details', lines: orderLines(locale, d) },
+      { kind: 'qr', alt: `QR code for order ID ${d.trackingId}`, caption: 'Show this code at the collection branch. Please don’t share it.' },
       { kind: 'info', title: 'Collection branch', lines: branchLines },
       { kind: 'steps', title: 'Collection instructions', items: INSTRUCTIONS.en },
     ],
-    action: 'View my registration',
+    action: 'Track my order',
   };
 }
 

@@ -282,8 +282,12 @@ export type OrderChecks = {
   consent: 'complete' | 'withdrawn' | 'not_applicable';
   sampleQuestionnaire: 'complete' | 'missing' | 'not_applicable';
   hairProducts48h: boolean;
+  /** Package 2C: a kit received at the branch is linked to the order (required before collection for pack orders). */
+  kitLinked: boolean;
+  /** Package 2C: mandatory consent valid (4/4 in force): the order may be paid. Payment itself is not built. */
+  paymentEligible: boolean;
   canCollect: boolean;
-  problems: ('CONSENT_WITHDRAWN' | 'QUESTIONNAIRE_INCOMPLETE' | 'HAIR_PRODUCTS_48H')[];
+  problems: ('CONSENT_WITHDRAWN' | 'QUESTIONNAIRE_INCOMPLETE' | 'HAIR_PRODUCTS_48H' | 'KIT_NOT_LINKED')[];
 };
 
 /**
@@ -291,8 +295,9 @@ export type OrderChecks = {
  * documents) are not affected. Uses only clear-text flags: no answers are decrypted here.
  */
 export async function orderChecks(db: Queryable, registrationId: string): Promise<OrderChecks> {
-  const r = (await db.query<{ oc: string | null; withdrawn: boolean; sample_complete: boolean | null; blocks: boolean | null }>(
+  const r = (await db.query<{ oc: string | null; withdrawn: boolean; sample_complete: boolean | null; blocks: boolean | null; kit: boolean }>(
     `SELECT oc.id AS oc,
+            EXISTS (SELECT 1 FROM kit_assignments ka WHERE ka.registration_id = reg.id AND ka.released_at IS NULL) AS kit,
             EXISTS (SELECT 1 FROM consent_choice_events e WHERE e.order_consent_id = oc.id AND e.item LIKE 'C%' AND NOT e.value) AS withdrawn,
             q.complete AS sample_complete, q.blocks_collection AS blocks
        FROM registrations reg
@@ -300,14 +305,17 @@ export async function orderChecks(db: Queryable, registrationId: string): Promis
        LEFT JOIN LATERAL (SELECT complete, blocks_collection FROM questionnaire_answers a WHERE a.registration_id = reg.id AND a.section = 'sample'
                           ORDER BY a.id DESC LIMIT 1) q ON true
       WHERE reg.id = $1`, [registrationId])).rows[0];
-  if (!r?.oc) return { consentPack: false, consent: 'not_applicable', sampleQuestionnaire: 'not_applicable', hairProducts48h: false, canCollect: true, problems: [] };
+  if (!r?.oc) {
+    return { consentPack: false, consent: 'not_applicable', sampleQuestionnaire: 'not_applicable', hairProducts48h: false, kitLinked: Boolean(r?.kit), paymentEligible: true, canCollect: true, problems: [] };
+  }
   const problems: OrderChecks['problems'] = [];
   if (r.withdrawn) problems.push('CONSENT_WITHDRAWN');
   if (!r.sample_complete) problems.push('QUESTIONNAIRE_INCOMPLETE');
   if (r.blocks) problems.push('HAIR_PRODUCTS_48H');
+  if (!r.kit) problems.push('KIT_NOT_LINKED');
   return {
     consentPack: true, consent: r.withdrawn ? 'withdrawn' : 'complete', sampleQuestionnaire: r.sample_complete ? 'complete' : 'missing',
-    hairProducts48h: Boolean(r.blocks), canCollect: problems.length === 0, problems,
+    hairProducts48h: Boolean(r.blocks), kitLinked: r.kit, paymentEligible: !r.withdrawn, canCollect: problems.length === 0, problems,
   };
 }
 
@@ -315,4 +323,5 @@ export const CHECK_ERRORS: Record<OrderChecks['problems'][number], string> = {
   CONSENT_WITHDRAWN: 'A required consent for this order was withdrawn. The sample cannot be collected.',
   QUESTIONNAIRE_INCOMPLETE: 'The required sample information (questionnaire section 1) must be completed before collection.',
   HAIR_PRODUCTS_48H: 'Hair oils, sprays or other products were used in the last 48 hours. The sample cannot be taken; please return after 48 hours.',
+  KIT_NOT_LINKED: 'Scan and link a kit received at this branch before collecting the sample.',
 };

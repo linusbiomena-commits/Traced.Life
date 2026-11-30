@@ -184,7 +184,7 @@ test('English: sign up, verify, sign in, empty dashboard, register a child, conf
   await latestMailFile(email, 'registration_qr_resend', '.html');
 
   // My registrations
-  await page.getByRole('link', { name: 'Back to my registrations' }).click();
+  await page.getByRole('link', { name: 'Back to my orders' }).click();
   await expect(page.locator('.p-item')).toHaveCount(1);
   await expect(page.locator('.p-item')).toContainText('Layla Al-Harbi');
   await expect(page.locator('.p-item')).toContainText('Female');

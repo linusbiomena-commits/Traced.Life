@@ -143,6 +143,14 @@ async function main() {
     ok('M2 signed consent stored with Customer ID, Order ID and evidence; collection waits for section 1', cs?.consent?.customerId === customerId
       && cs?.consent?.orderId === reg.body?.registration?.trackingId && /^[0-9a-f]{64}$/.test(cs?.consent?.evidenceSha256 ?? '')
       && cs?.checks?.problems?.includes('QUESTIONNAIRE_INCOMPLETE'));
+    const conf = await mail(custEmail, 'registration_confirmation');
+    ok('2C order confirmation email: Order ID, Customer ID, date, status, Track link; no answers', conf?.text?.includes('Order ID') && conf?.text?.includes(customerId ?? 'x')
+      && conf?.text?.includes('Order date') && conf?.text?.includes('Awaiting sample collection') && conf?.text?.includes(`/registration/?id=${reg.body?.registration?.id}`)
+      && !/12286|postal|kidney/i.test(conf?.text ?? ''), conf ? 'received' : 'no mail');
+    const minorKit = await cust.post('/me/registrations', { ...regBody('child'), collectionMethod: 'home_kit', homeKitHandover: 'dhl' }, { 'idempotency-key': randomUUID() });
+    ok('2C home kit refused for a customer under 18', minorKit.body?.error?.code === 'HOME_KIT_NOT_FOR_MINORS');
+    const people = (await cust.get('/me/patients')).body?.items ?? [];
+    ok('2C saved people listed for choosing the patient', people.some((p) => p.firstName === 'Preview' && p.relationship === 'child'));
     const qa = await answerSample(reg.body?.registration?.id);
     ok('M2 questionnaire section 1 saved; order eligible for collection', qa.status === 200 && qa.body?.checks?.canCollect === true, `status ${qa.status}`);
   }
@@ -170,8 +178,40 @@ async function main() {
   ok('P2A partner staff record their own Partner ID', pref.status === 200 && pref.body?.partnerRef === `WRD-${RUN}`, `status ${pref.status}`);
   ok('P2A repeated Partner ID entry changes nothing', (await staff.c.post(`/staff/collection-sessions/${val.body.collectionSessionId}/partner-ref`, { externalRef: `WRD-${RUN}` })).body?.unchanged === true);
   const instr = ready?.collectionInstructions;
+  // Package 2C: partner kit linking (pack orders need a kit received at the branch before collection).
+  const journeyKits = async (n) => {
+    const b = await sa.c.post('/admin/kits/batches', { quantity: n, note: `journey 2C ${RUN}` });
+    const ids = ((await sa.c.get(`/admin/kits?batchId=${b.body?.batchId}`)).body?.items ?? []).map((k) => k.id);
+    await sa.c.post('/admin/kits/allocate', { kitIds: ids, branchId: ruh.id });
+    await sa.c.post('/admin/kits/dispatch', { kitIds: ids, shipmentRef: `JRN2C ${RUN}` });
+    await staff.c.post('/staff/kits/receive', { kitIds: ids });
+    const out = [];
+    for (const id of ids) out.push({ id, qr: qrText((await sa.c.get(`/admin/kits/${id}/qr.png`)).buf) });
+    return out;
+  };
+  const sid1 = val.body.collectionSessionId;
+  if (pack) {
+    const [kA, kB] = await journeyKits(2);
+    ok('2C collection refused until a kit is linked', (await staff.c.post(`/staff/collection-sessions/${sid1}/collect`, { instructionsId: instr?.id, checklist: (instr?.checklist ?? []).map((i) => i.id) })).body?.error?.code === 'KIT_NOT_LINKED');
+    const ov = (await staff.c.get(`/staff/collection-sessions/${sid1}/order`)).body?.order;
+    ok('2C partner sees read-only order view: Order/Customer ID, consent 4/4, guardian, sample answers, no lifestyle', ov?.orderId === reg.body?.registration?.trackingId
+      && ov?.customerId === customerId && ov?.consent?.mandatoryGiven === 4 && ov?.consent?.mandatoryTotal === 4 && ov?.consent?.guardian?.required === true
+      && ov?.questionnaire?.sample?.answers?.postalCode === '12286' && ov?.checks?.paymentEligible === true && !/Preview Child|lifestyle/.test(JSON.stringify(ov)));
+    ok('2C partner staff cannot change customer consent', (await staff.c.post(`/me/registrations/${regId}/consent/changes`, { item: 'O1', value: true })).status === 403);
+    const lk = await staff.c.post(`/staff/collection-sessions/${sid1}/kit`, { code: kA.qr });
+    ok('2C kit linked to the order at the branch', lk.status === 200 && lk.body?.orderId === reg.body?.registration?.trackingId, `status ${lk.status} ${lk.body?.error?.code ?? ''}`);
+    ok('2C second kit refused without a replacement reason', (await staff.c.post(`/staff/collection-sessions/${sid1}/kit`, { code: kB.qr })).body?.error?.code === 'ORDER_HAS_KIT');
+    const lu = (await staff.c.post('/staff/kits/lookup', { code: kA.qr })).body;
+    ok('2C kit scan identifies the order and customer', lu?.kit?.status === 'assigned' && lu?.order?.orderId === reg.body?.registration?.trackingId && lu?.order?.customerId === customerId);
+    globalThis.__kitA = kA; globalThis.__kitB = kB;
+  }
   const col = await staff.c.post(`/staff/collection-sessions/${val.body.collectionSessionId}/collect`, { instructionsId: instr?.id, checklist: (instr?.checklist ?? []).map((i) => i.id) });
   ok('sample collected', col.status === 200, `status ${col.status}`);
+  if (pack) {
+    const ks = (await sa.c.post('/admin/kits/scan', { code: globalThis.__kitA.qr })).body;
+    ok('2C linked kit consumed at collection and shown on the customer order', ks?.kit?.status === 'consumed'
+      && (await cust.get(`/me/registrations/${regId}`)).body?.registration?.kitId === ks?.kit?.kitId);
+  }
   const sampleId = col.body?.collection?.sample?.id;
   ok('physical sample label printed', (await staff.c.post(`/staff/samples/${sampleId}/label-print`, { size: '50x30' })).status === 200);
   const scode = qrText((await staff.c.get(`/staff/samples/${sampleId}/qr.png`)).buf);
@@ -270,6 +310,7 @@ async function main() {
   const c2 = qrText((await cust.get(`/me/registrations/${reg2Id}/qr.png`)).buf);
   const v2 = (await staff.c.post('/staff/qr/validate', { code: c2, branchId: ruh.id })).body;
   const r2 = (await staff.c.post(`/staff/collection-sessions/${v2.collectionSessionId}/identity/dev`, { outcome: 'verified' })).body;
+  if (pack) await staff.c.post(`/staff/collection-sessions/${v2.collectionSessionId}/kit`, { code: globalThis.__kitB.qr });
   const col2 = await staff.c.post(`/staff/collection-sessions/${v2.collectionSessionId}/collect`, { instructionsId: r2.collectionInstructions.id, checklist: r2.collectionInstructions.checklist.map((i) => i.id) });
   const s2 = col2.body.collection.sample.id; const sc2 = qrText((await staff.c.get(`/staff/samples/${s2}/qr.png`)).buf);
   await act(staff.c, 'staff', sc2, 'package', 'collected'); await act(staff.c, 'staff', sc2, 'ready_for_dispatch', 'packaged');
@@ -282,6 +323,12 @@ async function main() {
   ok('new QR issued after recollection', !!c2new && c2new !== c2);
   const v3 = (await staff.c.post('/staff/qr/validate', { code: c2new, branchId: ruh.id })).body;
   const r3 = (await staff.c.post(`/staff/collection-sessions/${v3.collectionSessionId}/identity/dev`, { outcome: 'verified' })).body;
+  if (pack) {
+    ok('2C recollection needs a new kit; the consumed kit is refused', r3?.orderChecks?.problems?.includes('KIT_NOT_LINKED')
+      && (await staff.c.post(`/staff/collection-sessions/${v3.collectionSessionId}/kit`, { code: globalThis.__kitB.qr })).body?.error?.code === 'KIT_CONSUMED');
+    const [kC] = await journeyKits(1);
+    await staff.c.post(`/staff/collection-sessions/${v3.collectionSessionId}/kit`, { code: kC.qr });
+  }
   const col3 = await staff.c.post(`/staff/collection-sessions/${v3.collectionSessionId}/collect`, { instructionsId: r3.collectionInstructions.id, checklist: r3.collectionInstructions.checklist.map((i) => i.id) });
   ok('recollected sample gets the -S02 suffix', col3.status === 200 && /-S02$/.test(col3.body?.collection?.sample?.sampleId ?? ''), col3.body?.collection?.sample?.sampleId ?? '');
 

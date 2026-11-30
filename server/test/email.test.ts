@@ -24,7 +24,9 @@ describe('registration confirmation email', () => {
   it('is generated automatically once, with tracking ID, scannable QR, branch, instructions, link and support; no patient data', async () => {
     const { registration, email } = await customerWithRegistration(t);
     const mail = await t.waitForMail(email, 'registration_confirmation');
-    expect(mail.subject).toBe(`Your TRACED registration is confirmed – ${registration.trackingId}`);
+    expect(mail.subject).toBe(`Your TRACED order is confirmed – ${registration.trackingId}`); // Package 2C wording
+    expect(mail.html).toContain('Order ID');
+    expect(mail.html).toContain('Track my order');
     expect(mail.html).toContain(registration.trackingId);
     expect(mail.html).toContain('Dear Fatimah Al-Harbi,'); // the account holder / guardian
     expect(mail.html).toContain('[DEV] Riyadh sample branch');
@@ -66,7 +68,8 @@ describe('registration confirmation email', () => {
     const mail = await t.waitForMail(cust.email, 'registration_confirmation');
     expect(mail.locale).toBe('ar');
     expect(mail.html).toContain('dir="rtl"');
-    expect(mail.subject).toContain('تم تأكيد تسجيلك في TRACED');
+    expect(mail.subject).toContain('تم تأكيد طلبك في TRACED');
+    expect(mail.html).toContain('رقم الطلب');
     expect(mail.html).toContain(`<div dir="ltr" style="font:600 22px`);
     expect(mail.html).toContain(reg.trackingId);
     expect(mail.html).toContain('[تجريبي] فرع الرياض');

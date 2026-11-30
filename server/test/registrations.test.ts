@@ -296,7 +296,7 @@ describe('ownership and privacy', () => {
     const { c } = await t.customer();
     await submit(c, await validBody(c));
     const item = (await c.get('/me/registrations')).body.items[0];
-    expect(Object.keys(item).sort()).toEqual(['branch', 'createdAt', 'id', 'patient', 'qrCode', 'status', 'trackingId']);
+    expect(Object.keys(item).sort()).toEqual(['branch', 'collectionMethod', 'createdAt', 'customerId', 'homeKitHandover', 'id', 'kitId', 'orderId', 'patient', 'qrCode', 'status', 'trackingId']);
     expect(Object.keys(item.patient).sort()).toEqual(['age', 'firstName', 'gender', 'lastName', 'relationship']);
   });
 
