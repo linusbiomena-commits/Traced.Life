@@ -224,6 +224,13 @@ fieldset[aria-invalid="true"] .p-choice { border-color: var(--color-error); }
 .p-consent-text { max-height: 220px; overflow: auto; white-space: pre-line; background: var(--color-light); border-radius: var(--radius-m); padding: 1rem; font-size: .9375rem; margin: .75rem 0; }
 .p-consent + .p-consent { margin-top: 1.25rem; padding-top: 1.25rem; border-top: 1px solid var(--color-line); }
 .p-age { font-size: .9375rem; padding: .625rem .875rem; border-radius: var(--radius-m); background: var(--color-primary-50); color: var(--color-dark-primary); }
+/* Phase 9 Milestone 2: consent pack (notice, lettered lists, collapsible notice). */
+.p-pack-notice { max-height: 420px; white-space: normal; }
+.p-pack-notice .p-table th { white-space: normal; }
+.p-pack-list { padding-inline-start: 1.25rem; display: grid; gap: .375rem; font-size: .9375rem; }
+.p-pack-label { font-weight: 500; }
+.p-pack-details { border: 1px solid var(--color-line); border-radius: var(--radius-m); padding: .75rem 1rem; background: var(--color-white); }
+.p-pack-details > summary { cursor: pointer; font-weight: 500; }
 .p-review-section + .p-review-section { margin-top: 1.25rem; padding-top: 1.25rem; border-top: 1px solid var(--color-line); }
 
 /* ---- Footer --------------------------------------------------------------------------------- */

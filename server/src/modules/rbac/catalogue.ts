@@ -46,6 +46,10 @@ export const PERMISSIONS = [
   'org.manage',
   // Phase 9 Package 2B (migration 0016).
   'kit.receive',
+  // Phase 9 Milestone 2 (migration 0018): consent pack and questionnaire.
+  'questionnaire.read_sample',
+  'questionnaire.read_lifestyle',
+  'consent.withdraw_record',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -58,10 +62,10 @@ const ADMIN_COMMON: Permission[] = [
 
 export const ROLE_PERMISSIONS: Record<RoleKey, Permission[]> = {
   customer: ['registration.create_own', 'registration.read_own'],
-  collection_staff: ['collection.scan', 'collection.collect', 'custody.record_branch', 'partner_ref.record', 'kit.receive'],
+  collection_staff: ['collection.scan', 'collection.collect', 'custody.record_branch', 'partner_ref.record', 'kit.receive', 'questionnaire.read_sample'],
   lab_operator: ['custody.record_lab', 'report.upload', 'lab.accession'],
-  admin: [...ADMIN_COMMON, 'report.view_status', 'report.manage', 'kit.manage', 'org.manage'],
-  super_admin: [...ADMIN_COMMON, 'report.export_pii', 'admin.manage', 'form.approve', 'consent.manage', 'report.view_status', 'report.manage', 'report.correct', 'kit.manage', 'org.manage'],
+  admin: [...ADMIN_COMMON, 'report.view_status', 'report.manage', 'kit.manage', 'org.manage', 'questionnaire.read_sample', 'questionnaire.read_lifestyle', 'consent.withdraw_record'],
+  super_admin: [...ADMIN_COMMON, 'report.export_pii', 'admin.manage', 'form.approve', 'consent.manage', 'report.view_status', 'report.manage', 'report.correct', 'kit.manage', 'org.manage', 'questionnaire.read_sample', 'questionnaire.read_lifestyle', 'consent.withdraw_record'],
   auditor: ['audit.read', 'stats.read', 'report.export'],
 };
 

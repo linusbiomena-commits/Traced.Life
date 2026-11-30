@@ -72,6 +72,10 @@ GRANT SELECT, INSERT, UPDATE ON partners, laboratories, staff_lab_assignments, k
 GRANT SELECT, INSERT ON kit_batches, kit_events TO traced_app;
 -- Phase 9 Package 2B (0016): dispatches and label prints are append-only.
 GRANT SELECT, INSERT ON kit_dispatches, kit_label_prints TO traced_app;
+-- Phase 9 Milestone 2 (0018): consent pack revisions change status only (trigger-frozen text); signed consents,
+-- choice changes and questionnaire answers are append-only.
+GRANT SELECT, INSERT, UPDATE ON consent_pack_versions TO traced_app;
+GRANT SELECT, INSERT ON order_consents, consent_choice_events, questionnaire_answers TO traced_app;
 
 -- 3. Rows the code deletes by design: expired rate-limit windows, replaced recovery codes,
 --    removed role grants.
@@ -97,7 +101,7 @@ GRANT EXECUTE ON FUNCTION allocate_tracking_id(timestamptz), audit_verify_chain(
 -- Phase 9 (migration 0013): birth date text in 'YYYY-MM-DD' or 'YYYY-MM' form.
 GRANT EXECUTE ON FUNCTION patient_birth_text(date, smallint, smallint, text) TO traced_app;
 -- Trigger functions are invoked by the trigger mechanism; EXECUTE is still checked for them.
-GRANT EXECUTE ON FUNCTION set_updated_at(), reject_modification(), audit_logs_chain(), consent_documents_freeze(),
+GRANT EXECUTE ON FUNCTION set_updated_at(), reject_modification(), audit_logs_chain(), consent_documents_freeze(), consent_pack_versions_freeze(),
   customer_qr_tokens_guard(), collection_instructions_freeze(), collection_instruction_drafts_freeze(),
   samples_guard(), sample_qr_tokens_guard(), report_files_freeze(),
   users_customer_code_freeze(), kits_guard(), external_ref_freeze() TO traced_app;

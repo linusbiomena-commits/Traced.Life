@@ -1,5 +1,8 @@
 # TRACED: Changelog
 
+## 2026-11-30: Milestone 2 consent pack draft r1 + questionnaire (local)
+- Consent pack LBM-TRC-CON-001 1.0-r1 (DRAFT: Gender wording, declaration item 3 removed; C3 kept) with signed order consents, withdrawal, encrypted Part C questionnaire and collection eligibility; migration 0018; `PILOT_CONSENT_PACK` (pilot only). Tests 375/375.
+
 ## 2026-11-30: Package 2B + Wareed directory preview deployed to the pilot
 - Backend `traced-api:16c3d5c`, migrations 0016–0017 on `traced_preview` only, website `dpl_GX4UfQCTzC7uLJQNg6o1kPW9jNjV`, PILOT_BRANCH_DIRECTORY on (83 branches still inactive/unauthorised). Journeys 98/98 + 21/21; resources stable.
 

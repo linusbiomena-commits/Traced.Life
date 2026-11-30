@@ -161,7 +161,8 @@ export default async function render({ app }) {
       const ok = v.canCollect && allTicked;
       confirm.disabled = !ok;
       confirm.setAttribute('aria-disabled', String(!ok));
-      gate.textContent = !v.canCollect ? t('check.needId') : allTicked ? '' : t('check.needAll');
+      const blocked = v.orderChecks?.problems?.length ? v.orderChecks.problems.map((p) => t(`error.${p}`)).join(' ') : null;
+      gate.textContent = blocked || (!v.canCollect ? t('check.needId') : allTicked ? '' : t('check.needAll'));
     };
     checks.forEach((c) => c.input.addEventListener('change', refreshGate));
     confirm.addEventListener('click', async () => {

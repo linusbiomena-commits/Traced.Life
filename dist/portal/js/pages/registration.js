@@ -5,6 +5,7 @@ import { pageUrl } from '../core/paths.js';
 import { dateOfBirthProblem, formatSaudiMobile, isValidName, normaliseName, riyadhToday } from '../core/rules.js';
 import { alertBox, birthMonthField, choiceGroup, errorMessage, field, focusTitle, pageHeading, setBusy, validate } from '../core/ui.js';
 import { branchName, patientName, statusBadge } from './common.js';
+import { consentCard, questionnaireCard } from './consent-pack.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -33,6 +34,12 @@ export default async function render({ app, session }) {
       return;
     }
     throw err;
+  }
+
+  // Phase 9 Milestone 2 (pilot): orders signed with the consent pack show its consent and questionnaire.
+  let pack = null;
+  if (r.consentPack) {
+    try { pack = (await api('GET', '/me/consent-pack')).consentPack; } catch { pack = null; }
   }
 
   const draw = (registration, notice) => {
@@ -222,13 +229,18 @@ export default async function render({ app, session }) {
           [t('reg.branch'), r.branch.pilotPreview ? h('span', {}, h('span', { dir: 'rtl', lang: 'ar' }, r.branch.nameAr), ' · ', t('reg.dir.previewBadge')) : branchName(r.branch)],
           addr ? ['', addr] : null,
         ]), r.branchChangedAt && !r.collection ? alertBox('info', null, t('detail.branchChanged', { date: formatDateTime(r.branchChangedAt) })) : null),
-        section('consents-title', t('detail.consents'), h('ul', { class: 'p-list' }, r.consents.map((c) => h('li', { class: 'p-item' },
+        pack ? questionnaireCardEl : null,
+        pack ? consentCardEl : null,
+        r.consents.length ? section('consents-title', t('detail.consents'), h('ul', { class: 'p-list' }, r.consents.map((c) => h('li', { class: 'p-item' },
           h('div', {}, h('p', { class: 'p-item__title' }, c.title),
             h('p', { class: 'p-item__meta' }, h('span', {}, t('detail.version', { v: c.version })), h('span', {}, t('detail.acceptedOn', { date: formatDate(c.acceptedAt) })))),
-          c.provisional ? h('span', { class: 'p-badge p-badge--warning' }, t('common.provisional')) : h('span', { class: 'p-badge' }, t('reg.accepted'))))))),
+          c.provisional ? h('span', { class: 'p-badge p-badge--warning' }, t('common.provisional')) : h('span', { class: 'p-badge' }, t('reg.accepted')))))) : null),
       back);
   }
 
+  // Built once and kept across redraws (they load and save on their own).
+  const questionnaireCardEl = pack ? questionnaireCard(r.id, pack) : null;
+  const consentCardEl = pack ? await consentCard(r.id, pack) : null;
   draw(r);
   if (created) focusTitle();
 

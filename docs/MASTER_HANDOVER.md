@@ -18,6 +18,8 @@ Customer registration, secure QR and chain-of-custody platform for TRACED (Linus
 | 5 | Trusted-proxy fix; admin portal (MFA, dashboard, audited search/records, transfers, cancellation, corrections, customer lock, QR, staff, branches, instruction drafts/publish, email monitor, audit viewer, operational CSV); migration 0008 | `phase-5-report.md` |
 
 ## 3. Current phase
+**30 Nov:** Milestone 2 consent pack draft r1 + questionnaire built locally (migration 0018, `PILOT_CONSENT_PACK`); see `docs/phase-9/consent-pack-r1.md`. Not yet deployed.
+
 **30 Nov:** Package 2B + directory preview live in the pilot (backend `traced-api:16c3d5c`, website `dpl_GX4UfQCTzC7uLJQNg6o1kPW9jNjV`, pilot DB 0001–0017, production 0001–0011).
 
 **30 Nov:** Package 2B + Wareed directory preview built (`58aeb83`), not deployed. Milestone 2 consent/privacy/questionnaire needs the consent pack PDF + Word source + booklet from the owner.

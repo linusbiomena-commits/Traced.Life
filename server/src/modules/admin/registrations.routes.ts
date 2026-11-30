@@ -9,6 +9,8 @@ import { check, parseBody } from '../../lib/validate.ts';
 import { enforceRateLimit } from '../../middleware/rate-limit.ts';
 import { requirePermission } from '../../middleware/rbac.ts';
 import { audit } from '../audit/audit.service.ts';
+import { changeConsentItem, consentState, orderChecks, readAnswers } from '../consents/pack.ts';
+import { CONSENT_FORM, QUESTIONNAIRE } from '../../content/consent-pack/lbm-trc-con-001-v1.0-r1.ts';
 import { buildLink } from '../auth/links.ts';
 import { revokeAllSessions } from '../auth/sessions.ts';
 import { issueToken } from '../auth/tokens.ts';
@@ -270,6 +272,54 @@ export function adminRegistrationRoutes(deps: Deps) {
       permissions: { manage, qr: has(s, 'qr.revoke') },
       activeBranches: manage ? await listActiveBranches(db) : [],
     });
+  });
+
+  // ---- Phase 9 Milestone 2: consent pack + questionnaire (granular, audited) ---------------------
+  r.get('/registrations/:id/consent-pack', read, async (c) => {
+    const id = idParam(c);
+    const s = actor(c);
+    await enforceRateLimit(db, { key: `admin_view:user:${s.userId}`, limit: 600, windowSeconds: 3600 });
+    const consent = await consentState(db, id);
+    if (!consent) {
+      if (!(await db.query('SELECT 1 FROM registrations WHERE id = $1', [id])).rowCount) throw Errors.notFound();
+      return c.json({ consent: null, checks: await orderChecks(db, id), questionnaire: null, permissions: {} });
+    }
+    const sections = [
+      ...(has(s, 'questionnaire.read_sample') ? ['sample' as const] : []),
+      ...(has(s, 'questionnaire.read_lifestyle') ? ['lifestyle' as const] : []),
+    ];
+    const questionnaire = await readAnswers(db, deps, id, sections);
+    await audit(db, {
+      ...actorFrom(c), action: 'consent_pack.viewed', outcome: 'success', targetType: 'registration', targetId: id,
+      fieldsAccessed: ['consent.items', 'consent.signature', ...sections.map((x) => `questionnaire.${x}`)],
+    });
+    return c.json({
+      consent, checks: await orderChecks(db, id), questionnaire,
+      permissions: { sample: sections.includes('sample'), lifestyle: sections.includes('lifestyle'), recordWithdrawal: has(s, 'consent.withdraw_record') },
+      content: {
+        items: [...CONSENT_FORM.required, ...CONSENT_FORM.optional].map((x) => ({ key: x.key, title: x.title })), yes: CONSENT_FORM.yes, no: CONSENT_FORM.no,
+        questionnaire: QUESTIONNAIRE,
+      },
+    });
+  });
+
+  r.post('/registrations/:id/consent-pack/changes', requirePermission(deps, 'consent.withdraw_record'), async (c) => {
+    const id = idParam(c);
+    const s = actor(c);
+    const body = await parseBody(c, z.strictObject({
+      item: z.enum(['C1', 'C2', 'C3', 'C4', 'O1', 'O2', 'O3']), value: z.boolean(), channel: z.enum(['part_d_form', 'dpo']), reason: reasonField,
+    }));
+    await enforceRateLimit(db, { key: `admin_consent_change:user:${s.userId}`, limit: 60, windowSeconds: 3600 });
+    const consent = await withTx(db, async (tx) => {
+      if (!(await tx.query('SELECT 1 FROM registrations WHERE id = $1 FOR UPDATE', [id])).rowCount) throw Errors.notFound();
+      const next = await changeConsentItem(tx, id, { item: body.item, value: body.value, actorUserId: s.userId, actorRole: 'admin', channel: body.channel, reason: body.reason });
+      await audit(tx, {
+        ...actorFrom(c), action: body.item.startsWith('C') ? 'consent.withdrawn' : 'consent.choice_changed', outcome: 'success',
+        targetType: 'registration', targetId: id, metadata: { item: body.item, value: body.value, channel: body.channel },
+      });
+      return next;
+    });
+    return c.json({ consent, checks: await orderChecks(db, id) });
   });
 
   // ---- Branch transfer (before collection) -------------------------------------------------

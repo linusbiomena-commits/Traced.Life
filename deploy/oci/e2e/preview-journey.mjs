@@ -122,10 +122,30 @@ async function main() {
   // 4. Registration (child) and QR.
   const form = (await cust.get('/me/registration-form?locale=en')).body;
   const consentIds = (form?.consents ?? []).map((d) => d.id);
+  // Phase 9 Milestone 2: with PILOT_CONSENT_PACK the signed consent pack (draft r1) replaces the legacy documents.
+  const pack = form?.consentMode === 'pack' ? form.consentPack : null;
+  const consentFor = (fullName, relationship) => (pack ? { consentDocumentIds: [], consentPack: {
+    packVersionId: pack.id, contentSha256: pack.contentSha256, required: { C1: true, C2: true, C3: true, C4: true },
+    optional: { O1: false, O2: false, O3: false }, declaration: true, signatureName: fullName,
+    guardian: relationship === 'self' ? null : { relationship: 'mother', childAgreement: 'yes' } } } : { consentDocumentIds: consentIds });
   const regBody = (relationship) => ({ relationship, patient: { firstName: 'Preview', lastName: 'Child', dateOfBirth: dob(7), gender: 'female' },
-    contact: { fullName: 'Preview Parent', phone: '0551234567' }, branchId: ruh.id, consentDocumentIds: consentIds });
+    contact: { fullName: 'Preview Parent', phone: '0551234567' }, branchId: ruh.id, ...consentFor('Preview Parent', relationship) });
+  const SAMPLE_ANSWERS = { postalCode: '12286', hairTreatments4w: { answer: 'no' }, hairProducts48h: 'no' };
+  const answerSample = async (id) => (pack ? cust.put(`/me/registrations/${id}/questionnaire`, { section: 'sample', answers: SAMPLE_ANSWERS }) : { status: 200 });
   const reg = await cust.post('/me/registrations', regBody('child'), { 'idempotency-key': randomUUID() });
   ok('patient registration created', reg.status === 201, `status ${reg.status}${reg.body?.error ? ' ' + reg.body.error.code : ''}`);
+  if (pack) {
+    // Phase 9 Milestone 2: consent pack LBM-TRC-CON-001 draft r1 + Part C questionnaire (pilot only).
+    ok('M2 consent pack draft 1.0-r1 served: C1-C4, O1-O3, declaration items 1/2/4, Gender wording', pack.version === '1.0-r1' && pack.draft === true
+      && pack.consentForm.required.length === 4 && pack.consentForm.optional.length === 3 && pack.declarationItems.join() === '1,2,4'
+      && !/sex at birth|عند الولادة/i.test(JSON.stringify(pack)) && (form.consents ?? []).length === 0);
+    const cs = (await cust.get(`/me/registrations/${reg.body?.registration?.id}/consent`)).body;
+    ok('M2 signed consent stored with Customer ID, Order ID and evidence; collection waits for section 1', cs?.consent?.customerId === customerId
+      && cs?.consent?.orderId === reg.body?.registration?.trackingId && /^[0-9a-f]{64}$/.test(cs?.consent?.evidenceSha256 ?? '')
+      && cs?.checks?.problems?.includes('QUESTIONNAIRE_INCOMPLETE'));
+    const qa = await answerSample(reg.body?.registration?.id);
+    ok('M2 questionnaire section 1 saved; order eligible for collection', qa.status === 200 && qa.body?.checks?.canCollect === true, `status ${qa.status}`);
+  }
 
   // Phase 9 Milestone 2: Wareed directory preview in the customer branch choice (pilot only).
   ok('M2 customer form offers the Wareed directory preview (83 branches), no [DEV] names', form?.branchMode === 'directory_preview' && form?.directory?.length === 83
@@ -246,6 +266,7 @@ async function main() {
   // 7. Rejection and admin-authorised recollection.
   const reg2 = await cust.post('/me/registrations', regBody('child'), { 'idempotency-key': randomUUID() });
   const reg2Id = reg2.body?.registration?.id;
+  await answerSample(reg2Id);
   const c2 = qrText((await cust.get(`/me/registrations/${reg2Id}/qr.png`)).buf);
   const v2 = (await staff.c.post('/staff/qr/validate', { code: c2, branchId: ruh.id })).body;
   const r2 = (await staff.c.post(`/staff/collection-sessions/${v2.collectionSessionId}/identity/dev`, { outcome: 'verified' })).body;

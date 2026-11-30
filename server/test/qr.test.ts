@@ -11,7 +11,7 @@ afterAll(async () => {
   await t.close();
 });
 
-const STAFF_KEYS = ['branch', 'canCollect', 'collectionInstructions', 'collectionSessionId', 'devVerificationAvailable', 'identityVerification', 'patientAge', 'patientGender', 'qrValid', 'sampleStatus', 'sampleType', 'trackingId'];
+const STAFF_KEYS = ['branch', 'canCollect', 'collectionInstructions', 'collectionSessionId', 'devVerificationAvailable', 'identityVerification', 'orderChecks', 'patientAge', 'patientGender', 'qrValid', 'sampleStatus', 'sampleType', 'trackingId'];
 
 /** Reads the QR from the customer's own PNG download and returns the token inside it. */
 async function tokenFromQr(c: Parameters<typeof getBinary>[1], registrationId: string) {

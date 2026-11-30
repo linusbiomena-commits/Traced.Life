@@ -2,7 +2,7 @@ import { api } from '../core/api.js';
 import { h, mount } from '../core/dom.js';
 import { formatDate, lang, statusLabel, t } from '../core/i18n.js';
 import { pageUrl } from '../core/paths.js';
-import { alertBox, errorMessage, focusTitle } from '../core/ui.js';
+import { alertBox, errorMessage, focusTitle, setBusy } from '../core/ui.js';
 import {
   actionForm, adminPage, ageText, branchText, card, checkbox, control, dl, genderText, input, ltr, relationshipText, select, statusBadge, table, when, yesNo,
 } from './admin-common.js';
@@ -103,6 +103,7 @@ function draw(app, { registration: r, permissions, activeBranches }) {
       ]))),
     actions.length ? card(t('admin.regd.actions'), actions) : null,
     identifiersCard(r.id),
+    consentPackCard(r.id),
     h('div', { class: 'p-grid' },
       card(t('admin.regd.patient'), dl([
         [t('admin.col.patient'), `${p.firstName} ${p.lastName}`],
@@ -163,4 +164,73 @@ function identifiersCard(registrationId) {
     ]));
   }).catch((err) => mount(body, alertBox('error', errorMessage(err))));
   return card(t('admin.ids.title'), body);
+}
+
+// Phase 9 Milestone 2: consent pack (draft r1) and Part C questionnaire of this order (separate, audited request;
+// lifestyle answers only with questionnaire.read_lifestyle).
+function consentPackCard(registrationId) {
+  const body = h('div', {}, h('p', { class: 'p-muted p-small' }, '…'));
+  const tr = (o) => (o ? (lang === 'ar' ? o.ar : o.en) : '');
+  const load = () => api('GET', `/admin/registrations/${encodeURIComponent(registrationId)}/consent-pack`).then(draw).catch((err) => mount(body, alertBox('error', errorMessage(err))));
+  function draw(x) {
+    if (!x.consent) { mount(body, h('p', { class: 'p-muted' }, t('admin.pack.legacy'))); return; }
+    const c = x.consent;
+    const q = x.content.questionnaire;
+    const opt = (items, key, value) => tr(items.find((i) => i.key === key)?.options?.find((o) => o.value === value)?.text) || value;
+    const sample = x.questionnaire?.sample?.answers;
+    const life = x.questionnaire?.lifestyle?.answers;
+    const status = h('div', { 'aria-live': 'polite' });
+    let withdraw = null;
+    if (x.permissions.recordWithdrawal) {
+      const item = h('select', { class: 'p-input', 'aria-label': t('admin.pack.item') }, x.content.items.map((i) => h('option', { value: i.key }, `${i.key} · ${tr(i.title)}`)));
+      const value = h('select', { class: 'p-input', 'aria-label': t('admin.col.status') }, h('option', { value: 'false' }, t('admin.pack.withdrawNo')), h('option', { value: 'true' }, t('admin.pack.optionalYes')));
+      const channel = h('select', { class: 'p-input', 'aria-label': t('admin.pack.channel') }, h('option', { value: 'part_d_form' }, t('admin.pack.partD')), h('option', { value: 'dpo' }, t('admin.pack.dpo')));
+      const reason = h('input', { class: 'p-input', maxlength: 500, 'aria-label': t('admin.col.reason'), placeholder: t('admin.col.reason') });
+      const save = h('button', { type: 'button', class: 'p-btn p-btn--ghost' }, t('admin.pack.record'));
+      save.addEventListener('click', async () => {
+        setBusy(save, true);
+        try {
+          await api('POST', `/admin/registrations/${encodeURIComponent(registrationId)}/consent-pack/changes`, { item: item.value, value: value.value === 'true', channel: channel.value, reason: reason.value.trim() });
+          load();
+        } catch (err) { setBusy(save, false); mount(status, alertBox('error', errorMessage(err))); }
+      });
+      withdraw = h('div', { class: 'p-review-section' }, h('h3', { class: 'p-h3' }, t('admin.pack.recordTitle')),
+        h('div', { class: 'p-actions' }, item, value, channel, reason, save), status);
+    }
+    const s1 = q.section1;
+    const s1text = (key) => tr(s1.items.find((i) => i.key === key).text);
+    mount(body,
+      alertBox('warning', null, t('admin.pack.draft', { v: `${c.packReference} ${c.packVersion}` })),
+      dl([
+        [t('admin.pack.signed'), `${when(c.signedAt)} · ${c.signer.name} (${t(`admin.pack.signer.${c.signer.role}`)}${c.signer.guardianRelationship ? ` · ${c.signer.guardianRelationship}` : ''})`],
+        c.signer.childAgreement ? [t('admin.pack.child'), c.signer.childAgreement] : null,
+        [t('admin.ids.customerId'), c.customerId ? ltr(c.customerId) : '–'],
+        [t('admin.ids.orderId'), ltr(c.orderId)],
+        [t('admin.pack.language'), c.locale.toUpperCase()],
+        [t('admin.pack.declaration'), c.declarationItems.join(', ')],
+        [t('admin.pack.evidence'), ltr(`${c.evidenceSha256.slice(0, 16)}…`)],
+        [t('admin.pack.eligibility'), x.checks.canCollect ? t('admin.pack.ok') : x.checks.problems.map((p) => t(`error.${p}`)).join(' · ')],
+      ]),
+      table([t('admin.pack.item'), t('admin.col.status'), t('admin.pack.changed')], x.content.items.map((i) => {
+        const it = c.items[i.key];
+        const required = i.key.startsWith('C');
+        return [`${i.key} · ${tr(i.title)}`, it.value ? (required ? t('admin.pack.inForce') : tr(x.content.yes)) : (required ? t('admin.pack.withdrawn') : tr(x.content.no)),
+          it.changedAt ? `${when(it.changedAt)} · ${it.channel}` : '–'];
+      })),
+      h('h3', { class: 'p-h3 p-mt-m' }, tr(s1.title)),
+      x.permissions.sample ? (sample ? dl([
+        [s1text('postal_code'), ltr(sample.postalCode)],
+        [s1text('hair_treatments_4w'), sample.hairTreatments4w.answer === 'yes'
+          ? `${tr(s1.treatmentOptions.yes)} ${sample.hairTreatments4w.kinds.map((k) => tr(s1.treatmentOptions.kinds.find((o) => o.value === k)?.text)).join(lang === 'ar' ? '، ' : ', ')}`
+          : tr(s1.treatmentOptions.no)],
+        [s1text('hair_products_48h'), opt(s1.items, 'hair_products_48h', sample.hairProducts48h)],
+      ]) : h('p', { class: 'p-muted' }, t('admin.pack.notAnswered'))) : h('p', { class: 'p-muted' }, t('admin.pack.noAccess')),
+      h('h3', { class: 'p-h3 p-mt-m' }, tr(q.section2.title)),
+      x.permissions.lifestyle ? (life && Object.keys(life).length
+        ? dl(q.section2.items.map((i) => [`${i.key}. ${tr(i.text)}`, life[i.key] ? opt(q.section2.items, i.key, life[i.key]) : '–']))
+        : h('p', { class: 'p-muted' }, t('admin.pack.notAnswered'))) : h('p', { class: 'p-muted' }, t('admin.pack.noAccess')),
+      withdraw);
+  }
+  load();
+  return card(t('admin.pack.title'), body);
 }

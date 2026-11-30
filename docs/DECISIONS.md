@@ -54,6 +54,9 @@ Last updated: 2026-11-26 (Phase 5 approved and implemented). Only **Approved** i
 ## Proposed / awaiting approval
 | # | Item | Notes |
 |---|---|---|
+| M2-1 | Consent pack r1-1: "Sex at birth" → "Gender"/"الجنس" in the pack and questionnaire | Owner requested; needs DPO + Medical Director confirmation (lab reference group). `docs/phase-9/consent-pack-r1.md` |
+| M2-2 | Consent pack r1-2: remove Declaration item 3 (accuracy); C3 (US transfer) kept | Owner requested "remove the third consent concerning Accuracy"; interpreted as declaration item 3; needs legal confirmation |
+| M2-3 | Publish the privacy notice on the public website | Draft r1 shown only in the gated portal until approved |
 | B1–B14 | Phase 9 Stage C/D decision sheet (consent model, collection methods + statuses, home mobile rule + no minor home kits, identity, interim Kit ID, ClamAV on demand, leak check, pilot encrypted report storage, roles, release policy with personalisation, production bucket config, manifest, home-kit hand-over, build order) | `docs/phase-9/stage-c-d-acceleration-plan.md` §3, recommendations included |
 | P1 | OCI hosting configuration and cost; O1 Pay As You Go upgrade / company account; O2 A1 capacity; O3 TRACED-Audit sibling compartment; D9 API host name/DNS; recovery point (24 h vs WAL archiving) | `docs/deploy/oci-plan.md` §8–§9 |
 | P7 | F-03: keep or purge historical screenshots with synthetic test QR tokens (history rewrite) | `docs/security/security-assessment.md`; keeping recommended |

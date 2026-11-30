@@ -77,7 +77,15 @@ async function main() {
   const docs = (types) => (form.consents ?? []).filter((d) => types.includes(d.type)).map((d) => d.id);
   const ADULT = ['privacy_policy', 'sample_collection_consent', 'accuracy_declaration'];
   const CHILD = [...ADULT, 'guardian_authorization'];
-  const body = (relationship, patient, phone, types) => ({ relationship, patient: { gender: 'female', ...patient }, contact: { fullName: 'نورة الحربي', phone }, branchId: ruh.id, consentDocumentIds: docs(types) });
+  // Phase 9 Milestone 2: with PILOT_CONSENT_PACK the signed pack replaces the legacy documents; "without guardian
+  // authorisation" then means the guardian section is missing (GUARDIAN_REQUIRED).
+  const pack = form?.consentMode === 'pack' ? form.consentPack : null;
+  const consents = (relationship, patient, types) => (pack ? { consentDocumentIds: [], consentPack: {
+    packVersionId: pack.id, contentSha256: pack.contentSha256, required: { C1: true, C2: true, C3: true, C4: true },
+    optional: { O1: false, O2: false, O3: false }, declaration: true, signatureName: 'نورة الحربي',
+    guardian: relationship === 'self' || !types.includes('guardian_authorization') ? null : { relationship: 'mother', childAgreement: yearsOld(patient.dateOfBirth) >= 7 ? 'yes' : 'not_applicable' } } } : { consentDocumentIds: docs(types) });
+  function yearsOld(d) { const [y, m = 12] = d.split('-').map(Number); const now = new Date(); return Math.floor(((now.getUTCFullYear() - y) * 12 + (now.getUTCMonth() + 1 - m) - 1) / 12); }
+  const body = (relationship, patient, phone, types) => ({ relationship, patient: { gender: 'female', ...patient }, contact: { fullName: 'نورة الحربي', phone }, branchId: ruh.id, ...consents(relationship, patient, types) });
   const post = (b, key = randomUUID()) => cust.post('/me/registrations', b, { 'idempotency-key': key });
 
   // Adult (self), birth month only, NO mobile.
@@ -97,7 +105,7 @@ async function main() {
   // Child WITH mobile, guardian authorisation required.
   const childDob = monthAgo(9 * 12 + 1);
   const noGuardian = await post(body('child', { firstName: 'ليان', lastName: 'الحربي', dateOfBirth: childDob }, '0551234567', ADULT));
-  ok('child registration refused without guardian authorisation', noGuardian.status === 422 && noGuardian.body?.error?.code === 'CONSENT_REQUIRED');
+  ok('child registration refused without guardian authorisation', noGuardian.status === 422 && noGuardian.body?.error?.code === (pack ? 'GUARDIAN_REQUIRED' : 'CONSENT_REQUIRED'));
   const childKey = randomUUID();
   const child = await post(body('child', { firstName: 'ليان', lastName: 'الحربي', dateOfBirth: childDob }, '0551234567', CHILD), childKey);
   ok('child registration with birth month/year, mobile and guardian authorisation', child.status === 201, `status ${child.status}`);

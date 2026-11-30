@@ -62,6 +62,9 @@ const schema = z.object({
   // Phase 9 Milestone 2 (restricted pilot only): customers choose from Wareed's published branch directory as a
   // clearly marked preview; orders are routed to synthetic test branches. Refused in production.
   PILOT_BRANCH_DIRECTORY: bool.default(false),
+  // Phase 9 Milestone 2 (restricted pilot only): consent pack LBM-TRC-CON-001 DRAFT revision r1 (Part A notice,
+  // C1-C4 + O1-O3 + declaration + guardian section, Part C questionnaire). Refused in production until approved.
+  PILOT_CONSENT_PACK: bool.default(false),
   REPORT_STORAGE_DIR: z.string().default('.dev-reports'),
   REPORT_MAX_MB: z.coerce.number().int().min(1).max(25).default(25),
   // Uploads are refused when the store would exceed this size, or when the disk would keep less than
@@ -115,6 +118,8 @@ export type Config = {
   /** Phase 9 Package 1: laboratory PDF reports (pilot storage). Undefined = feature off. */
   /** Phase 9 Milestone 2: Wareed directory preview in the customer branch choice (pilot only). */
   branchDirectory?: boolean;
+  /** Phase 9 Milestone 2: consent pack draft r1 + questionnaire replace the legacy consent documents (pilot only). */
+  consentPack?: boolean;
   reports?: { dir: string; maxBytes: number; quotaBytes: number; minFreeBytes: number; clamd?: { host: string; port: number } };
   schedulerOidcAudience?: string;
   schedulerOidcServiceAccount?: string;
@@ -143,6 +148,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (e.DEV_IDENTITY_VERIFICATION) throw new Error('DEV_IDENTITY_VERIFICATION must never be enabled in production');
     if (e.MAIL_CAPTURE_DOMAINS?.trim()) throw new Error('MAIL_CAPTURE_DOMAINS is for the restricted preview only, never production');
     if (e.PILOT_REGISTRATION_PHASE9) throw new Error('PILOT_REGISTRATION_PHASE9 is for the restricted pilot only; the approved consent pack requires a full date of birth and a mobile number');
+    if (e.PILOT_CONSENT_PACK) throw new Error('PILOT_CONSENT_PACK is for the restricted pilot only; the consent pack revision r1 is a draft awaiting legal and clinical approval');
     if (e.PILOT_BRANCH_DIRECTORY) throw new Error('PILOT_BRANCH_DIRECTORY is for the restricted pilot only; real branches must be authorised by the partner first');
     if (e.PILOT_REPORTS) throw new Error('PILOT_REPORTS is for the restricted pilot only (synthetic reports on the server disk); production reports need the approved private bucket');
     if (e.PILOT_MFA_OPTIONAL) throw new Error('PILOT_MFA_OPTIONAL is for the restricted pilot only; production requires two-step verification for privileged roles');
@@ -192,6 +198,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     registrationPhase9: e.NODE_ENV !== 'production' && e.PILOT_REGISTRATION_PHASE9,
     customerStatusEmails: e.CUSTOMER_STATUS_EMAILS,
     branchDirectory: e.NODE_ENV !== 'production' && e.PILOT_BRANCH_DIRECTORY,
+    consentPack: e.NODE_ENV !== 'production' && e.PILOT_CONSENT_PACK,
     reports: e.NODE_ENV !== 'production' && e.PILOT_REPORTS ? {
       dir: e.REPORT_STORAGE_DIR, maxBytes: e.REPORT_MAX_MB * 1024 * 1024, quotaBytes: e.REPORT_STORAGE_QUOTA_MB * 1024 * 1024,
       minFreeBytes: e.REPORT_MIN_FREE_DISK_MB * 1024 * 1024, ...(e.CLAMD_HOST ? { clamd: { host: e.CLAMD_HOST, port: e.CLAMD_PORT } } : {}),

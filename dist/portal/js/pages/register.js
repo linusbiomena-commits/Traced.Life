@@ -7,6 +7,7 @@ import {
 } from '../core/rules.js';
 import { alertBox, birthMonthField, choiceGroup, errorMessage, field, setBusy, validate } from '../core/ui.js';
 import { branchName, isCustomer } from './common.js';
+import { packConsentStep, packReviewRows } from './consent-pack.js';
 
 const TOTAL = 5;
 
@@ -38,6 +39,7 @@ export default async function render({ app, session }) {
     saveToProfile: true,
     branchId: config.branches.length === 1 ? config.branches[0].id : null,
     accepted: new Set(),
+    pack: null, // Phase 9 Milestone 2: the signed consent pack choices (pilot)
     idempotencyKey: newIdempotencyKey(), // kept for retries so a resubmission can't duplicate
     submitted: false,
     dirty: false,
@@ -294,7 +296,10 @@ export default async function render({ app, session }) {
     return types.map((type) => config.consents.find((d) => d.type === type)).filter(Boolean);
   };
 
+  const packMode = () => config.consentMode === 'pack' && config.consentPack;
+
   function step5(message) {
+    if (packMode()) return step5Pack(message);
     const summary = h('div');
     const checks = neededDocs().map((doc) => {
       const id = nextId('consent');
@@ -325,6 +330,20 @@ export default async function render({ app, session }) {
     ], () => {
       if (!validate(summary, checks.map((c) => [c, c.input.checked ? null : t('v.consent')]))) return;
       state.accepted = new Set(checks.map((c) => c.doc.id));
+      show(6);
+    });
+    shell(stepTitles()[4], f);
+  }
+
+  // Phase 9 Milestone 2 (pilot): consent pack LBM-TRC-CON-001 draft r1 replaces the separate legacy statements.
+  function step5Pack(message) {
+    const summary = h('div');
+    const age = ageParts(state.patient.dateOfBirth, config.rules.today);
+    const step = packConsentStep(config.consentPack, state.pack, { relationship: state.relationship, ageYears: age ? age.years : 0, signerName: state.contact.fullName });
+    const { row } = nav();
+    const f = form([summary, message ? alertBox('warning', message) : null, step.wrap, row], () => {
+      if (!step.check(summary)) return;
+      state.pack = step.value();
       show(6);
     });
     shell(stepTitles()[4], f);
@@ -363,7 +382,7 @@ export default async function render({ app, session }) {
         [t('reg.country'), t('reg.countryValue')],
         [t('reg.branch'), dirBranch ? h('span', {}, h('span', { dir: 'rtl', lang: 'ar' }, dirBranch.nameAr), ' · ', t('reg.dir.previewBadge')) : branch ? branchName(branch) : ''],
       ]),
-      block(t('reg.step5'), 5, neededDocs().map((d) => [d.title, t('reg.accepted')])));
+      block(t('reg.step5'), 5, packMode() && state.pack ? packReviewRows(config.consentPack, state.pack) : neededDocs().map((d) => [d.title, t('reg.accepted')])));
 
     const f = form([body, row], async () => {
       setBusy(next, true, t('reg.submitting'));
@@ -373,7 +392,7 @@ export default async function render({ app, session }) {
         patient: state.patient,
         contact: { fullName: state.contact.fullName, phone: state.contact.phone || null },
         branchId: state.branchId,
-        consentDocumentIds: [...state.accepted],
+        ...(packMode() ? { consentDocumentIds: [], consentPack: state.pack } : { consentDocumentIds: [...state.accepted] }),
         saveToProfile: state.saveToProfile,
       };
       // Same details → same key (a retry can't duplicate). Edited after a failure → new key.
@@ -389,6 +408,7 @@ export default async function render({ app, session }) {
         if (err instanceof ApiError && err.code === 'CONSENT_OUTDATED') {
           config = await api('GET', `/me/registration-form?locale=${lang}`);
           state.accepted.clear();
+          state.pack = null;
           state.idempotencyKey = newIdempotencyKey();
           state.step = 5;
           step5(t('error.CONSENT_OUTDATED'));

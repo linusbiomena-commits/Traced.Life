@@ -8,6 +8,7 @@ import { ageParts, riyadhToday } from '../registrations/rules.ts';
 import { currentInstructions, type CollectionInstructions } from './instructions.ts';
 import { allocateSampleCode, recordInitialCustody } from '../custody/custody.service.ts';
 import { issueSampleQr } from '../custody/sample-qr.ts';
+import { CHECK_ERRORS, orderChecks, type OrderChecks } from '../consents/pack.ts';
 
 // Sample collection by staff. PRIVACY: everything returned to staff is produced by the
 // allowlist functions in this file (age, gender and operational data only).
@@ -36,6 +37,8 @@ export type StaffScanView =
       collectionInstructions: CollectionInstructions;
       identityVerification: { status: VerificationStatus; method: string | null };
       devVerificationAvailable: boolean;
+      /** Phase 9 Milestone 2: consent pack + questionnaire status flags only (never the answers). */
+      orderChecks: Pick<OrderChecks, 'consentPack' | 'consent' | 'sampleQuestionnaire' | 'hairProducts48h' | 'problems'>;
       canCollect: boolean;
     };
 
@@ -93,7 +96,7 @@ function instructionsFor(all: CollectionInstructions[], locale: 'en' | 'ar'): Co
 /** The only function that builds what staff see after a valid scan (explicit allowlist). */
 function toScanView(
   deps: Deps, r: Pick<ScanRow, 'tracking_id' | 'status' | 'sample_type' | 'date_of_birth' | 'gender'>, sessionId: string,
-  branch: BranchView, instructions: CollectionInstructions, verification: { status: VerificationStatus; method: string | null },
+  branch: BranchView, instructions: CollectionInstructions, verification: { status: VerificationStatus; method: string | null }, checks: OrderChecks,
 ): StaffScanView {
   const age = ageParts(r.date_of_birth, riyadhToday())!;
   return {
@@ -108,7 +111,8 @@ function toScanView(
     collectionInstructions: instructions,
     identityVerification: { status: verification.status, method: verification.method },
     devVerificationAvailable: Boolean(deps.config.devIdentityVerification),
-    canCollect: r.status === 'awaiting_sample_collection' && verification.status === 'verified',
+    orderChecks: { consentPack: checks.consentPack, consent: checks.consent, sampleQuestionnaire: checks.sampleQuestionnaire, hairProducts48h: checks.hairProducts48h, problems: checks.problems },
+    canCollect: r.status === 'awaiting_sample_collection' && verification.status === 'verified' && checks.canCollect,
   };
 }
 
@@ -171,7 +175,7 @@ export async function scanCustomerQr(deps: Deps, staff: SessionInfo, scanned: st
     fieldsAccessed: ['patient.age', 'patient.gender', 'registration.tracking_id', 'registration.status'], metadata: { collectionSessionId: sessionId },
   });
   const verification = await latestVerification(db, sessionId, row.patient_id);
-  return toScanView(deps, row, sessionId, regBranch, instructions, verification);
+  return toScanView(deps, row, sessionId, regBranch, instructions, verification, await orderChecks(db, row.registration_id));
 }
 
 async function hasLiveSample(db: Queryable, registrationId: string): Promise<boolean> {
@@ -207,7 +211,7 @@ export async function sessionView(deps: Deps, staff: SessionInfo, sessionId: str
   );
   const r = rows[0]!;
   const instructions = instructionsFor(await currentInstructions(deps.db, deps.config), staff.locale);
-  return toScanView(deps, r, s.id, branch, instructions, await latestVerification(deps.db, s.id, r.patient_id));
+  return toScanView(deps, r, s.id, branch, instructions, await latestVerification(deps.db, s.id, r.patient_id), await orderChecks(deps.db, s.registration_id));
 }
 
 /**
@@ -279,6 +283,10 @@ export async function confirmCollection(
       if (deps.config.env === 'production' && verification.method === 'dev_simulated') {
         throw new AppError(409, 'IDENTITY_NOT_VERIFIED', 'An approved identity verification method is required.');
       }
+
+      // Phase 9 Milestone 2: consent pack orders need every required consent in force and the sample information.
+      const checks = await orderChecks(tx, reg.id);
+      if (!checks.canCollect) throw new AppError(409, checks.problems[0]!, CHECK_ERRORS[checks.problems[0]!], { problems: checks.problems });
 
       const instructions = (await currentInstructions(tx, deps.config)).find((i) => i.id === input.instructionsId);
       if (!instructions) throw new AppError(409, 'INSTRUCTIONS_OUTDATED', 'The collection instructions have changed. Please review the current version.');

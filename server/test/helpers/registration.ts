@@ -16,12 +16,26 @@ export async function registrationBody(c: TestClient, overrides: Record<string, 
   const types = relationship === 'self'
     ? ['privacy_policy', 'sample_collection_consent', 'accuracy_declaration']
     : ['privacy_policy', 'sample_collection_consent', 'accuracy_declaration', 'guardian_authorization'];
+  const contact = (overrides.contact as { fullName: string } | undefined) ?? { fullName: 'Fatimah Al-Harbi', phone: '0551234567' };
+  // Phase 9 Milestone 2: with PILOT_CONSENT_PACK the signed consent pack replaces the legacy documents.
+  const pack = (f as { consentPack?: { id: string; contentSha256: string } }).consentPack;
+  const consents = pack
+    ? {
+      consentDocumentIds: [],
+      consentPack: {
+        packVersionId: pack.id, contentSha256: pack.contentSha256,
+        required: { C1: true, C2: true, C3: true, C4: true }, optional: { O1: false, O2: true, O3: false }, declaration: true,
+        signatureName: contact.fullName,
+        guardian: relationship === 'self' ? null : { relationship: 'mother', childAgreement: 'yes' },
+      },
+    }
+    : { consentDocumentIds: f.consents.filter((d) => types.includes(d.type)).map((d) => d.id) };
   return {
     relationship,
     patient: { firstName: 'Layla', lastName: 'Al-Harbi', dateOfBirth: yearsAgo(7, 40), gender: 'female' },
-    contact: { fullName: 'Fatimah Al-Harbi', phone: '0551234567' },
+    contact,
     branchId: (f.branches[0] ?? (f as { directory?: { id: string }[] }).directory?.[0])!.id,
-    consentDocumentIds: f.consents.filter((d) => types.includes(d.type)).map((d) => d.id),
+    ...consents,
     ...overrides,
   };
 }

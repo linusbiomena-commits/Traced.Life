@@ -6,6 +6,7 @@ import { AppError } from '../../lib/errors.ts';
 import type { AuditMeta } from '../accounts/accounts.service.ts';
 import { audit } from '../audit/audit.service.ts';
 import { currentConsentDocuments } from '../consents/consents.service.ts';
+import { checkPackConsent, recordPackConsent, type ConsentPackInput, type PackVersion } from '../consents/pack.ts';
 import { enqueueEmail } from '../mail/outbox.ts';
 import { issueCustomerQr } from '../qr/qr.service.ts';
 import { allocateTrackingId } from '../tracking/tracking.ts';
@@ -17,6 +18,8 @@ export type NewRegistration = {
   contact: { fullName: string; phone: string | null };
   branchId: string;
   consentDocumentIds: string[];
+  /** Phase 9 Milestone 2 (PILOT_CONSENT_PACK): the signed consent pack replaces the legacy consent documents. */
+  consentPack?: ConsentPackInput;
   saveToProfile: boolean;
 };
 
@@ -103,7 +106,16 @@ export async function createRegistration(
 
     const branch = await resolveOrderBranch(tx, deps, input.branchId);
 
-    await checkConsents(tx, deps, input);
+    // Consent pack mode (pilot): C1-C4 + O1-O3 + declaration + e-signature replace the legacy documents (incl. the
+    // retired accuracy declaration). Otherwise the legacy approved/provisional documents apply unchanged.
+    let pack: PackVersion | null = null;
+    if (deps.config.consentPack) {
+      if (input.consentDocumentIds.length) throw invalid('INVALID_CONSENTS', 'This form uses the consent pack.', { extra: input.consentDocumentIds.length });
+      pack = await checkPackConsent(tx, input.consentPack, { relationship: input.relationship, signerFullName: input.contact.fullName, patientAgeYears: age.years });
+    } else {
+      if (input.consentPack) throw invalid('INVALID_CONSENTS', 'The consent pack is not enabled.');
+      await checkConsents(tx, deps, input);
+    }
 
     // Lock order matters: take this month's counter row BEFORE any audit write (audit inserts
     // take the audit-chain lock), so concurrent registrations always lock in the same order and
@@ -134,6 +146,12 @@ export async function createRegistration(
         [id, owner.userId, patientId, docId, meta.ip, meta.userAgent?.slice(0, 512) ?? null],
       );
     }
+    if (pack) {
+      await recordPackConsent(tx, pack, input.consentPack!, {
+        registrationId: id, trackingId: tracking.trackingId, userId: owner.userId, patientId, locale: owner.locale, relationship: input.relationship,
+        ip: meta.ip ?? null, userAgent: meta.userAgent?.slice(0, 512) ?? null,
+      });
+    }
     if (input.saveToProfile) {
       await tx.query('UPDATE users SET full_name = $2, phone = COALESCE($3, phone) WHERE id = $1', [owner.userId, input.contact.fullName, input.contact.phone]); // an omitted mobile never erases the saved one
     }
@@ -150,7 +168,7 @@ export async function createRegistration(
       outcome: 'success',
       targetType: 'registration',
       targetId: id,
-      metadata: { relationship: input.relationship, branch: branch.rows[0]!.code, consents: input.consentDocumentIds.length, trackingId: tracking.trackingId },
+      metadata: { relationship: input.relationship, branch: branch.rows[0]!.code, consents: pack ? `pack:${pack.version}` : input.consentDocumentIds.length, trackingId: tracking.trackingId },
     });
     await audit(tx, { ...meta, action: 'qr.issued', outcome: 'success', targetType: 'registration', targetId: id, metadata: { tokenType: 'customer' } });
     return { id, replayed: false };

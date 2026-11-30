@@ -16,6 +16,8 @@ Last updated: 2026-11-28 (Phase 8: restricted pilot live; final UAT passed).
 | 8 | Production infrastructure and deployment | Oracle server + DB (8A/8B) done; **8C restricted preview live**: HTTPS API, Resend, jobs, monitoring, Vercel preview (proxy secret pending); production switch after the release gate | `docs/deploy/phase-8c-report.md`, `oci-hosting-report.md` |
 
 ## Current phase
+**30 Nov:** Milestone 2 consent pack LBM-TRC-CON-001 draft r1 (C1–C4, O1–O3, declaration 1/2/4, guardian, e-signature, withdrawal) + Part C questionnaire (encrypted) built and tested locally (375/375); pilot deploy waits for the owner's OCI sign-in. Details: `docs/phase-9/consent-pack-r1.md`.
+
 **30 Nov:** Package 2B + Wareed directory preview live in the restricted pilot (`16c3d5c`, `dpl_GX4UfQCTzC7uLJQNg6o1kPW9jNjV`), verified 98/98 + 21/21. Next: consent/privacy/questionnaire (source files needed).
 
 **30 Nov:** Package 2B (kit inventory) and the Wareed directory preview built and tested locally (361/361), pushed; deploy waits for the Oracle sign-in. Consent/privacy/questionnaire work waits for the approved source files.

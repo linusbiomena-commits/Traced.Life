@@ -80,6 +80,9 @@ export async function getOwnRegistration(db: Queryable, userId: string, id: stri
       WHERE c.registration_id = $1 ORDER BY d.doc_type`,
     [id],
   );
+  // Phase 9 Milestone 2: orders signed with the consent pack (pilot).
+  const pack = await db.query<{ version: string }>(
+    'SELECT v.version FROM order_consents oc JOIN consent_pack_versions v ON v.id = oc.pack_version_id WHERE oc.registration_id = $1', [id]);
   const history = await db.query<{ to_status: string; created_at: Date }>(
     'SELECT to_status, created_at FROM registration_status_history WHERE registration_id = $1 ORDER BY id',
     [id],
@@ -114,6 +117,7 @@ export async function getOwnRegistration(db: Queryable, userId: string, id: stri
     contact: { fullName: r.contact_full_name, email: r.contact_email, phone: r.contact_phone },
     branch: { ...base.branch, code: r.branch_code, addressEn: r.address_en, addressAr: r.address_ar },
     consents: consents.rows.map((c) => ({ type: c.type, version: c.version, title: c.title, locale: c.locale, provisional: c.status !== 'approved', acceptedAt: c.accepted_at.toISOString() })),
+    consentPack: pack.rows[0] ? { version: pack.rows[0].version } : null,
     statusHistory: history.rows.map((h) => ({ status: h.to_status, at: h.created_at.toISOString() })),
     qrCode: qr.rows[0] && active
       ? { available: true, issuedAt: qr.rows[0].created_at.toISOString(), pngUrl: `/api/v1/me/registrations/${id}/qr.png`, svgUrl: `/api/v1/me/registrations/${id}/qr.svg` }

@@ -12,6 +12,10 @@ import { enforceRateLimit, enforceRateLimits } from '../../middleware/rate-limit
 import { requirePermission, requireSession, requireVerifiedEmail } from '../../middleware/rbac.ts';
 import { audit } from '../audit/audit.service.ts';
 import { currentConsentDocuments } from '../consents/consents.service.ts';
+import {
+  changeConsentItem, consentState, currentPackVersion, normaliseLifestyle, normaliseSample, orderChecks, packForForm, readAnswers, saveAnswers,
+} from '../consents/pack.ts';
+import { withTx } from '../../db/pool.ts';
 import { getOwnRegistration, listActiveBranches, listOwnRegistrations } from './registrations.repo.ts';
 import { correctPatientForRegistration, createRegistration } from './registrations.service.ts';
 import { AGE_OF_MAJORITY, isValidName, MIN_DATE_OF_BIRTH, normaliseName, normaliseSaudiMobile, riyadhToday } from './rules.ts';
@@ -38,7 +42,21 @@ export const registrationBody = z.strictObject({
   }),
   contact: z.strictObject({ fullName: name(200), phone: phone.nullable().optional().transform((v) => v ?? null) }),
   branchId: z.uuid(),
-  consentDocumentIds: z.array(z.uuid()).min(1).max(10),
+  // Legacy consent documents (at least one is required by the service unless the pilot consent pack is on).
+  consentDocumentIds: z.array(z.uuid()).max(10).default([]),
+  // Phase 9 Milestone 2 (PILOT_CONSENT_PACK): every optional choice must be answered Yes or No (no preselection).
+  consentPack: z.strictObject({
+    packVersionId: z.uuid(),
+    contentSha256: z.string().regex(/^[0-9a-f]{64}$/),
+    required: z.strictObject({ C1: z.literal(true), C2: z.literal(true), C3: z.literal(true), C4: z.literal(true) }),
+    optional: z.strictObject({ O1: z.boolean(), O2: z.boolean(), O3: z.boolean() }),
+    declaration: z.literal(true),
+    signatureName: name(200),
+    guardian: z.strictObject({
+      relationship: z.enum(['father', 'mother', 'legal_guardian']),
+      childAgreement: z.enum(['yes', 'not_applicable']).nullable().optional(),
+    }).nullable().optional(),
+  }).optional(),
   saveToProfile: z.boolean().default(true),
 });
 
@@ -92,8 +110,9 @@ export function meRoutes(deps: Deps) {
       currentConsentDocuments(db, deps.config),
       db.query<{ full_name: string | null; phone: string | null }>('SELECT full_name, phone FROM users WHERE id = $1', [s.userId]),
     ]);
-    const forLocale = documents.filter((d) => d.locale === locale);
-    if (forLocale.length < 4) {
+    const forLocale = deps.config.consentPack ? [] : documents.filter((d) => d.locale === locale);
+    const consentPack = deps.config.consentPack ? await packForForm(db) : null;
+    if (!consentPack && forLocale.length < 4) {
       throw new AppError(503, 'CONSENT_NOT_CONFIGURED', 'Registration is not available yet. Please try again later.');
     }
     // Phase 9 pilot: the Wareed directory preview replaces the operational (synthetic [DEV]) branch list in the
@@ -110,6 +129,7 @@ export function meRoutes(deps: Deps) {
       branches: directory ? [] : branches,
       ...(directory ? { branchMode: 'directory_preview', directory } : { branchMode: 'operational' }),
       consents: forLocale.map(({ id, type, version, title, body, status }) => ({ id, type, version, title, body, provisional: status !== 'approved' })),
+      ...(consentPack ? { consentMode: 'pack', consentPack } : { consentMode: 'documents' }),
       profile: { email: s.email, fullName: profile.rows[0]?.full_name ?? null, phone: profile.rows[0]?.phone ?? null },
       rules: {
         today: riyadhToday(), minDateOfBirth: MIN_DATE_OF_BIRTH, ageOfMajority: AGE_OF_MAJORITY,
@@ -214,6 +234,88 @@ export function meRoutes(deps: Deps) {
     await enforceRateLimit(db, { key: `patient_correct:user:${s.userId}`, limit: 20, windowSeconds: 3600 });
     const changed = await correctPatientForRegistration(deps, s.userId, reg.id, body.patient, body.reason ?? null, actorFrom(c));
     return c.json({ changed: changed ?? [], registration: await getOwnRegistration(db, s.userId, reg.id) });
+  });
+
+  // ---- Phase 9 Milestone 2: consent pack + questionnaire of one of the customer's own orders ----------
+  async function ownPackOrder(c: AppContext) {
+    const reg = await ownRegistration(c);
+    const row = (await db.query<{ patient_id: string; pack_version_id: string | null }>(
+      'SELECT r.patient_id, oc.pack_version_id FROM registrations r LEFT JOIN order_consents oc ON oc.registration_id = r.id WHERE r.id = $1', [reg.id])).rows[0]!;
+    if (!row.pack_version_id) throw new AppError(404, 'CONSENT_PACK_NOT_USED', 'This order was placed with the earlier consent form.');
+    return { ...reg, patientId: row.patient_id, packVersionId: row.pack_version_id };
+  }
+
+  // The pack text for the customer's consent and questionnaire screens (pilot only).
+  r.get('/consent-pack', ...canRead, async (c) => {
+    if (!deps.config.consentPack) throw Errors.notFound();
+    return c.json({ consentPack: await packForForm(db) });
+  });
+
+  r.get('/registrations/:id/consent', ...canRead, async (c) => {
+    const reg = await ownPackOrder(c);
+    const [consent, checks] = await Promise.all([consentState(db, reg.id), orderChecks(db, reg.id)]);
+    return c.json({ consent, checks });
+  });
+
+  const choiceBody = z.strictObject({
+    item: z.enum(['C1', 'C2', 'C3', 'C4', 'O1', 'O2', 'O3']),
+    value: z.boolean(),
+    confirm: z.literal(true).optional(),
+  });
+  r.post('/registrations/:id/consent/changes', ...canRead, async (c) => {
+    const s = c.get('session')!;
+    const reg = await ownPackOrder(c);
+    const body = await parseBody(c, choiceBody);
+    if (body.item.startsWith('C') && !body.confirm) throw new AppError(422, 'CONFIRMATION_REQUIRED', 'Confirm that you want to withdraw this required consent.');
+    await enforceRateLimit(db, { key: `consent_change:user:${s.userId}`, limit: 30, windowSeconds: 3600 });
+    const consent = await withTx(db, async (tx) => {
+      await tx.query('SELECT 1 FROM registrations WHERE id = $1 FOR UPDATE', [reg.id]);
+      const next = await changeConsentItem(tx, reg.id, { item: body.item, value: body.value, actorUserId: s.userId, actorRole: 'customer', channel: 'portal' });
+      await audit(tx, {
+        ...actorFrom(c), action: body.item.startsWith('C') ? 'consent.withdrawn' : 'consent.choice_changed', outcome: 'success',
+        targetType: 'registration', targetId: reg.id, metadata: { item: body.item, value: body.value, channel: 'portal', packVersion: next.packVersion },
+      });
+      return next;
+    });
+    return c.json({ consent, checks: await orderChecks(db, reg.id) });
+  });
+
+  r.get('/registrations/:id/questionnaire', ...canRead, async (c) => {
+    const reg = await ownPackOrder(c);
+    const answers = await readAnswers(db, deps, reg.id, ['sample', 'lifestyle']);
+    await audit(db, { ...actorFrom(c), action: 'questionnaire.viewed', outcome: 'success', targetType: 'registration', targetId: reg.id, fieldsAccessed: ['questionnaire.sample', 'questionnaire.lifestyle'] });
+    return c.json({ answers, checks: await orderChecks(db, reg.id), editable: reg.status === 'awaiting_sample_collection' || reg.status === 'registration_completed' });
+  });
+
+  const treatments = z.union([
+    z.strictObject({ answer: z.literal('no') }),
+    z.strictObject({ answer: z.literal('yes'), kinds: z.array(z.enum(['dye', 'henna', 'bleach', 'keratin'])).min(1).max(4) }),
+  ]);
+  const answersBody = z.discriminatedUnion('section', [
+    z.strictObject({ section: z.literal('sample'), answers: z.strictObject({ postalCode: z.string().max(20), hairTreatments4w: treatments, hairProducts48h: z.enum(['no', 'yes']) }) }),
+    z.strictObject({ section: z.literal('lifestyle'), answers: z.record(z.string().regex(/^Q(10|[1-9])$/), z.string().max(40).nullable()) }),
+  ]);
+  r.put('/registrations/:id/questionnaire', ...canRead, async (c) => {
+    const s = c.get('session')!;
+    const reg = await ownPackOrder(c);
+    const body = await parseBody(c, answersBody);
+    if (reg.status !== 'awaiting_sample_collection' && reg.status !== 'registration_completed') {
+      throw new AppError(409, 'QUESTIONNAIRE_LOCKED', 'Answers can no longer be changed after the sample was collected.');
+    }
+    await enforceRateLimit(db, { key: `questionnaire:user:${s.userId}`, limit: 60, windowSeconds: 3600 });
+    await currentPackVersion(db); // the pack text must still be the stored one
+    const [answers, complete] = body.section === 'sample'
+      ? [normaliseSample(body.answers), true] as const
+      : (() => { const l = normaliseLifestyle(body.answers); return [l.answers, l.complete] as const; })();
+    await withTx(db, async (tx) => {
+      await tx.query('SELECT 1 FROM registrations WHERE id = $1 FOR UPDATE', [reg.id]);
+      await saveAnswers(tx, deps, reg, body.section, answers, complete, { userId: s.userId, role: 'customer' });
+      await audit(tx, {
+        ...actorFrom(c), action: 'questionnaire.answered', outcome: 'success', targetType: 'registration', targetId: reg.id,
+        metadata: { section: body.section, complete }, fieldsAccessed: [`questionnaire.${body.section}`],
+      });
+    });
+    return c.json({ answers: await readAnswers(db, deps, reg.id, ['sample', 'lifestyle']), checks: await orderChecks(db, reg.id) });
   });
 
   return r;
