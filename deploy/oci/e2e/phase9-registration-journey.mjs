@@ -83,7 +83,9 @@ async function main() {
   const consents = (relationship, patient, types) => (pack ? { consentDocumentIds: [], consentPack: {
     packVersionId: pack.id, contentSha256: pack.contentSha256, required: { C1: true, C2: true, C3: true, C4: true },
     optional: { O1: false, O2: false, O3: false }, declaration: true, signatureName: 'نورة الحربي',
-    guardian: relationship === 'self' || !types.includes('guardian_authorization') ? null : { relationship: 'mother', childAgreement: yearsOld(patient.dateOfBirth) >= 7 ? 'yes' : 'not_applicable' } } } : { consentDocumentIds: docs(types) });
+    guardian: relationship === 'self' || !types.includes('guardian_authorization') ? null : { relationship: 'mother', childAgreement: yearsOld(patient.dateOfBirth) >= 7 ? 'yes' : 'not_applicable' } },
+    // Milestone 4 correction: the required questionnaire + current residence are part of the order.
+    questionnaire: { sample: { postalCode: '12286', hairTreatments4w: { answer: 'no' }, hairProducts48h: 'no' }, residence: { country: 'SA', regionId: 'SA-01', cityId: 'SA-01-riyadh', district: 'Synthetic District' }, lifestyle: null } } : { consentDocumentIds: docs(types) });
   function yearsOld(d) { const [y, m = 12] = d.split('-').map(Number); const now = new Date(); return Math.floor(((now.getUTCFullYear() - y) * 12 + (now.getUTCMonth() + 1 - m) - 1) / 12); }
   const body = (relationship, patient, phone, types) => ({ relationship, patient: { gender: 'female', ...patient }, contact: { fullName: 'نورة الحربي', phone }, branchId: ruh.id, ...consents(relationship, patient, types) });
   const post = (b, key = randomUUID()) => cust.post('/me/registrations', b, { 'idempotency-key': key });

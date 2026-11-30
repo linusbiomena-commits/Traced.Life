@@ -43,9 +43,9 @@ const collect = async (staff: TestClient, v: { collectionSessionId: string; coll
 
 describe('consent pack content (draft r1 of the approved v1.0)', () => {
   it('is marked as a draft revision with the source checksum and the two recorded changes', () => {
-    expect(PACK).toMatchObject({ reference: 'LBM-TRC-CON-001', sourceVersion: '1.0', version: '1.0-r1', status: 'draft' });
+    expect(PACK).toMatchObject({ reference: 'LBM-TRC-CON-001', sourceVersion: '1.0', version: '1.0-r2', status: 'draft' });
     expect(PACK.sourceSha256).toBe('6e78b0ade8543ececacf309e2c31d974211c58990d289b2f08e2c5f6df400658');
-    expect(CHANGE_HISTORY.map((c) => c.id)).toEqual(['r1-1', 'r1-2']);
+    expect(CHANGE_HISTORY.map((c) => c.id)).toEqual(['r1-1', 'r1-2', 'r2-1', 'r2-2', 'r2-3']);
   });
 
   it('uses Gender / الجنس, never "sex at birth"', () => {
@@ -101,7 +101,7 @@ describe('registration form and signing', () => {
     const form = (await cu.c.get('/me/registration-form?locale=ar')).body;
     expect(form.consentMode).toBe('pack');
     expect(form.consents).toEqual([]);
-    expect(form.consentPack).toMatchObject({ reference: 'LBM-TRC-CON-001', version: '1.0-r1', draft: true, contentSha256: packContentSha256(), declarationItems: ['1', '2', '4'] });
+    expect(form.consentPack).toMatchObject({ reference: 'LBM-TRC-CON-001', version: '1.0-r2', draft: true, contentSha256: packContentSha256(), declarationItems: ['1', '2', '4'] });
     expect(form.consentPack.sourceSha256).toBe(PACK.sourceSha256);
     const rows = (await t.db.query(`SELECT status FROM consent_pack_versions WHERE reference = 'LBM-TRC-CON-001'`)).rows;
     expect(rows).toEqual([{ status: 'draft' }]);
@@ -115,7 +115,7 @@ describe('registration form and signing', () => {
     const row = (await t.db.query(
       `SELECT oc.*, u.customer_code AS cc, v.version FROM order_consents oc JOIN users u ON u.id = oc.user_id JOIN consent_pack_versions v ON v.id = oc.pack_version_id WHERE registration_id = $1`,
       [registration.id])).rows[0];
-    expect(row).toMatchObject({ user_id: userId, tracking_id: registration.trackingId, version: '1.0-r1', locale: 'en', signer_role: 'guardian', guardian_relationship: 'mother',
+    expect(row).toMatchObject({ user_id: userId, tracking_id: registration.trackingId, version: '1.0-r2', locale: 'en', signer_role: 'guardian', guardian_relationship: 'mother',
       child_agreement: 'yes', c1: true, c2: true, c3: true, c4: true, o1: false, o2: true, o3: false, declaration_items: ['1', '2', '4'], signature_name: 'Fatimah Al-Harbi', signature_method: 'typed_name' });
     expect(row.customer_code).toMatch(/^CUS-SA-\d{5}$/);
     expect(row.customer_code).toBe(row.cc);
@@ -158,8 +158,9 @@ describe('Part C questionnaire', () => {
   it('stores encrypted answers per order; section 1 validated; lifestyle optional; only the owner can read', async () => {
     const { c, registration } = await packOrder();
     const empty = (await c.get(`/me/registrations/${registration.id}/questionnaire`)).body;
-    expect(empty.answers).toEqual({ sample: null, lifestyle: null });
-    expect(empty.checks).toMatchObject({ consentPack: true, sampleQuestionnaire: 'missing', canCollect: false });
+    // Milestone 4 correction: the required section 1 + residence are answered in the order wizard (lifestyle skipped here).
+    expect(empty.answers).toMatchObject({ sample: { complete: true }, lifestyle: null, residence: { answers: { country: 'SA', regionId: 'SA-01', cityId: 'SA-01-riyadh' } } });
+    expect(empty.checks).toMatchObject({ consentPack: true, sampleQuestionnaire: 'complete', canCollect: false });
     const put = (section: string, answers: unknown) => c.put(`/me/registrations/${registration.id}/questionnaire`, { section, answers });
     expect((await put('sample', { ...SAMPLE, postalCode: '1234' })).body.error.code).toBe('VALIDATION_FAILED');
     expect((await put('sample', { ...SAMPLE, hairTreatments4w: { answer: 'yes', kinds: [] } })).body.error.code).toBe('VALIDATION_FAILED');
@@ -170,8 +171,8 @@ describe('Part C questionnaire', () => {
     const life = (await put('lifestyle', { Q1: 'riyadh', Q10: 'prefer_not', Q4: null })).body;
     expect(life.answers.lifestyle).toMatchObject({ complete: false, answers: { Q1: 'riyadh', Q10: 'prefer_not' } });
     const stored = (await t.db.query<{ answers_enc: string; section: string }>('SELECT section, answers_enc FROM questionnaire_answers WHERE registration_id = $1', [registration.id])).rows;
-    expect(stored).toHaveLength(2);
-    for (const r of stored) expect(r.answers_enc).not.toMatch(/12286|riyadh|prefer_not|henna/);
+    expect(stored.map((r) => r.section).sort()).toEqual(['lifestyle', 'residence', 'sample', 'sample']); // order-time sample + residence, then the update (append-only)
+    for (const r of stored) expect(r.answers_enc).not.toMatch(/12286|riyadh|SA-01|prefer_not|henna/);
     await expect(t.db.query('UPDATE questionnaire_answers SET complete = false WHERE registration_id = $1', [registration.id])).rejects.toThrow();
     const other = await t.customer();
     expect((await other.c.get(`/me/registrations/${registration.id}/questionnaire`)).status).toBe(404);
@@ -181,10 +182,10 @@ describe('Part C questionnaire', () => {
     const { c, registration } = await packOrder();
     const s = await staffAtRuh();
     let v = await scanReady(s.c, c, registration.id);
-    expect(v.orderChecks).toEqual({ consentPack: true, consent: 'complete', sampleQuestionnaire: 'missing', hairProducts48h: false, kitLinked: false, paymentEligible: true, problems: ['QUESTIONNAIRE_INCOMPLETE', 'KIT_NOT_LINKED'] });
+    expect(v.orderChecks).toEqual({ consentPack: true, consent: 'complete', sampleQuestionnaire: 'complete', hairProducts48h: false, kitLinked: false, paymentEligible: true, problems: ['KIT_NOT_LINKED'] });
     expect(v.canCollect).toBe(false);
     expect(JSON.stringify(v)).not.toMatch(/postal|henna|12286/i); // staff see flags only, never the answers
-    expect((await collect(s.c, v)).body.error.code).toBe('QUESTIONNAIRE_INCOMPLETE');
+    expect((await collect(s.c, v)).body.error.code).toBe('KIT_NOT_LINKED');
     await c.put(`/me/registrations/${registration.id}/questionnaire`, { section: 'sample', answers: { ...SAMPLE, hairProducts48h: 'yes' } });
     v = await scanReady(s.c, c, registration.id);
     expect(v.orderChecks.problems).toEqual(['HAIR_PRODUCTS_48H', 'KIT_NOT_LINKED']);
@@ -208,7 +209,7 @@ describe('withdrawal and changed choices', () => {
     await c.put(`/me/registrations/${registration.id}/questionnaire`, { section: 'sample', answers: SAMPLE });
     const url = `/me/registrations/${registration.id}/consent`;
     const start = (await c.get(url)).body;
-    expect(start.consent).toMatchObject({ packVersion: '1.0-r1', draft: true, orderId: registration.trackingId, requiredWithdrawn: [] });
+    expect(start.consent).toMatchObject({ packVersion: '1.0-r2', draft: true, orderId: registration.trackingId, requiredWithdrawn: [] });
     expect(start.consent.items.O1).toEqual({ value: false, changedAt: null, channel: null });
     expect((await c.post(`${url}/changes`, { item: 'O1', value: true })).body.consent.items.O1.value).toBe(true);
     expect((await c.post(`${url}/changes`, { item: 'O1', value: true })).body.error.code).toBe('NO_CHANGE');

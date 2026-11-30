@@ -128,22 +128,32 @@ async function main() {
   const consentFor = (fullName, relationship) => (pack ? { consentDocumentIds: [], consentPack: {
     packVersionId: pack.id, contentSha256: pack.contentSha256, required: { C1: true, C2: true, C3: true, C4: true },
     optional: { O1: false, O2: false, O3: false }, declaration: true, signatureName: fullName,
-    guardian: relationship === 'self' ? null : { relationship: 'mother', childAgreement: 'yes' } } } : { consentDocumentIds: consentIds });
+    guardian: relationship === 'self' ? null : { relationship: 'mother', childAgreement: 'yes' } },
+    // Milestone 4 correction: the required questionnaire + current residence are part of the order (synthetic).
+    questionnaire: { sample: { postalCode: '12286', hairTreatments4w: { answer: 'no' }, hairProducts48h: 'no' }, residence: { country: 'SA', regionId: 'SA-01', cityId: 'SA-01-riyadh', district: 'Synthetic District' }, lifestyle: null } } : { consentDocumentIds: consentIds });
   const regBody = (relationship) => ({ relationship, patient: { firstName: 'Preview', lastName: 'Child', dateOfBirth: dob(7), gender: 'female' },
     contact: { fullName: 'Preview Parent', phone: '0551234567' }, branchId: ruh.id, ...consentFor('Preview Parent', relationship) });
   const SAMPLE_ANSWERS = { postalCode: '12286', hairTreatments4w: { answer: 'no' }, hairProducts48h: 'no' };
   const answerSample = async (id) => (pack ? cust.put(`/me/registrations/${id}/questionnaire`, { section: 'sample', answers: SAMPLE_ANSWERS }) : { status: 200 });
+  if (pack) {
+    const { questionnaire: _q, ...noQ } = regBody('child');
+    const bypass = await cust.post('/me/registrations', noQ, { 'idempotency-key': randomUUID() });
+    ok('M4c an order without the required questionnaire is refused by the API (QUESTIONNAIRE_REQUIRED)', bypass.status === 422 && bypass.body?.error?.code === 'QUESTIONNAIRE_REQUIRED');
+    const badCity = await cust.post('/me/registrations', { ...regBody('child'), questionnaire: { ...regBody('child').questionnaire, residence: { country: 'SA', regionId: 'SA-02', cityId: 'SA-01-riyadh' } } }, { 'idempotency-key': randomUUID() });
+    ok('M4c a city outside the chosen region is refused', badCity.status === 422);
+    ok('M4c form serves the 13 Saudi regions and the country list', form?.consentPack?.geo?.saRegions?.length === 13 && form?.consentPack?.geo?.countries?.includes('SA'));
+  }
   const reg = await cust.post('/me/registrations', regBody('child'), { 'idempotency-key': randomUUID() });
   ok('patient registration created', reg.status === 201, `status ${reg.status}${reg.body?.error ? ' ' + reg.body.error.code : ''}`);
   if (pack) {
     // Phase 9 Milestone 2: consent pack LBM-TRC-CON-001 draft r1 + Part C questionnaire (pilot only).
-    ok('M2 consent pack draft 1.0-r1 served: C1-C4, O1-O3, declaration items 1/2/4, Gender wording', pack.version === '1.0-r1' && pack.draft === true
+    ok('M2 consent pack revision 1.0-r2 served: C1-C4, O1-O3, declaration items 1/2/4, Gender wording', pack.version === '1.0-r2' && pack.draft === true
       && pack.consentForm.required.length === 4 && pack.consentForm.optional.length === 3 && pack.declarationItems.join() === '1,2,4'
       && !/sex at birth|عند الولادة/i.test(JSON.stringify([pack.privacyNotice, pack.consentForm, pack.questionnaire])) && (form.consents ?? []).length === 0);
     const cs = (await cust.get(`/me/registrations/${reg.body?.registration?.id}/consent`)).body;
-    ok('M2 signed consent stored with Customer ID, Order ID and evidence; collection waits for section 1', cs?.consent?.customerId === customerId
+    ok('M2 signed consent stored with Customer ID, Order ID and evidence; questionnaire complete at creation, only the kit link missing', cs?.consent?.customerId === customerId
       && cs?.consent?.orderId === reg.body?.registration?.trackingId && /^[0-9a-f]{64}$/.test(cs?.consent?.evidenceSha256 ?? '')
-      && cs?.checks?.problems?.includes('QUESTIONNAIRE_INCOMPLETE'));
+      && cs?.checks?.problems?.join() === 'KIT_NOT_LINKED', `${cs?.checks?.problems}`);
     const conf = await mail(custEmail, 'registration_confirmation');
     ok('2C order confirmation email: Order ID, Customer ID, date, status, Track link; no answers', conf?.text?.includes('Order ID') && conf?.text?.includes(customerId ?? 'x')
       && conf?.text?.includes('Order date') && conf?.text?.includes('Awaiting sample collection') && conf?.text?.includes(`/registration/?id=${reg.body?.registration?.id}`)
@@ -198,7 +208,7 @@ async function main() {
     ok('M4 collection staff see identifiers + completion indicators only (4/4, questionnaire completed), never answers or choices', ov?.identifiers?.orderId === reg.body?.registration?.trackingId
       && ov?.identifiers?.customerId === customerId && ov?.indicators?.mandatoryConsent?.given === 4 && ov?.indicators?.mandatoryConsent?.total === 4
       && ov?.indicators?.requiredQuestionnaire === 'completed' && ov?.indicators?.guardianAuthorization === 'completed' && ov?.payment?.eligible === true
-      && !/Preview Child|12286|"O1"|"O2"|signature|mother/.test(JSON.stringify(ov)));
+      && !/Preview Child|12286|"O1"|"O2"|signature|mother|Synthetic District|SA-01-riyadh/.test(JSON.stringify(ov)) && ov?.indicators?.residenceSection === 'completed');
     ok('2C partner staff cannot change customer consent', (await staff.c.post(`/me/registrations/${regId}/consent/changes`, { item: 'O1', value: true })).status === 403);
     const lk = await staff.c.post(`/staff/collection-sessions/${sid1}/kit`, { code: kA.qr });
     ok('2C kit linked to the order at the branch', lk.status === 200 && lk.body?.orderId === reg.body?.registration?.trackingId, `status ${lk.status} ${lk.body?.error?.code ?? ''}`);
@@ -244,6 +254,9 @@ async function main() {
       && kq?.identifiers?.orderId === reg.body?.registration?.trackingId && kq?.patientInitials === 'PC' && A.postal_code?.answer?.en === '12286'
       && A.collection_area?.answer?.en === 'Back of head, scalp end marked' && A.date_of_birth?.state === 'restricted' && kq?.questionnaire?.sectionB?.items?.length === 10
       && !/consent|"C1"|"O1"|signature|guardian|mandatory/i.test(JSON.stringify(kq)));
+    const R = Object.fromEntries((kq?.questionnaire?.residence?.items ?? []).map((i) => [i.key, i]));
+    ok('M4c laboratory sees country, region and city of residence; district restricted', R.residence_country?.answer?.en === 'Saudi Arabia' && R.residence_region?.answer?.en === 'Riyadh'
+      && R.residence_city?.answer?.en === 'Riyadh' && R.residence_district?.state === 'restricted' && !/Synthetic District/.test(JSON.stringify(kq)));
   }
   const rcv = await act(lab.c, 'lab', scode, 'receive', 'dispatched', { condition: 'intact' });
   ok('laboratory receipt', rcv.status === 200);

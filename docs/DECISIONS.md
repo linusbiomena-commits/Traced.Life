@@ -73,6 +73,7 @@ Last updated: 2026-11-26 (Phase 5 approved and implemented). Only **Approved** i
 | P6 | Exact proxy chain in production (`TRUSTED_PROXY_HOPS` 1 or 2; Vercel proxy secret) | `docs/architecture.md` §2a; verify in Phase 8 |
 
 ## Unresolved (business, legal or clinical; not technical)
+- **M4c (30 Nov):** residence fields, expanded lab geographic access and numbered customer headings are pack revision 1.0-r2 amendments awaiting owner/DPO/legal/clinical approval; Privacy Notice §2 table, §5.1 and the Part C section-2 intro ("not sent to the laboratory") need legal updates; the Saudi city list is an unverified starter list (GASTAT/SPL licensing to check). Not international-transfer approval.
 1. Official production sending domain.
 2. Resend US data processing and storage (PDPL / cross-border transfer).
 3. Vercel data transit if `/api` is proxied.

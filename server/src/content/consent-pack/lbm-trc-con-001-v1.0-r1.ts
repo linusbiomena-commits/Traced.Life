@@ -22,7 +22,8 @@ export type Block =
 export const PACK = {
   reference: 'LBM-TRC-CON-001',
   sourceVersion: '1.0',
-  version: '1.0-r1',
+  // r2 (30 Nov 2026): adds the current residential location section to Part C (see CHANGE_HISTORY r2-*). r1 orders keep r1.
+  version: '1.0-r2',
   status: 'draft' as const,
   sourceSha256: '6e78b0ade8543ececacf309e2c31d974211c58990d289b2f08e2c5f6df400658',
   sourceFile: 'Traced_Customer_Consent_Pack_Privacy_Notice_Consent_Questionnaire_AR-EN_LBM-TRC-CON-001_v1.0.pdf',
@@ -36,6 +37,18 @@ export const CHANGE_HISTORY = [
   {
     id: 'r1-2', date: '2026-11-30', requestedBy: 'Owner (LinusBio MENA)', status: 'proposed — needs legal confirmation',
     change: 'Part B §5 Declaration item 3 ("The information I have given is true to the best of my knowledge" / "المعلومات التي قدّمتها صحيحة على حد علمي") removed from the customer-facing declaration. The required consents C1–C4 are unchanged; no consent identifier is renumbered or removed. The former portal "accuracy declaration" consent type is retired for new orders; historical records are kept.',
+  },
+  {
+    id: 'r2-1', date: '2026-11-30', requestedBy: 'Owner (LinusBio MENA)', status: 'proposed — presentation only',
+    change: 'Customer-facing numbering: "1. Consent form for the Traced™ test", "2. Privacy Notice: how we use your information", "3. Customer questionnaire" (Part A/B/C prefixes removed on screen; cross-references "(Part A)" shown as "(section 2)"). The archived approved PDF and this transcription keep the original wording.',
+  },
+  {
+    id: 'r2-2', date: '2026-11-30', requestedBy: 'Owner (LinusBio MENA)', status: 'proposed — questionnaire amendment, needs DPO + legal approval before real use',
+    change: 'Part C gains a "Current residential location" section (country of residence, region, city, optional district; the existing home postal code is reused, not duplicated). Privacy Notice §2 table ("Sample information" / "Lifestyle questionnaire" rows) and §5.1 (what is sent to the laboratory) would need corresponding updates if location data is collected or shared.',
+  },
+  {
+    id: 'r2-3', date: '2026-11-30', requestedBy: 'Owner (LinusBio MENA)', status: 'proposed — pilot only',
+    change: 'Birth month and year (no day) in the restricted pilot instead of the full date in Part C §1; expanded laboratory access to section 1 answers, lifestyle answers (Q1–Q10) and country / region / city / postal code in the synthetic pilot. The approved pack keeps lifestyle answers in Saudi Arabia and sends only coded sample information overseas: real-patient use needs written DPO, legal and clinical approval.',
   },
 ];
 
@@ -315,7 +328,7 @@ export const QUESTIONNAIRE = {
       ] },
       { key: 'collection_area', kind: 'single', who: 'staff', required: true, text: { en: 'Area of collection (staff)', ar: 'موضع الجمع (للموظف)' }, options: [
         { value: 'back_of_head', text: { en: 'Back of head, scalp end marked', ar: 'مؤخرة الرأس مع تحديد طرف فروة الرأس' } },
-        { value: 'other', text: { en: 'Other', ar: 'موضع آخر' } },
+        { value: 'other', text: { en: 'Other:', ar: 'موضع آخر:' } }, // with a free-text explanation, as in the source ("Other: ____")
       ] },
     ] as QItem[],
     treatmentOptions: {
@@ -324,6 +337,21 @@ export const QUESTIONNAIRE = {
         { value: 'dye', text: { en: 'Dye', ar: 'صبغة' } }, { value: 'henna', text: { en: 'Henna', ar: 'حناء' } },
         { value: 'bleach', text: { en: 'Bleach', ar: 'تشقير' } }, { value: 'keratin', text: { en: 'Keratin', ar: 'كيراتين' } },
       ],
+    },
+  },
+  // r2-2: current residential location of the person tested (owner amendment; not in the approved v1.0 pack).
+  residence: {
+    title: { en: 'Current residential location', ar: 'موقع السكن الحالي' },
+    intro: {
+      en: 'Where the person being tested lives now. This may differ from the account holder and from where they lived in the last 3 months (question Q1).',
+      ar: 'مكان سكن الشخص الذي يُجرى له الفحص حاليًا، وقد يختلف عن صاحب الحساب وعن مكان سكنه خلال الأشهر الثلاثة الماضية (السؤال س1).',
+    },
+    fields: {
+      country: { en: 'Country of residence', ar: 'دولة الإقامة' },
+      region: { en: 'Region', ar: 'المنطقة' },
+      city: { en: 'City', ar: 'المدينة' },
+      district: { en: 'District (optional)', ar: 'الحي (اختياري)' },
+      postalCode: { en: 'Postal code', ar: 'الرمز البريدي' },
     },
   },
   section2: {

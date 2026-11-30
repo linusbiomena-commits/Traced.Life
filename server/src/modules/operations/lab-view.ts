@@ -9,7 +9,7 @@ import type { Deps } from '../../context.ts';
 import type { Queryable } from '../../db/pool.ts';
 import { AppError } from '../../lib/errors.ts';
 import { QUESTIONNAIRE, type T } from '../../content/consent-pack/lbm-trc-con-001-v1.0-r1.ts';
-import { readAnswers, type LifestyleAnswers, type SampleAnswers } from '../consents/pack.ts';
+import { readAnswers, residenceText, type LifestyleAnswers, type SampleAnswers } from '../consents/pack.ts';
 import { patientInitials } from '../identifiers/identifiers.service.ts';
 
 type Item = { key: string; question: T; answer: T | null; state: 'answered' | 'unanswered' | 'skipped' | 'not_applicable' | 'restricted' | 'pending' };
@@ -30,8 +30,8 @@ export async function assertLabAccess(db: Queryable, userId: string, sample: { i
 export async function labQuestionnaireView(deps: Deps, sampleId: string) {
   const db = deps.db;
   const r = (await db.query<{ registration_id: string; tracking_id: string; customer_code: string | null; first_name: string; last_name: string; gender: string;
-    collected_at: Date; collection_area: string | null; collection_mode: string; kit_code: string | null; partner_ref: string | null; pack: boolean }>(
-    `SELECT s.registration_id, r.tracking_id, u.customer_code, p.first_name, p.last_name, p.gender, s.collected_at, s.collection_area, s.collection_mode, k.kit_code,
+    collected_at: Date; collection_area: string | null; collection_area_note: string | null; collection_mode: string; kit_code: string | null; partner_ref: string | null; pack: boolean }>(
+    `SELECT s.registration_id, r.tracking_id, u.customer_code, p.first_name, p.last_name, p.gender, s.collected_at, s.collection_area, s.collection_area_note, s.collection_mode, k.kit_code,
             (SELECT o.external_ref FROM order_partner_refs o WHERE o.registration_id = r.id AND o.superseded_at IS NULL LIMIT 1) AS partner_ref,
             EXISTS (SELECT 1 FROM questionnaire_answers qa WHERE qa.registration_id = r.id) OR EXISTS (SELECT 1 FROM order_consents oc WHERE oc.registration_id = r.id) AS pack
        FROM samples s JOIN registrations r ON r.id = s.registration_id JOIN users u ON u.id = r.account_user_id JOIN patients p ON p.id = r.patient_id
@@ -39,7 +39,7 @@ export async function labQuestionnaireView(deps: Deps, sampleId: string) {
   const ids = { kitId: r.kit_code, customerId: r.customer_code, orderId: r.tracking_id, partnerRef: r.partner_ref };
   if (!r.pack) return { identifiers: ids, patientInitials: patientInitials(r.first_name, r.last_name), questionnaire: null };
 
-  const answers = await readAnswers(db, deps, r.registration_id, ['sample', 'lifestyle']);
+  const answers = await readAnswers(db, deps, r.registration_id, ['sample', 'lifestyle', 'residence']);
   const s = answers.sample?.answers as SampleAnswers | undefined;
   const opt = (key: string, value: string | undefined): T | null => {
     const item = [...S1.items, ...QUESTIONNAIRE.section2.items].find((i) => i.key === key);
@@ -64,8 +64,18 @@ export async function labQuestionnaireView(deps: Deps, sampleId: string) {
     { key: 'postal_code', question: q1('postal_code'), answer: s ? plain(s.postalCode) : null, state: s ? 'answered' : 'unanswered' },
     { key: 'hair_treatments_4w', question: q1('hair_treatments_4w'), answer: treatments(), state: s ? 'answered' : 'unanswered' },
     { key: 'hair_products_48h', question: q1('hair_products_48h'), answer: s ? opt('hair_products_48h', s.hairProducts48h) : null, state: s ? 'answered' : 'unanswered' },
-    { key: 'collection_area', question: q1('collection_area'), answer: opt('collection_area', r.collection_area ?? undefined),
+    { key: 'collection_area', question: q1('collection_area'), answer: (() => { const a = opt('collection_area', r.collection_area ?? undefined); return a && r.collection_area_note ? { en: `${a.en} ${r.collection_area_note}`, ar: `${a.ar} ${r.collection_area_note}` } : a; })(),
       state: r.collection_area ? 'answered' : r.collection_mode === 'customer_declared' ? 'not_applicable' : 'unanswered' },
+  ];
+  // r2-2 (synthetic pilot only): country, region, city of residence; district restricted; never an exact address.
+  const res = answers.residence?.answers;
+  const rt = res ? residenceText(res, false) : null;
+  const R = QUESTIONNAIRE.residence;
+  const residenceItems: Item[] = [
+    { key: 'residence_country', question: R.fields.country, answer: rt ? { en: rt.country.en, ar: rt.country.ar } : null, state: rt ? 'answered' : 'unanswered' },
+    { key: 'residence_region', question: R.fields.region, answer: rt?.region ?? null, state: rt?.region ? 'answered' : rt ? 'not_applicable' : 'unanswered' },
+    { key: 'residence_city', question: R.fields.city, answer: rt?.city ?? null, state: rt?.city ? 'answered' : 'unanswered' },
+    { key: 'residence_district', question: R.fields.district, answer: null, state: 'restricted' },
   ];
   const life = answers.lifestyle?.answers as LifestyleAnswers | undefined;
   const sectionB: Item[] = QUESTIONNAIRE.section2.items.map((it) => {
@@ -77,6 +87,7 @@ export async function labQuestionnaireView(deps: Deps, sampleId: string) {
     questionnaire: {
       packVersion: '1.0-r1', collectionMode: r.collection_mode, // customer_declared = home self-collection, not staff-verified
       sectionA: { title: S1.title, items: sectionA },
+      residence: { title: R.title, items: residenceItems },
       sectionB: { title: QUESTIONNAIRE.section2.title, status: !life ? 'skipped' : answers.lifestyle!.complete ? 'completed' : 'partial', items: sectionB },
     },
   };

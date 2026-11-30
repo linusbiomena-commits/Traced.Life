@@ -30,12 +30,21 @@ export async function registrationBody(c: TestClient, overrides: Record<string, 
       },
     }
     : { consentDocumentIds: f.consents.filter((d) => types.includes(d.type)).map((d) => d.id) };
+  // Milestone 4 correction: with the consent pack, the required questionnaire + residence are part of the order.
+  const questionnaire = pack ? {
+    questionnaire: {
+      sample: { postalCode: '12286', hairTreatments4w: { answer: 'no' }, hairProducts48h: 'no' },
+      residence: { country: 'SA', regionId: 'SA-01', cityId: 'SA-01-riyadh', district: null },
+      lifestyle: null,
+    },
+  } : {};
   return {
     relationship,
     patient: { firstName: 'Layla', lastName: 'Al-Harbi', dateOfBirth: yearsAgo(7, 40), gender: 'female' },
     contact,
     branchId: (f.branches[0] ?? (f as { directory?: { id: string }[] }).directory?.[0])!.id,
     ...consents,
+    ...questionnaire,
     ...overrides,
   };
 }

@@ -108,13 +108,13 @@ describe('partner kit linking', () => {
     const { c, registration } = await packOrder();
     const [kit, other] = await receivedKits(t, admin.c, staffRuh.c, branch['DEV-RUH-01']!, 2);
     const v = await session(staffRuh.c, c, registration.id);
-    expect(v.orderChecks.problems).toEqual(['QUESTIONNAIRE_INCOMPLETE', 'KIT_NOT_LINKED']);
+    expect(v.orderChecks.problems).toEqual(['KIT_NOT_LINKED']); // questionnaire answered in the order wizard
     expect(v.orderChecks.paymentEligible).toBe(true);
 
     // Read-only order view (Milestone 4 final rule): identifiers and completion INDICATORS only, never choices or answers.
     let o = (await staffRuh.c.get(`/staff/collection-sessions/${v.collectionSessionId}/order`)).body.order;
     expect(o).toMatchObject({ identifiers: { orderId: registration.trackingId, customerId: registration.customerId, kitId: null }, collectionMethod: 'wareed_branch',
-      indicators: { mandatoryConsent: { status: 'completed', given: 4, total: 4 }, requiredQuestionnaire: 'incomplete', optionalQuestionnaire: 'skipped', guardianAuthorization: 'completed' } });
+      indicators: { mandatoryConsent: { status: 'completed', given: 4, total: 4 }, requiredQuestionnaire: 'completed', residenceSection: 'completed', optionalQuestionnaire: 'skipped', guardianAuthorization: 'completed' } });
     expect(JSON.stringify(o)).not.toMatch(/Layla|Al-Harbi|"O1"|mother|childAgreement/);
     await c.put(`/me/registrations/${registration.id}/questionnaire`, { section: 'sample', answers: SAMPLE });
     await c.put(`/me/registrations/${registration.id}/questionnaire`, { section: 'lifestyle', answers: { Q10: 'kidney' } });

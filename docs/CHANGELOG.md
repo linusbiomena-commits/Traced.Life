@@ -1,5 +1,8 @@
 # TRACED: Changelog
 
+## 2026-11-30: Milestone 4 corrections (local)
+- Customer questionnaire (section 1 + current residential location) and optional Q1–Q10 inside the order wizard, required by the server at order creation (QUESTIONNAIRE_REQUIRED); privacy notice first; numbered headings; customer draft banner removed; encrypted server-side order drafts; 48 h staff reassessment; area 'Other' note; lab sees residence country/region/city (district restricted). Pack revision 1.0-r2; migration 0021; geo dataset sa-geo-2026-11-30.1. Tests 408/408.
+
 ## 2026-11-30: Milestone 4 (local)
 - Final role permissions (staff indicators only, lab questionnaire without consent, coordinator role), three collection workflows, B4 blind-match identity + guardian verification, payment status, home visits, home kits, permanent Kit QR in custody and lab, destination laboratory, digital Part D, customer order progress, 45 × 25 mm label PDF. Migration 0020. Tests 391/391.
 

@@ -8,6 +8,7 @@ import { decrypt, encrypt } from '../../lib/crypto.ts';
 import { AppError } from '../../lib/errors.ts';
 import { CHANGE_HISTORY, CONSENT_FORM, PACK, PRIVACY_NOTICE, QUESTIONNAIRE, type QItem } from '../../content/consent-pack/lbm-trc-con-001-v1.0-r1.ts';
 import { toAsciiDigits } from '../registrations/rules.ts';
+import { COUNTRY_CODES, GEO_SOURCE, GEO_VERSION, regionById, SA_REGIONS, type Residence } from '../../content/geo/sa-geo.ts';
 
 export const REQUIRED_ITEMS = ['C1', 'C2', 'C3', 'C4'] as const;
 export const OPTIONAL_ITEMS = ['O1', 'O2', 'O3'] as const;
@@ -61,6 +62,8 @@ export async function packForForm(db: Queryable) {
     draft: v.status !== 'approved', contentSha256: v.contentSha256, sourceSha256: v.sourceSha256,
     changeHistory: CHANGE_HISTORY, childAgreementAge: CHILD_AGREEMENT_AGE, declarationItems: DECLARATION_ITEMS,
     privacyNotice: PRIVACY_NOTICE, consentForm: CONSENT_FORM, questionnaire: QUESTIONNAIRE,
+    // r2-2: residence directory (regions complete; cities a curated starter list with "Other city"; countries via CLDR).
+    geo: { version: GEO_VERSION, source: GEO_SOURCE, countries: COUNTRY_CODES, saRegions: SA_REGIONS },
   };
 }
 
@@ -208,9 +211,17 @@ export type LifestyleAnswers = Partial<Record<'Q1' | 'Q2' | 'Q3' | 'Q4' | 'Q5' |
 const LIFESTYLE = QUESTIONNAIRE.section2.items.filter((i): i is Extract<QItem, { kind: 'single' }> => i.kind === 'single');
 const TREATMENT_KINDS = QUESTIONNAIRE.section1.treatmentOptions.kinds.map((k) => k.value);
 
-export function normaliseSample(a: SampleAnswers): SampleAnswers {
-  const postalCode = toAsciiDigits(a.postalCode).replace(/\s/g, '');
-  if (!/^\d{5}$/.test(postalCode)) throw invalid('VALIDATION_FAILED', 'Enter a 5-digit postal code.', { fields: [{ path: 'answers.postalCode', code: 'invalid' }] });
+/**
+ * Section 1. The home postal code is the ONLY postal code field (the residence section reuses it): five digits in
+ * Saudi Arabia; elsewhere 2-12 letters/digits, or none where the country has no postal codes (the approved pack asks
+ * for a 5-digit code, which a foreign address cannot always satisfy: recorded in docs/phase-9/milestone-4.md).
+ */
+export function normaliseSample(a: SampleAnswers, country = 'SA'): SampleAnswers {
+  const raw = toAsciiDigits(a.postalCode ?? '').trim();
+  const postalCode = country === 'SA' ? raw.replace(/\s/g, '') : raw.toUpperCase().replace(/\s+/g, ' ');
+  if (country === 'SA' ? !/^\d{5}$/.test(postalCode) : postalCode !== '' && !/^[A-Z0-9][A-Z0-9 -]{0,10}[A-Z0-9]$/.test(postalCode)) {
+    throw invalid('VALIDATION_FAILED', country === 'SA' ? 'Enter a 5-digit postal code.' : 'Enter a valid postal code or leave it empty.', { fields: [{ path: 'answers.postalCode', code: 'invalid' }] });
+  }
   const t = a.hairTreatments4w;
   if (t.answer === 'yes') {
     const kinds = [...new Set(t.kinds)];
@@ -220,6 +231,42 @@ export function normaliseSample(a: SampleAnswers): SampleAnswers {
     return { postalCode, hairTreatments4w: { answer: 'yes', kinds: kinds.sort() as never }, hairProducts48h: a.hairProducts48h };
   }
   return { postalCode, hairTreatments4w: { answer: 'no' }, hairProducts48h: a.hairProducts48h };
+}
+
+/** r2-2: current residential location of the person tested. Saudi region/city must match the directory. */
+export function normaliseResidence(r: { country: string; regionId?: string | null; regionText?: string | null; cityId?: string | null; cityText?: string | null; district?: string | null }): Residence {
+  const bad = (path: string, message: string) => invalid('VALIDATION_FAILED', message, { fields: [{ path: `residence.${path}`, code: 'invalid' }] });
+  const clean = (v?: string | null, max = 100) => { const t = (v ?? '').normalize('NFC').trim().replace(/\s+/g, ' '); if (t.length > max) throw bad('text', 'Text is too long.'); return t || null; };
+  const country = (r.country ?? '').toUpperCase();
+  if (!COUNTRY_CODES.includes(country)) throw bad('country', 'Choose the country of residence.');
+  const district = clean(r.district);
+  if (country === 'SA') {
+    const region = regionById(r.regionId ?? '');
+    if (!region) throw bad('regionId', 'Choose the region.');
+    if (r.cityId) {
+      if (!region.cities.some((c) => c.id === r.cityId)) throw bad('cityId', 'The city does not belong to the chosen region.');
+      return { country, regionId: region.id, regionText: null, cityId: r.cityId, cityText: null, district, geoVersion: GEO_VERSION };
+    }
+    const other = clean(r.cityText);
+    if (!other || other.length < 2) throw bad('cityText', 'Choose the city or type its name.');
+    return { country, regionId: region.id, regionText: null, cityId: null, cityText: other, district, geoVersion: GEO_VERSION };
+  }
+  const city = clean(r.cityText);
+  if (!city || city.length < 2) throw bad('cityText', 'Enter the city.');
+  return { country, regionId: null, regionText: clean(r.regionText), cityId: null, cityText: city, district, geoVersion: GEO_VERSION };
+}
+
+/** Display text (EN/AR) of a stored residence; district only when asked for (restricted by default). */
+export function residenceText(r: Residence, withDistrict: boolean) {
+  const names = (loc: 'en' | 'ar') => new Intl.DisplayNames([loc], { type: 'region' }).of(r.country) ?? r.country;
+  const region = r.regionId ? regionById(r.regionId) : null;
+  const city = region?.cities.find((c) => c.id === r.cityId);
+  return {
+    country: { code: r.country, en: names('en'), ar: names('ar') },
+    region: region ? { en: region.en, ar: region.ar } : r.regionText ? { en: r.regionText, ar: r.regionText } : null,
+    city: city ? { en: city.en, ar: city.ar } : r.cityText ? { en: r.cityText, ar: r.cityText } : null,
+    ...(withDistrict ? { district: r.district } : {}),
+  };
 }
 
 export function normaliseLifestyle(a: LifestyleAnswers): { answers: LifestyleAnswers; complete: boolean } {
@@ -245,7 +292,7 @@ const qContext = (registrationId: string, section: string) => `questionnaire_ans
 
 export async function saveAnswers(
   tx: Queryable, deps: Pick<Deps, 'config'>, reg: { id: string; patientId: string; packVersionId: string },
-  section: 'sample' | 'lifestyle', answers: SampleAnswers | LifestyleAnswers, complete: boolean,
+  section: 'sample' | 'lifestyle' | 'residence', answers: SampleAnswers | LifestyleAnswers | Residence, complete: boolean,
   by: { userId: string; role: 'customer' | 'collection_staff' | 'admin' },
 ): Promise<void> {
   const blocks = section === 'sample' && (answers as SampleAnswers).hairProducts48h === 'yes';
@@ -259,10 +306,11 @@ export async function saveAnswers(
 export type QuestionnaireView = {
   sample: { answers: SampleAnswers; complete: boolean; blocksCollection: boolean; answeredAt: string; answeredByRole: string } | null;
   lifestyle: { answers: LifestyleAnswers; complete: boolean; answeredAt: string; answeredByRole: string } | null;
+  residence?: { answers: Residence; answeredAt: string; answeredByRole: string } | null;
 };
 
-export async function readAnswers(db: Queryable, deps: Pick<Deps, 'config'>, registrationId: string, sections: ('sample' | 'lifestyle')[]): Promise<QuestionnaireView> {
-  const view: QuestionnaireView = { sample: null, lifestyle: null };
+export async function readAnswers(db: Queryable, deps: Pick<Deps, 'config'>, registrationId: string, sections: ('sample' | 'lifestyle' | 'residence')[]): Promise<QuestionnaireView> {
+  const view: QuestionnaireView = { sample: null, lifestyle: null, ...(sections.includes('residence') ? { residence: null } : {}) };
   for (const section of sections) {
     const r = (await db.query<{ answers_enc: string; complete: boolean; blocks_collection: boolean; created_at: Date; answered_by_role: string }>(
       `SELECT answers_enc, complete, blocks_collection, created_at, answered_by_role FROM questionnaire_answers
@@ -270,6 +318,7 @@ export async function readAnswers(db: Queryable, deps: Pick<Deps, 'config'>, reg
     if (!r) continue;
     const answers = JSON.parse(decrypt(questionnaireKey(deps), r.answers_enc, qContext(registrationId, section)));
     if (section === 'sample') view.sample = { answers, complete: r.complete, blocksCollection: r.blocks_collection, answeredAt: r.created_at.toISOString(), answeredByRole: r.answered_by_role };
+    else if (section === 'residence') view.residence = { answers, answeredAt: r.created_at.toISOString(), answeredByRole: r.answered_by_role };
     else view.lifestyle = { answers, complete: r.complete, answeredAt: r.created_at.toISOString(), answeredByRole: r.answered_by_role };
   }
   return view;
@@ -295,8 +344,9 @@ export type OrderChecks = {
  * documents) are not affected. Uses only clear-text flags: no answers are decrypted here.
  */
 export async function orderChecks(db: Queryable, registrationId: string): Promise<OrderChecks> {
-  const r = (await db.query<{ oc: string | null; withdrawn: boolean; sample_complete: boolean | null; blocks: boolean | null; kit: boolean; retired: boolean | null }>(
+  const r = (await db.query<{ oc: string | null; withdrawn: boolean; sample_complete: boolean | null; blocks: boolean | null; kit: boolean; retired: boolean | null; residence: boolean }>(
     `SELECT oc.id AS oc,
+            EXISTS (SELECT 1 FROM questionnaire_answers ra WHERE ra.registration_id = reg.id AND ra.section = 'residence') AS residence,
             -- Milestone 4: a consent signed on a retired pack revision must be renewed before payment or collection.
             (SELECT v.status = 'retired' FROM consent_pack_versions v WHERE v.id = oc.pack_version_id) AS retired,
             EXISTS (SELECT 1 FROM kit_assignments ka WHERE ka.registration_id = reg.id AND ka.released_at IS NULL) AS kit,
@@ -313,11 +363,11 @@ export async function orderChecks(db: Queryable, registrationId: string): Promis
   const problems: OrderChecks['problems'] = [];
   if (r.withdrawn) problems.push('CONSENT_WITHDRAWN');
   else if (r.retired) problems.push('CONSENT_RENEWAL_REQUIRED');
-  if (!r.sample_complete) problems.push('QUESTIONNAIRE_INCOMPLETE');
+  if (!r.sample_complete || !r.residence) problems.push('QUESTIONNAIRE_INCOMPLETE');
   if (r.blocks) problems.push('HAIR_PRODUCTS_48H');
   if (!r.kit) problems.push('KIT_NOT_LINKED');
   return {
-    consentPack: true, consent: r.withdrawn ? 'withdrawn' : r.retired ? 'renewal_required' : 'complete', sampleQuestionnaire: r.sample_complete ? 'complete' : 'missing',
+    consentPack: true, consent: r.withdrawn ? 'withdrawn' : r.retired ? 'renewal_required' : 'complete', sampleQuestionnaire: r.sample_complete && r.residence ? 'complete' : 'missing',
     hairProducts48h: Boolean(r.blocks), kitLinked: r.kit, paymentEligible: !r.withdrawn && !r.retired, canCollect: problems.length === 0, problems,
   };
 }
@@ -325,7 +375,7 @@ export async function orderChecks(db: Queryable, registrationId: string): Promis
 export const CHECK_ERRORS: Record<OrderChecks['problems'][number], string> = {
   CONSENT_WITHDRAWN: 'A required consent for this order was withdrawn. The sample cannot be collected.',
   CONSENT_RENEWAL_REQUIRED: 'The consent for this order must be renewed on the current consent form before payment or collection.',
-  QUESTIONNAIRE_INCOMPLETE: 'The required sample information (questionnaire section 1) must be completed before collection.',
-  HAIR_PRODUCTS_48H: 'Hair oils, sprays or other products were used in the last 48 hours. The sample cannot be taken; please return after 48 hours.',
+  QUESTIONNAIRE_INCOMPLETE: 'The required customer questionnaire (sample information and current residential location) must be completed before collection.',
+  HAIR_PRODUCTS_48H: 'Hair oils, sprays or other products were used in the last 48 hours. The sample cannot be taken until an authorised reassessment is recorded at collection.',
   KIT_NOT_LINKED: 'Scan and link a kit received at this branch before collecting the sample.',
 };

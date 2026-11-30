@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-11-30, Milestone 4 DEPLOYED to the restricted pilot (backend `traced-api:b145913`, website `dpl_5BvKbMgD5nLPrYUqzak3CMJnxGEK`, `traced_preview` 0001–0020, production 0001–0011 untouched; journeys 128/128 + 21/21). Customer-portal corrections (questionnaire in the wizard, residence) in progress.
+**Last updated:** 2026-11-30, Milestone 4 corrections (questionnaire + residence in the order wizard, server-required; draft banner removed; numbered headings) BUILT and tested locally (408/408); deploy to the restricted pilot pending the owner's Oracle sign-in. Deployed state still `traced-api:b145913` / `dpl_5BvKbMgD5nLPrYUqzak3CMJnxGEK`, `traced_preview` 0001–0020, production 0001–0011.
 
 | Item | State |
 |---|---|
@@ -56,6 +56,8 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**30 Nov (Milestone 4 corrections BUILT and tested locally; details `docs/phase-9/milestone-4-corrections.md`):** questionnaire (section 1 + current residence) and optional Q1–Q10 are now wizard steps, REQUIRED by the server at order creation (`QUESTIONNAIRE_REQUIRED`); draft banner removed from customer surfaces; numbered headings; pack revision 1.0-r2 (auto-stored on first form load); migration **0021** (residence section, `samples.collection_area_note`, `order_drafts`); 48 h staff reassessment; geo dataset `sa-geo-2026-11-30.1`. Tests: typecheck clean, `npm test` **408/408**, browser EN+AR on localhost. **Next action (exact stopping point):** commit + push → owner signs in to Oracle → `vm_22` backup → `vm_02 <vault> <commit> traced_preview` (applies 0021, PILOT DB only) → `vm_23 <commit>` → upload both journeys to `ops/` → `vm_13 <vault>` + `vm_28 <vault>` → Vercel prod deploy → gate check → `vm_31`. Rollback: `vm_23_preview_set_ref.sh b145913`, website `dpl_5BvKbMgD5nLPrYUqzak3CMJnxGEK`. Then Milestone 5.
+
 **30 Nov (Milestone 4 DEPLOYED to the restricted pilot):** backup `db/preview/traced_preview-20261130T152025Z.dump.gpg` (53 entries); `vm_02 <vault> b145913 traced_preview` applied **0020** (re-run 0); backend `traced-api:b145913` (rollback `vm_23_preview_set_ref.sh fec91bf`); website `dpl_5BvKbMgD5nLPrYUqzak3CMJnxGEK` (rollback `dpl_FXZ4HANUVDZhBMVtEhQUYai1QSsc`). Gate verified on the new pages (303) and portal JS/API (401). Live journeys first run: `vm_13` **128/128** (13 new M4 checks), `vm_28` **21/21**. `vm_31`: 1.82 GB of 3.9 GB used, disk 22%, API 60 ms. `traced_preview` 0001–0020; production `traced` 0001–0011 untouched. **Then the owner reported (manual test on www):** the questionnaire is not part of the order wizard. Root cause: by design of Milestone 2 the questionnaire was a card on the order page AFTER submission, and the server did not require it at order creation. Correction in progress (questionnaire + residential location inside the wizard, server-side requirement, draft banner removed, numbered headings).
 
 **30 Nov (Milestone 4: collection workflows, identity, laboratory alignment, final role permissions — BUILT and tested locally; pilot deploy waiting for the owner's Oracle sign-in):**

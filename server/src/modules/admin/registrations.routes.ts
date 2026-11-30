@@ -9,7 +9,7 @@ import { check, parseBody } from '../../lib/validate.ts';
 import { enforceRateLimit } from '../../middleware/rate-limit.ts';
 import { requirePermission } from '../../middleware/rbac.ts';
 import { audit } from '../audit/audit.service.ts';
-import { changeConsentItem, consentState, orderChecks, readAnswers } from '../consents/pack.ts';
+import { changeConsentItem, consentState, orderChecks, readAnswers, residenceText } from '../consents/pack.ts';
 import { CONSENT_FORM, QUESTIONNAIRE } from '../../content/consent-pack/lbm-trc-con-001-v1.0-r1.ts';
 import { buildLink } from '../auth/links.ts';
 import { revokeAllSessions } from '../auth/sessions.ts';
@@ -285,7 +285,7 @@ export function adminRegistrationRoutes(deps: Deps) {
       return c.json({ consent: null, checks: await orderChecks(db, id), questionnaire: null, permissions: {} });
     }
     const sections = [
-      ...(has(s, 'questionnaire.read_sample') ? ['sample' as const] : []),
+      ...(has(s, 'questionnaire.read_sample') ? ['sample' as const, 'residence' as const] : []),
       ...(has(s, 'questionnaire.read_lifestyle') ? ['lifestyle' as const] : []),
     ];
     const questionnaire = await readAnswers(db, deps, id, sections);
@@ -295,6 +295,7 @@ export function adminRegistrationRoutes(deps: Deps) {
     });
     return c.json({
       consent, checks: await orderChecks(db, id), questionnaire,
+      residence: questionnaire.residence ? { ...residenceText(questionnaire.residence.answers, true), geoVersion: questionnaire.residence.answers.geoVersion } : null,
       permissions: { sample: sections.includes('sample'), lifestyle: sections.includes('lifestyle'), recordWithdrawal: has(s, 'consent.withdraw_record') },
       content: {
         items: [...CONSENT_FORM.required, ...CONSENT_FORM.optional].map((x) => ({ key: x.key, title: x.title })), yes: CONSENT_FORM.yes, no: CONSENT_FORM.no,

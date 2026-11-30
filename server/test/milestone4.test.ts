@@ -161,7 +161,8 @@ describe('Wareed home visit', () => {
     const v = await openSession(staff.c, o.c, o.reg.id);
     await staff.c.post(`/staff/collection-sessions/${v.collectionSessionId}/kit`, { code: kit!.qr });
     await staff.c.post(`/staff/collection-sessions/${v.collectionSessionId}/identity/dev`, { outcome: 'verified' });
-    expect((await collect(staff.c, v, { collectionArea: 'other' })).status).toBe(200);
+    expect((await collect(staff.c, v, { collectionArea: 'other' })).body.error.code).toBe('COLLECTION_AREA_NOTE_REQUIRED');
+    expect((await collect(staff.c, v, { collectionArea: 'other', collectionAreaNote: 'Crown, scalp end marked' })).status).toBe(200);
     const progress = (await o.c.get(`/me/registrations/${o.reg.id}/progress`)).body.progress;
     expect(progress).toMatchObject({ collectionMethod: 'wareed_home', homeVisit: { status: 'completed', appointmentAt: when }, collection: { mode: 'staff_collected' } });
   });
@@ -180,7 +181,8 @@ describe('home self-collection kit (adults only, customer-declared)', () => {
     const hk = (body: Record<string, unknown>) => o.c.post(`/me/registrations/${o.reg.id}/home-kit`, body);
     expect((await hk({ action: 'received' })).body.homeKit.status).toBe('kit_received_by_customer');
     const declared = new Date(Date.now() - 3_600_000).toISOString();
-    expect((await hk({ action: 'declare_collection', declaredAt: declared, confirm: true })).body.error.code).toBe('QUESTIONNAIRE_INCOMPLETE');
+    await o.c.put(`/me/registrations/${o.reg.id}/questionnaire`, { section: 'sample', answers: { ...SAMPLE, hairProducts48h: 'yes' } });
+    expect((await hk({ action: 'declare_collection', declaredAt: declared, confirm: true })).body.error.code).toBe('HAIR_PRODUCTS_48H');
     await o.c.put(`/me/registrations/${o.reg.id}/questionnaire`, { section: 'sample', answers: SAMPLE });
     expect((await hk({ action: 'declare_collection', declaredAt: declared, confirm: true })).body.homeKit).toMatchObject({ status: 'awaiting_sample_return', declaredCollectionAt: declared });
     expect((await hk({ action: 'return', courier: 'dhl' })).status).toBe(422); // tracking number needed for a courier
@@ -257,7 +259,7 @@ describe('laboratory: permanent Kit QR, questionnaire, no consent, lab isolation
     await o.c.post(`/me/registrations/${o.reg.id}/consent/changes`, { item: 'C2', value: false, confirm: true });
     const blocked = (await act(lab.c, '/lab', 'start_analysis', 'received_by_laboratory')).body;
     expect(blocked.error.code).toBe('PROCESSING_NOT_PERMITTED');
-    expect(JSON.stringify(blocked)).not.toMatch(/C2|consent|withdraw/i);
+    expect(JSON.stringify(blocked)).not.toMatch(/"C2"|consent|withdraw/i); // quoted: the random request id may contain c2
   });
 
   it('a skipped lifestyle questionnaire is shown as skipped, never invented', async () => {
@@ -265,7 +267,7 @@ describe('laboratory: permanent Kit QR, questionnaire, no consent, lab isolation
     const sid = o.v.collectionSessionId;
     await staff.c.post(`/staff/collection-sessions/${sid}/identity/dev`, { outcome: 'verified' });
     await check(staff.c, sid, { subject: 'guardian', fullName: 'Fatimah Al-Harbi', relationshipConfirmed: true });
-    const done = await collect(staff.c, (await staff.c.get(`/staff/collection-sessions/${sid}`)).body, { collectionArea: 'other' });
+    const done = await collect(staff.c, (await staff.c.get(`/staff/collection-sessions/${sid}`)).body, { collectionArea: 'other', collectionAreaNote: 'Nape, scalp end marked' });
     expect(done.status).toBe(200);
     await staff.c.post('/staff/samples/action', { code: o.kit.qr, action: 'package', expectedStatus: 'collected', idempotencyKey: randomUUID() });
     await staff.c.post('/staff/samples/action', { code: o.kit.qr, action: 'ready_for_dispatch', expectedStatus: 'packaged', idempotencyKey: randomUUID() });

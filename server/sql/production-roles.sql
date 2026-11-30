@@ -78,6 +78,8 @@ GRANT SELECT, INSERT, UPDATE ON consent_pack_versions TO traced_app;
 GRANT SELECT, INSERT ON order_consents, consent_choice_events, questionnaire_answers TO traced_app;
 -- Phase 9 Milestone 4 (0020): payment, home visit, home kit and data-rights records are append-only.
 GRANT SELECT, INSERT ON order_payment_events, home_visit_events, home_kit_events, data_rights_requests, data_rights_events TO traced_app;
+-- Milestone 4 corrections (0021): unfinished order drafts are replaced and deleted by the application.
+GRANT SELECT, INSERT, UPDATE, DELETE ON order_drafts TO traced_app;
 
 -- 3. Rows the code deletes by design: expired rate-limit windows, replaced recovery codes,
 --    removed role grants.

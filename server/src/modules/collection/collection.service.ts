@@ -247,7 +247,7 @@ export async function recordDevVerification(deps: Deps, staff: SessionInfo, sess
  * session and unchanged patient, and the complete checklist of the current instructions.
  */
 export async function confirmCollection(
-  deps: Deps, staff: SessionInfo, sessionId: string, input: { instructionsId: string; checklist: string[]; collectionArea?: 'back_of_head' | 'other' }, meta: AuditMeta,
+  deps: Deps, staff: SessionInfo, sessionId: string, input: { instructionsId: string; checklist: string[]; collectionArea?: 'back_of_head' | 'other'; collectionAreaNote?: string }, meta: AuditMeta,
 ): Promise<{ trackingId: string; status: 'sample_collected'; collectedAt: string; branch: BranchView; sample: { id: string; sampleId: string } }> {
   try {
     return await withTx(deps.db, async (tx) => {
@@ -296,6 +296,7 @@ export async function confirmCollection(
         const g = await guardianVerification(tx, s.id, reg.id);
         if (g === 'pending' || g === 'failed') throw new AppError(409, 'GUARDIAN_NOT_VERIFIED', 'Verify the parent or legal guardian before collecting the sample.');
         if (!input.collectionArea) throw new AppError(422, 'COLLECTION_AREA_REQUIRED', 'Record the area of collection.');
+        if (input.collectionArea === 'other' && (input.collectionAreaNote?.trim().length ?? 0) < 2) throw new AppError(422, 'COLLECTION_AREA_NOTE_REQUIRED', 'Describe the other area of collection.');
       }
 
       const instructions = (await currentInstructions(tx, deps.config)).find((i) => i.id === input.instructionsId);
@@ -310,9 +311,10 @@ export async function confirmCollection(
       // registration lock), its own QR token and its initial custody event, in this transaction.
       const code = await allocateSampleCode(tx, reg.id, reg.tracking_id);
       const sample = await tx.query<{ id: string; collected_at: Date }>(
-        `INSERT INTO samples (registration_id, branch_id, collected_by, collection_session_id, identity_verification_id, instructions_id, checklist, sample_seq, sample_code, collection_area)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id, collected_at`,
-        [reg.id, s.branch_id, staff.userId, s.id, verification.id, instructions.id, JSON.stringify(given), code.seq, code.code, input.collectionArea ?? null],
+        `INSERT INTO samples (registration_id, branch_id, collected_by, collection_session_id, identity_verification_id, instructions_id, checklist, sample_seq, sample_code, collection_area, collection_area_note)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id, collected_at`,
+        [reg.id, s.branch_id, staff.userId, s.id, verification.id, instructions.id, JSON.stringify(given), code.seq, code.code, input.collectionArea ?? null,
+          input.collectionArea === 'other' ? input.collectionAreaNote!.trim().slice(0, 200) : null],
       );
       const sampleRowId = sample.rows[0]!.id;
       // Package 2C: the order's linked kit goes with this sample and is consumed (never reused).

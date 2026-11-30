@@ -12,7 +12,7 @@ import { primaryRole } from '../../context.ts';
 import { withTx, type Queryable } from '../../db/pool.ts';
 import { AppError, Errors } from '../../lib/errors.ts';
 import { audit } from '../audit/audit.service.ts';
-import { consentState, orderChecks, readAnswers, type OrderChecks } from '../consents/pack.ts';
+import { consentState, orderChecks, readAnswers, saveAnswers, type OrderChecks } from '../consents/pack.ts';
 import { activeLisId, patientInitials } from '../identifiers/identifiers.service.ts';
 import { resolveKit } from '../identifiers/kits.ts';
 import { activeKit } from '../identifiers/kit-link.ts';
@@ -424,6 +424,7 @@ export async function staffOrderIndicators(db: Queryable, registrationId: string
     indicators: {
       mandatoryConsent: { status: consentIndicator, given: consent ? required.filter((k) => consent.items[k].value).length : null, total: consent ? 4 : null },
       requiredQuestionnaire: (q ? (q.sampleComplete ? 'completed' : 'incomplete') : 'not_applicable') as Indicator,
+      residenceSection: (q ? (q.residence ? 'completed' : 'incomplete') : 'not_applicable') as Indicator,
       optionalQuestionnaire: (q ? q.lifestyle : 'not_applicable') as Indicator,
       guardianAuthorization: (consent ? (consent.signer.role === 'guardian' ? 'completed' : 'not_applicable') : 'not_applicable') as Indicator,
       guardianVerification: guardianV,
@@ -444,7 +445,7 @@ async function readAnswersStatus(db: Queryable, registrationId: string) {
     `SELECT DISTINCT ON (section) section, complete FROM questionnaire_answers WHERE registration_id = $1 ORDER BY section, id DESC`, [registrationId])).rows;
   const s = rows.find((x) => x.section === 'sample');
   const l = rows.find((x) => x.section === 'lifestyle');
-  return { sampleComplete: Boolean(s?.complete), lifestyle: !l ? 'skipped' : l.complete ? 'completed' : 'partial' };
+  return { sampleComplete: Boolean(s?.complete), residence: Boolean(rows.find((x) => x.section === 'residence')), lifestyle: !l ? 'skipped' : l.complete ? 'completed' : 'partial' };
 }
 
 // ---- Customer order progress (own orders) ---------------------------------------------------------------------------
@@ -473,4 +474,27 @@ export async function customerOrderProgress(deps: Deps, registrationId: string) 
     laboratory: received ? { receivedAt: iso(received.occurred_at), status: sample!.status } : null,
     reportAvailable: sample?.status === 'report_available',
   };
+}
+
+/**
+ * Source rule (Part C §1): with hair products in the last 48 hours the sample is not taken. Passing time alone never
+ * clears it: authorised staff record a reassessment (the customer confirms at the branch) as a NEW, append-only
+ * version of section 1 (the original answer stays). Staff never read the answers: the server copies them and changes
+ * only this item.
+ */
+export async function reassessHairProducts(deps: Deps, actor: SessionInfo, sessionId: string, meta: AuditMeta) {
+  return withTx(deps.db, async (tx) => {
+    const s = (await tx.query<{ registration_id: string; staff_user_id: string; completed_at: Date | null; expired: boolean; branch_id: string }>(
+      'SELECT registration_id, staff_user_id, completed_at, (expires_at <= now()) AS expired, branch_id FROM collection_sessions WHERE id = $1', [sessionId])).rows[0];
+    if (!s || s.staff_user_id !== actor.userId) throw Errors.notFound();
+    if (s.completed_at || s.expired) throw conflict('SESSION_CLOSED', 'This scan is no longer open. Please scan again.');
+    if (!(await assignedBranch(tx, actor.userId, s.branch_id))) throw new AppError(403, 'BRANCH_NOT_AUTHORIZED', 'You are no longer assigned to this branch.');
+    const reg = (await tx.query<{ patient_id: string; pack: string | null }>(
+      'SELECT r.patient_id, oc.pack_version_id AS pack FROM registrations r LEFT JOIN order_consents oc ON oc.registration_id = r.id WHERE r.id = $1 FOR UPDATE OF r', [s.registration_id])).rows[0]!;
+    const cur = (await readAnswers(tx, deps, s.registration_id, ['sample'])).sample;
+    if (!cur || !reg.pack || cur.answers.hairProducts48h !== 'yes') throw conflict('NO_REASSESSMENT_NEEDED', 'This order has no hair-product restriction to reassess.');
+    await saveAnswers(tx, deps, { id: s.registration_id, patientId: reg.patient_id, packVersionId: reg.pack }, 'sample', { ...cur.answers, hairProducts48h: 'no' }, true, { userId: actor.userId, role: 'collection_staff' });
+    await audit(tx, { ...meta, action: 'questionnaire.hair_products_reassessed', outcome: 'success', targetType: 'registration', targetId: s.registration_id, metadata: { collectionSessionId: sessionId } });
+    return { reassessed: true };
+  });
 }

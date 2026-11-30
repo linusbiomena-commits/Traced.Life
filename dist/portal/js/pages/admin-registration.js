@@ -226,6 +226,14 @@ function consentPackCard(registrationId) {
           : tr(s1.treatmentOptions.no)],
         [s1text('hair_products_48h'), opt(s1.items, 'hair_products_48h', sample.hairProducts48h)],
       ]) : h('p', { class: 'p-muted' }, t('admin.pack.notAnswered'))) : h('p', { class: 'p-muted' }, t('admin.pack.noAccess')),
+      h('h3', { class: 'p-h3 p-mt-m' }, tr(q.residence.title)),
+      x.permissions.sample ? (x.residence ? dl([
+        [tr(q.residence.fields.country), `${tr(x.residence.country)} (${x.residence.country.code})`],
+        [tr(q.residence.fields.region), x.residence.region ? tr(x.residence.region) : '–'],
+        [tr(q.residence.fields.city), x.residence.city ? tr(x.residence.city) : '–'],
+        [tr(q.residence.fields.district), x.residence.district || '–'],
+        [t('admin.pack.geoVersion'), ltr(x.residence.geoVersion || '–')],
+      ]) : h('p', { class: 'p-muted' }, t('admin.pack.notAnswered'))) : h('p', { class: 'p-muted' }, t('admin.pack.noAccess')),
       h('h3', { class: 'p-h3 p-mt-m' }, tr(q.section2.title)),
       x.permissions.lifestyle ? (life && Object.keys(life).length
         ? dl(q.section2.items.map((i) => [`${i.key}. ${tr(i.text)}`, life[i.key] ? opt(q.section2.items, i.key, life[i.key]) : '–']))

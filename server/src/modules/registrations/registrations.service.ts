@@ -6,7 +6,7 @@ import { AppError } from '../../lib/errors.ts';
 import type { AuditMeta } from '../accounts/accounts.service.ts';
 import { audit } from '../audit/audit.service.ts';
 import { currentConsentDocuments } from '../consents/consents.service.ts';
-import { checkPackConsent, recordPackConsent, type ConsentPackInput, type PackVersion } from '../consents/pack.ts';
+import { checkPackConsent, normaliseLifestyle, normaliseResidence, normaliseSample, recordPackConsent, saveAnswers, type ConsentPackInput, type LifestyleAnswers, type PackVersion, type SampleAnswers } from '../consents/pack.ts';
 import { enqueueEmail } from '../mail/outbox.ts';
 import { issueCustomerQr } from '../qr/qr.service.ts';
 import { allocateTrackingId } from '../tracking/tracking.ts';
@@ -23,6 +23,8 @@ export type NewRegistration = {
   /** Package 2C (approved B2 values). Defaults to a Wareed branch collection. */
   collectionMethod?: 'wareed_branch' | 'wareed_home' | 'home_kit';
   homeKitHandover?: 'wareed_dropoff' | 'dhl' | 'aramex' | null;
+  /** Milestone 4 correction: with the consent pack the Part C questionnaire is part of the order (lifestyle may be null = skipped). */
+  questionnaire?: { sample: SampleAnswers; residence: Parameters<typeof normaliseResidence>[0]; lifestyle: LifestyleAnswers | null };
   saveToProfile: boolean;
 };
 
@@ -93,6 +95,15 @@ export async function createRegistration(
   const age = ageParts(input.patient.dateOfBirth, today)!;
   const method = input.collectionMethod ?? 'wareed_branch';
   checkCollectionMethod(method, input.homeKitHandover ?? null, age.years, input.contact.phone);
+  // The required questionnaire is validated BEFORE anything is stored: a direct API call cannot bypass it.
+  let answers: { sample: SampleAnswers; residence: ReturnType<typeof normaliseResidence>; lifestyle: { answers: LifestyleAnswers; complete: boolean } | null } | null = null;
+  if (deps.config.consentPack) {
+    if (!input.questionnaire) throw invalid('QUESTIONNAIRE_REQUIRED', 'Complete the required customer questionnaire before confirming the order.', { fields: [{ path: 'questionnaire', code: 'required' }] });
+    const residence = normaliseResidence(input.questionnaire.residence);
+    answers = { residence, sample: normaliseSample(input.questionnaire.sample, residence.country), lifestyle: input.questionnaire.lifestyle ? normaliseLifestyle(input.questionnaire.lifestyle) : null };
+  } else if (input.questionnaire) {
+    throw invalid('INVALID_CONSENTS', 'The consent pack is not enabled.');
+  }
   const print = fingerprint(input);
 
   return withTx(deps.db, async (tx) => {
@@ -159,6 +170,13 @@ export async function createRegistration(
         registrationId: id, trackingId: tracking.trackingId, userId: owner.userId, patientId, locale: owner.locale, relationship: input.relationship,
         ip: meta.ip ?? null, userAgent: meta.userAgent?.slice(0, 512) ?? null,
       });
+      // Order-specific questionnaire snapshot (encrypted; later profile changes never rewrite it). Lifestyle skipped = no row.
+      const reg = { id, patientId, packVersionId: pack.id };
+      const by = { userId: owner.userId, role: 'customer' as const };
+      await saveAnswers(tx, deps, reg, 'sample', answers!.sample, true, by);
+      await saveAnswers(tx, deps, reg, 'residence', answers!.residence, true, by);
+      if (answers!.lifestyle) await saveAnswers(tx, deps, reg, 'lifestyle', answers!.lifestyle.answers, answers!.lifestyle.complete, by);
+      await tx.query('DELETE FROM order_drafts WHERE user_id = $1', [owner.userId]);
     }
     if (input.saveToProfile) {
       await tx.query('UPDATE users SET full_name = $2, phone = COALESCE($3, phone) WHERE id = $1', [owner.userId, input.contact.fullName, input.contact.phone]); // an omitted mobile never erases the saved one

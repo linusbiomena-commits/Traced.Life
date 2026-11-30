@@ -172,6 +172,7 @@ export default async function render({ app }) {
         const res = await api('POST', `/staff/collection-sessions/${v.collectionSessionId}/collect`, {
           instructionsId: ins.id, checklist: checks.filter((c) => c.input.checked).map((c) => c.item.id),
           ...(area.value ? { collectionArea: area.value } : {}),
+          ...(area.value === 'other' ? { collectionAreaNote: areaNote.value.trim() } : {}),
         });
         doneStage(res.collection);
       } catch (err) {
@@ -184,13 +185,16 @@ export default async function render({ app }) {
     // Milestone 4: area of collection (Part C §1, staff field), recorded at collection.
     const area = h('select', { class: 'p-input', id: 'collection-area' }, h('option', { value: '' }, t('m4.area.choose')),
       h('option', { value: 'back_of_head' }, t('m4.area.back_of_head')), h('option', { value: 'other' }, t('m4.area.other')));
+    const areaNote = h('input', { class: 'p-input', id: 'collection-area-note', maxlength: 200, autocomplete: 'off' });
+    const areaNoteBox = h('div', { class: 'p-field p-mt-s', hidden: true }, h('label', { class: 'p-label', for: 'collection-area-note' }, t('m4.area.otherNote')), areaNote);
+    area.addEventListener('change', () => { areaNoteBox.hidden = area.value !== 'other'; if (area.value === 'other') areaNote.focus(); });
     const insCard = h('section', { class: 'p-card', 'aria-labelledby': 'ins-title' },
       h('div', { class: 'p-row p-row--between' }, h('h2', { class: 'p-h3', id: 'ins-title' }, t('scan.instructions')),
         ins.provisional ? h('span', { class: 'p-badge p-badge--warning' }, t('scan.notApproved')) : null),
       h('p', { class: 'p-muted p-small p-mt-s' }, ins.title, ' · ', t('scan.version', { v: ins.version })),
       h('ol', { class: 'p-steps-list p-mt-m' }, ins.steps.map((s) => h('li', {}, s))),
       h('fieldset', { class: 'p-mt-m' }, h('legend', {}, t('check.title')), h('div', { class: 'p-stack' }, checks.map((c) => c.row))),
-      h('div', { class: 'p-field p-mt-m' }, h('label', { class: 'p-label', for: 'collection-area' }, t('m4.area.label')), area),
+      h('div', { class: 'p-field p-mt-m' }, h('label', { class: 'p-label', for: 'collection-area' }, t('m4.area.label')), area), areaNoteBox,
       h('div', { class: 'p-mt-m' }, confirm, gate));
 
     mount(stage, status, details, orderCard(v), idCard, insCard, h('div', { class: 'p-actions' }, h('button', { type: 'button', class: 'p-btn p-btn--ghost', onclick: () => scanStage() }, t('scan.again'))));
@@ -213,12 +217,22 @@ export default async function render({ app }) {
     };
     const badge = (ok, text) => h('span', { class: `p-badge${ok === true ? '' : ok === false ? ' p-badge--warning' : ' p-badge--muted'}` }, text);
     const ind = (k) => t(`m4.ind.${k}`);
+    // Part C §1: the hair-product restriction is cleared only by an authorised reassessment (never by time).
+    const reassessBox = () => {
+      const c = nextId('re');
+      const input = h('input', { type: 'checkbox', id: c });
+      const btn = h('button', { type: 'button', class: 'p-btn p-btn--dark' }, t('m4.reassess.button'));
+      btn.addEventListener('click', () => { if (!input.checked) { input.focus(); return; } post(btn, 'hair-products-reassessment', { customerConfirmsNoProducts48h: true }, () => ['success', t('m4.reassess.done')]); });
+      return h('div', { class: 'p-review-section' }, h('h3', { class: 'p-h3' }, t('m4.reassess.title')), h('p', { class: 'p-muted p-small' }, t('m4.reassess.lead')),
+        h('label', { class: 'p-check', for: c }, input, h('span', {}, t('m4.reassess.confirm'))), h('div', { class: 'p-actions' }, btn));
+    };
     api('GET', `/staff/collection-sessions/${sid}/order`).then(({ order: o }) => {
       const i = o.indicators;
       const rows = [
         [t('m4.mandatory'), i.mandatoryConsent.status === 'not_applicable' ? ind('not_applicable')
           : `${i.mandatoryConsent.given}/${i.mandatoryConsent.total} ${ind(i.mandatoryConsent.status)}`, i.mandatoryConsent.status === 'completed' || i.mandatoryConsent.status === 'not_applicable'],
         [t('m4.requiredQ'), ind(i.requiredQuestionnaire), i.requiredQuestionnaire !== 'incomplete'],
+        ...(i.residenceSection ? [[t('m4.residenceQ'), ind(i.residenceSection), i.residenceSection !== 'incomplete']] : []),
         [t('m4.optionalQ'), i.optionalQuestionnaire === 'skipped' ? t('m4.skippedOk') : ind(i.optionalQuestionnaire), true],
         [t('m4.guardianAuth'), ind(i.guardianAuthorization), true],
         [t('m4.guardianVer'), ind(i.guardianVerification), i.guardianVerification === 'verified' || i.guardianVerification === 'not_applicable'],
@@ -282,6 +296,7 @@ export default async function render({ app }) {
           h('div', { class: 'p-actions' }, pDoc, pFirst, pLast, pMonth, pYear), pPhoto.wrap, h('div', { class: 'p-actions' }, pBtn)) : null,
         open && i.guardianVerification !== 'verified' && i.guardianVerification !== 'not_applicable' ? h('div', { class: 'p-review-section' }, h('h3', { class: 'p-h3' }, t('m4.guardianTitle')),
           h('p', { class: 'p-muted p-small' }, t('m4.guardianLead')), h('div', { class: 'p-actions' }, gDoc, gName), gRel.wrap, gPhoto.wrap, h('div', { class: 'p-actions' }, gBtn)) : null,
+        open && o.collection.blockedReasons.includes('HAIR_PRODUCTS_48H') ? reassessBox() : null,
         open && o.payment.status === 'unpaid' ? h('div', { class: 'p-review-section' }, h('h3', { class: 'p-h3' }, t('pay.title')), h('div', { class: 'p-actions' }, payRef, payBtn)) : null);
     }).catch((err) => mount(body, alertBox('error', errorMessage(err))));
     return h('section', { class: 'p-card', 'aria-labelledby': `${sid}-order-title` },

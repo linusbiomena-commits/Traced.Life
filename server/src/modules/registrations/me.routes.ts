@@ -13,8 +13,10 @@ import { requirePermission, requireSession, requireVerifiedEmail } from '../../m
 import { audit } from '../audit/audit.service.ts';
 import { currentConsentDocuments } from '../consents/consents.service.ts';
 import {
-  changeConsentItem, consentState, currentPackVersion, normaliseLifestyle, normaliseSample, orderChecks, packForForm, readAnswers, saveAnswers,
+  changeConsentItem, consentState, currentPackVersion, normaliseLifestyle, normaliseResidence, normaliseSample, orderChecks, packForForm, readAnswers, residenceText, saveAnswers,
 } from '../consents/pack.ts';
+import { hkdfSync } from 'node:crypto';
+import { decrypt, encrypt } from '../../lib/crypto.ts';
 import { withTx } from '../../db/pool.ts';
 import { getOwnRegistration, listActiveBranches, listOwnRegistrations } from './registrations.repo.ts';
 import { correctPatientForRegistration, createRegistration } from './registrations.service.ts';
@@ -60,6 +62,12 @@ export const registrationBody = z.strictObject({
   // Package 2C: collection method (approved B2 values) and the home-kit hand-over (B13).
   collectionMethod: z.enum(['wareed_branch', 'wareed_home', 'home_kit']).optional(),
   homeKitHandover: z.enum(['wareed_dropoff', 'dhl', 'aramex']).nullable().optional(),
+  // Milestone 4 correction: the Part C questionnaire is completed in the order wizard (required with the consent pack).
+  questionnaire: z.strictObject({
+    sample: z.strictObject({ postalCode: z.string().max(20), hairTreatments4w: z.union([z.strictObject({ answer: z.literal('no') }), z.strictObject({ answer: z.literal('yes'), kinds: z.array(z.enum(['dye', 'henna', 'bleach', 'keratin'])).min(1).max(4) })]), hairProducts48h: z.enum(['no', 'yes']) }),
+    residence: z.strictObject({ country: z.string().max(2), regionId: z.string().max(8).nullable().optional(), regionText: z.string().max(200).nullable().optional(), cityId: z.string().max(60).nullable().optional(), cityText: z.string().max(200).nullable().optional(), district: z.string().max(200).nullable().optional() }),
+    lifestyle: z.record(z.string().regex(/^Q(10|[1-9])$/), z.string().max(40).nullable()).nullable(),
+  }).optional(),
   saveToProfile: z.boolean().default(true),
 });
 
@@ -164,6 +172,23 @@ export function meRoutes(deps: Deps) {
               (SELECT count(*)::int FROM registrations r WHERE r.patient_id = p.id) AS orders
          FROM patients p WHERE p.account_user_id = $1 ORDER BY (p.relationship = 'self') DESC, p.first_name, p.last_name LIMIT 50`, [c.get('session')!.userId]);
     return c.json({ items: rows.map((p) => ({ id: p.id, relationship: p.relationship, firstName: p.first_name, lastName: p.last_name, dateOfBirth: p.dob, gender: p.gender, orders: p.orders })) });
+  });
+
+  // Milestone 4 correction: reuse (confirm or correct) the residence saved with this person's latest order.
+  // Read only from the caller's own records; each new order still stores its own snapshot.
+  r.get('/patients/:id/last-residence', ...canRead, async (c) => {
+    const id = c.req.param('id');
+    if (!z.uuid().safeParse(id).success) throw Errors.notFound();
+    const reg = (await db.query<{ id: string }>(
+      `SELECT r.id FROM registrations r JOIN patients p ON p.id = r.patient_id
+        WHERE p.id = $1 AND p.account_user_id = $2
+          AND EXISTS (SELECT 1 FROM questionnaire_answers qa WHERE qa.registration_id = r.id AND qa.section = 'residence')
+        ORDER BY r.created_at DESC LIMIT 1`, [id, c.get('session')!.userId])).rows[0];
+    if (!reg) return c.json({ residence: null, postalCode: null });
+    const a = await readAnswers(db, deps, reg.id, ['sample', 'residence']);
+    const res = a.residence?.answers ?? null;
+    return c.json({ residence: res ? { country: res.country, regionId: res.regionId, regionText: res.regionText, cityId: res.cityId, cityText: res.cityText, district: res.district } : null,
+      postalCode: a.sample?.answers.postalCode ?? null });
   });
 
   r.get('/registrations', ...canRead, async (c) => {
@@ -294,8 +319,8 @@ export function meRoutes(deps: Deps) {
 
   r.get('/registrations/:id/questionnaire', ...canRead, async (c) => {
     const reg = await ownPackOrder(c);
-    const answers = await readAnswers(db, deps, reg.id, ['sample', 'lifestyle']);
-    await audit(db, { ...actorFrom(c), action: 'questionnaire.viewed', outcome: 'success', targetType: 'registration', targetId: reg.id, fieldsAccessed: ['questionnaire.sample', 'questionnaire.lifestyle'] });
+    const answers = await readAnswers(db, deps, reg.id, ['sample', 'lifestyle', 'residence']);
+    await audit(db, { ...actorFrom(c), action: 'questionnaire.viewed', outcome: 'success', targetType: 'registration', targetId: reg.id, fieldsAccessed: ['questionnaire.sample', 'questionnaire.lifestyle', 'questionnaire.residence'] });
     return c.json({ answers, checks: await orderChecks(db, reg.id), editable: reg.status === 'awaiting_sample_collection' || reg.status === 'registration_completed' });
   });
 
@@ -306,6 +331,7 @@ export function meRoutes(deps: Deps) {
   const answersBody = z.discriminatedUnion('section', [
     z.strictObject({ section: z.literal('sample'), answers: z.strictObject({ postalCode: z.string().max(20), hairTreatments4w: treatments, hairProducts48h: z.enum(['no', 'yes']) }) }),
     z.strictObject({ section: z.literal('lifestyle'), answers: z.record(z.string().regex(/^Q(10|[1-9])$/), z.string().max(40).nullable()) }),
+    z.strictObject({ section: z.literal('residence'), answers: z.strictObject({ country: z.string().max(2), regionId: z.string().max(8).nullable().optional(), regionText: z.string().max(200).nullable().optional(), cityId: z.string().max(60).nullable().optional(), cityText: z.string().max(200).nullable().optional(), district: z.string().max(200).nullable().optional() }) }),
   ]);
   r.put('/registrations/:id/questionnaire', ...canRead, async (c) => {
     const s = c.get('session')!;
@@ -316,8 +342,11 @@ export function meRoutes(deps: Deps) {
     }
     await enforceRateLimit(db, { key: `questionnaire:user:${s.userId}`, limit: 60, windowSeconds: 3600 });
     await currentPackVersion(db); // the pack text must still be the stored one
+    // The postal code (section 1) is validated for the order's residence country (one postal code field).
+    const country = (await readAnswers(db, deps, reg.id, ['residence'])).residence?.answers.country ?? 'SA';
     const [answers, complete] = body.section === 'sample'
-      ? [normaliseSample(body.answers), true] as const
+      ? [normaliseSample(body.answers, country), true] as const
+      : body.section === 'residence' ? [normaliseResidence(body.answers), true] as const
       : (() => { const l = normaliseLifestyle(body.answers); return [l.answers, l.complete] as const; })();
     await withTx(db, async (tx) => {
       await tx.query('SELECT 1 FROM registrations WHERE id = $1 FOR UPDATE', [reg.id]);
@@ -327,7 +356,29 @@ export function meRoutes(deps: Deps) {
         metadata: { section: body.section, complete }, fieldsAccessed: [`questionnaire.${body.section}`],
       });
     });
-    return c.json({ answers: await readAnswers(db, deps, reg.id, ['sample', 'lifestyle']), checks: await orderChecks(db, reg.id) });
+    return c.json({ answers: await readAnswers(db, deps, reg.id, ['sample', 'lifestyle', 'residence']), checks: await orderChecks(db, reg.id) });
+  });
+
+  // Milestone 4 correction: an unfinished order survives a refresh as an encrypted server-side draft (never URLs or browser storage).
+  const draftKey = () => Buffer.from(hkdfSync('sha256', deps.config.dataEncryptionKey, Buffer.alloc(0), 'traced/order-draft/v1', 32));
+  r.get('/order-draft', ...canCreate, async (c) => {
+    const s = c.get('session')!;
+    const row = (await db.query<{ data_enc: string; updated_at: Date }>('SELECT data_enc, updated_at FROM order_drafts WHERE user_id = $1', [s.userId])).rows[0];
+    return c.json({ draft: row ? { data: JSON.parse(decrypt(draftKey(), row.data_enc, `order_draft:${s.userId}`)), updatedAt: row.updated_at.toISOString() } : null });
+  });
+  r.put('/order-draft', ...canCreate, async (c) => {
+    const s = c.get('session')!;
+    const body = await parseBody(c, z.strictObject({ data: z.record(z.string(), z.unknown()) }));
+    const json = JSON.stringify(body.data);
+    if (json.length > 100_000) throw new AppError(413, 'DRAFT_TOO_LARGE', 'The draft is too large.');
+    await enforceRateLimit(db, { key: `order_draft:user:${s.userId}`, limit: 300, windowSeconds: 3600 });
+    await db.query(`INSERT INTO order_drafts (user_id, data_enc) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET data_enc = EXCLUDED.data_enc, updated_at = now()`,
+      [s.userId, encrypt(draftKey(), json, `order_draft:${s.userId}`)]);
+    return c.json({ saved: true });
+  });
+  r.delete('/order-draft', ...canCreate, async (c) => {
+    await db.query('DELETE FROM order_drafts WHERE user_id = $1', [c.get('session')!.userId]);
+    return c.json({ deleted: true });
   });
 
   return r;

@@ -1,17 +1,22 @@
-// Phase 9 Milestone 2 (restricted pilot): customer consent pack LBM-TRC-CON-001, DRAFT revision r1.
+// Phase 9 (restricted pilot): customer consent pack LBM-TRC-CON-001 (internal revision record kept server-side; no draft banner shown to customers).
 // Renders the pack text exactly as served by the API (Part A notice, Part B consent form, Part C questionnaire),
 // in the page language. Never preselects an optional choice.
 import { api } from '../core/api.js';
 import { h, mount, nextId } from '../core/dom.js';
 import { formatDateTime, lang, t } from '../core/i18n.js';
 import { alertBox, choiceGroup, errorMessage, field, setBusy, validate } from '../core/ui.js';
+import { requiredQuestionnaire } from './questionnaire-steps.js';
 
-/** Picks the page language from a bilingual text { en, ar }. */
-export const tx = (o) => (o ? (lang === 'ar' ? o.ar : o.en) : '');
-
-export function draftBanner(pack) {
-  return alertBox('warning', t('pack.draftTitle', { v: pack.version }), t('pack.draftBody', { source: pack.sourceVersion }));
-}
+const PRESENT = [[/\(Part A\)/g, '(section 2)'], [/\(الجزء أ\)/g, '(القسم 2)']];
+/** Picks the page language from a bilingual text { en, ar }; customer-facing numbering for cross-references (r2-1). */
+export const tx = (o) => {
+  if (!o) return '';
+  let s = lang === 'ar' ? o.ar : o.en;
+  for (const [re, to] of PRESENT) s = s.replace(re, to);
+  return s;
+};
+/** Customer-facing section titles (r2-1): 1. Consent form, 2. Privacy Notice, 3. Customer questionnaire. */
+export const TITLE = { consent: () => t('pack.title.consent'), notice: () => t('pack.title.notice'), questionnaire: () => t('pack.title.questionnaire') };
 
 /** Part A, block by block (headings, numbered paragraphs, lettered lists, tables). */
 export function renderNotice(notice) {
@@ -31,19 +36,19 @@ export function renderNotice(notice) {
 
 /** The privacy notice in a collapsible panel with a print button ("keep a copy"). */
 export function noticePanel(pack, { open = false } = {}) {
-  const body = h('div', { class: 'p-consent-text p-pack-notice', tabindex: '0', role: 'region', 'aria-label': tx(pack.privacyNotice.title) }, renderNotice(pack.privacyNotice));
+  const body = h('div', { class: 'p-consent-text p-pack-notice', tabindex: '0', role: 'region', 'aria-label': TITLE.notice() }, renderNotice(pack.privacyNotice));
   const print = h('button', { type: 'button', class: 'p-linkbtn' }, t('pack.printNotice'));
   print.addEventListener('click', () => {
     const w = window.open('', '_blank', 'noopener=no');
     if (!w) return;
-    w.document.title = tx(pack.privacyNotice.title);
+    w.document.title = TITLE.notice();
     w.document.documentElement.lang = lang;
     w.document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
-    w.document.body.append(h('p', {}, t('pack.draftTitle', { v: pack.version })), h('h1', {}, tx(pack.privacyNotice.title)), ...renderNotice(pack.privacyNotice).map((n) => n.cloneNode(true)));
+    w.document.body.append(h('h1', {}, TITLE.notice()), ...renderNotice(pack.privacyNotice).map((n) => n.cloneNode(true)));
     w.print();
   });
   return h('details', { class: 'p-pack-details', open: open || undefined },
-    h('summary', {}, tx(pack.privacyNotice.title)),
+    h('summary', {}, TITLE.notice()),
     h('p', { class: 'p-muted p-small p-mt-s' }, t('pack.arabicPrevails')),
     body, h('div', { class: 'p-actions' }, print));
 }
@@ -114,8 +119,7 @@ export function packConsentStep(pack, saved, ctx) {
   const sign = field({ label: t('pack.signLabel'), name: 'signature', value: saved?.signatureName ?? '', maxlength: 200, autocomplete: 'off', hint: t('pack.signHint', { name: ctx.signerName }) });
 
   const wrap = h('div', {},
-    draftBanner(pack),
-    h('h2', { class: 'p-h2 p-mt-m' }, tx(form.title)),
+    h('h2', { class: 'p-h2' }, TITLE.consent()),
     h('p', { class: 'p-muted' }, tx(form.intro)),
     h('h3', { class: 'p-h3 p-mt-m' }, tx(form.keyFactsTitle)),
     h('ul', { class: 'p-pack-list p-mt-s' }, form.keyFacts.map((k) => h('li', {}, h('span', { class: 'p-pack-label' }, lang === 'ar' ? k.labelAr : k.label), ' ', tx(k.text)))),
@@ -167,7 +171,6 @@ export function packConsentStep(pack, saved, ctx) {
 export function packReviewRows(pack, v) {
   const f = pack.consentForm;
   return [
-    [t('pack.version'), `${pack.reference} ${pack.version} (${t('pack.draft')})`],
     ...f.required.map((c) => [`${c.key} · ${tx(c.title)}`, t('reg.accepted')]),
     ...f.optional.map((o) => [`${o.key} · ${tx(o.title)}`, v.optional[o.key] ? tx(f.yes) : tx(f.no)]),
     [tx(f.declarationTitle), t('reg.accepted')],
@@ -207,7 +210,6 @@ export async function consentCard(regId, pack) {
         action);
     });
     mount(holder,
-      draftBanner(pack),
       h('dl', { class: 'p-dl' },
         h('dt', {}, t('pack.version')), h('dd', {}, `${consent.packReference} ${consent.packVersion}`),
         h('dt', {}, t('pack.signedOn')), h('dd', {}, formatDateTime(consent.signedAt)),
@@ -232,53 +234,28 @@ export async function consentCard(regId, pack) {
     h('h2', { class: 'p-h2', id: 'pack-consent-title' }, t('pack.consentCard')), status, h('div', { class: 'p-mt-m' }, holder));
 }
 
-export function questionnaireCard(regId, pack) {
+export function questionnaireCard(regId, pack, ctx = {}) {
   const q = pack.questionnaire;
   const holder = h('div', {}, h('p', { class: 'p-muted' }, t('app.loading')));
   const status = h('div', { 'aria-live': 'polite' });
 
-  function sampleForm(cur, editable) {
-    const s1 = q.section1;
+  function sampleForm(answers, editable) {
     const summary = h('div');
-    const postal = field({ label: tx(s1.items.find((i) => i.key === 'postal_code').text), name: 'postal-code', value: cur?.postalCode ?? '', inputmode: 'numeric', maxlength: 10, autocomplete: 'postal-code', dir: 'ltr' });
-    const treat = choiceGroup({
-      legend: tx(s1.items.find((i) => i.key === 'hair_treatments_4w').text), name: 'treat', inline: true, value: cur?.hairTreatments4w?.answer ?? null,
-      options: [{ value: 'no', label: tx(s1.treatmentOptions.no) }, { value: 'yes', label: tx(s1.treatmentOptions.yes) }],
-    });
-    const kinds = s1.treatmentOptions.kinds.map((k) => {
-      const id = nextId(k.value);
-      const input = h('input', { type: 'checkbox', id, value: k.value, checked: cur?.hairTreatments4w?.kinds?.includes(k.value) || undefined });
-      return { input, wrap: h('label', { class: 'p-check', for: id }, input, h('span', {}, tx(k.text))) };
-    });
-    const kindError = h('p', { class: 'p-error', hidden: true });
-    const kindBox = h('div', { class: 'p-choices p-choices--inline p-mt-s', hidden: treat.value !== 'yes' }, kinds.map((k) => k.wrap));
-    const kindField = { input: kinds[0].input, label: t('pack.q.treatKinds'), setError(m) { kindError.textContent = m; kindError.hidden = false; }, clearError() { kindError.hidden = true; } };
-    treat.onChange((v) => { kindBox.hidden = v !== 'yes'; });
-    const productsItem = s1.items.find((i) => i.key === 'hair_products_48h');
-    const products = choiceGroup({ legend: tx(productsItem.text), name: 'products48', value: cur?.hairProducts48h ?? null, options: productsItem.options.map((o) => ({ value: o.value, label: tx(o.text) })) });
+    const comp = requiredQuestionnaire(pack, { sample: answers.sample?.answers ?? null, residence: answers.residence?.answers ?? null }, ctx);
     const save = h('button', { type: 'submit', class: 'p-btn p-btn--dark' }, t('pack.q.save'));
-    const form = h('form', { novalidate: true }, summary,
-      h('p', { class: 'p-muted p-small' }, tx(s1.intro)),
-      h('p', { class: 'p-small p-mt-s' }, t('pack.q.fromRecord')),
-      postal.wrap, h('div', { class: 'p-mt-m' }, treat.wrap), kindBox, kindError, h('div', { class: 'p-mt-m' }, products.wrap),
-      editable ? h('div', { class: 'p-actions' }, save) : null);
-    if (!editable) form.querySelectorAll('input').forEach((i) => { i.disabled = true; });
+    const form = h('form', { novalidate: true }, summary, comp.wrap, editable ? h('div', { class: 'p-actions' }, save) : null);
+    if (!editable) form.querySelectorAll('input, select').forEach((i) => { i.disabled = true; });
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const chosen = kinds.filter((k) => k.input.checked).map((k) => k.input.value);
-      const digits = postal.input.value.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/\s/g, '');
-      if (!validate(summary, [
-        [postal, /^\d{5}$/.test(digits) ? null : t('pack.v.postal')],
-        [treat, treat.value ? null : t('v.requiredChoice')],
-        [kindField, treat.value !== 'yes' || chosen.length ? null : t('pack.v.treatKinds')],
-        [products, products.value ? null : t('v.requiredChoice')],
-      ])) return;
+      if (!comp.check(summary)) return;
+      const v = comp.value();
       setBusy(save, true, t('common.saving'));
       try {
-        const res = await api('PUT', `/me/registrations/${regId}/questionnaire`, { section: 'sample', answers: {
-          postalCode: digits, hairTreatments4w: treat.value === 'yes' ? { answer: 'yes', kinds: chosen } : { answer: 'no' }, hairProducts48h: products.value } });
+        // Residence first: the postal code is validated for the residence country.
+        await api('PUT', `/me/registrations/${regId}/questionnaire`, { section: 'residence', answers: v.residence });
+        const res = await api('PUT', `/me/registrations/${regId}/questionnaire`, { section: 'sample', answers: v.sample });
         draw(res, true);
-        mount(status, alertBox(res.checks.hairProducts48h ? 'warning' : 'success', res.checks.hairProducts48h ? t('pack.q.products48Warn') : t('pack.saved')));
+        mount(status, alertBox(res.checks.hairProducts48h ? 'warning' : 'success', res.checks.hairProducts48h ? t('pack.q.products48Title') : t('pack.saved'), res.checks.hairProducts48h ? t('pack.q.products48Order') : null));
       } catch (err) {
         setBusy(save, false);
         mount(status, alertBox('error', errorMessage(err)));
@@ -319,17 +296,15 @@ export function questionnaireCard(regId, pack) {
   let editable = false;
   function draw(res, keepEditable) {
     if (!keepEditable) editable = res.editable;
-    const sample = res.answers.sample;
     mount(holder,
       res.checks.sampleQuestionnaire === 'missing' ? alertBox('info', null, t('pack.q.sampleNeeded')) : null,
-      res.checks.hairProducts48h ? alertBox('warning', null, t('pack.q.products48Warn')) : null,
-      h('h3', { class: 'p-h3' }, tx(q.section1.title)),
-      sampleForm(sample?.answers, editable),
-      h('h3', { class: 'p-h3 p-mt-l' }, tx(q.section2.title)),
+      res.checks.hairProducts48h ? alertBox('warning', t('pack.q.products48Title'), t('pack.q.products48Order')) : null,
+      sampleForm(res.answers, editable),
+      h('div', { class: 'p-mt-l' }),
       lifestyleForm(res.answers.lifestyle?.answers, editable),
       editable ? null : h('p', { class: 'p-muted p-small p-mt-s' }, t('pack.q.locked')));
   }
   api('GET', `/me/registrations/${regId}/questionnaire`).then((r) => draw(r), (err) => mount(holder, alertBox('error', errorMessage(err))));
   return h('section', { class: 'p-card', 'aria-labelledby': 'pack-q-title' },
-    h('h2', { class: 'p-h2', id: 'pack-q-title' }, tx(q.title)), status, h('div', { class: 'p-mt-m' }, holder));
+    h('h2', { class: 'p-h2', id: 'pack-q-title' }, TITLE.questionnaire()), status, h('div', { class: 'p-mt-m' }, holder));
 }

@@ -264,6 +264,7 @@ fieldset[aria-invalid="true"] .p-choice { border-color: var(--color-error); }
 /* spacing helpers (no inline styles: the portal CSP forbids them) */
 .p-mt-s { margin-top: .75rem; }
 .p-mt-m { margin-top: 1.25rem; }
+.p-mt-l { margin-top: 2rem; }
 
 /* Headings/main receive programmatic focus for screen readers; no visible ring for that. */
 h1[tabindex="-1"]:focus, main[tabindex="-1"]:focus { box-shadow: none; outline: none; }

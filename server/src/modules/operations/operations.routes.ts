@@ -11,7 +11,7 @@ import { audit } from '../audit/audit.service.ts';
 import { patientInitials } from '../identifiers/identifiers.service.ts';
 import { PART_D } from '../../content/consent-pack/lbm-trc-con-001-v1.0-r1.ts';
 import {
-  assignHomeKit, customerOrderProgress, homeKitState, homeVisitState, paymentStatus, receiveReturnedHomeKit, recordHomeKitAdmin, recordHomeKitCustomer,
+  assignHomeKit, customerOrderProgress, reassessHairProducts, homeKitState, homeVisitState, paymentStatus, receiveReturnedHomeKit, recordHomeKitAdmin, recordHomeKitCustomer,
   recordHomeVisit, recordPayment, staffHomeVisits, staffIdentityCheck,
 } from './operations.service.ts';
 import { adminRequest, adminRequests, ownRequests, REQUEST_KINDS, resolveRequest, submitRequest } from './data-rights.ts';
@@ -59,6 +59,12 @@ export function staffOperationRoutes(deps: Deps) {
     }));
     await enforceRateLimit(db, { key: `identity_check:user:${c.get('session')!.userId}`, limit: 15, windowSeconds: 3600 });
     return c.json(await staffIdentityCheck(deps, c.get('session')!, id, body, actorFrom(c)));
+  });
+
+  // Part C §1: authorised reassessment of the 48-hour hair-product restriction (customer confirms at the branch).
+  r.post('/collection-sessions/:id/hair-products-reassessment', collect, async (c) => {
+    await parseBody(c, z.strictObject({ customerConfirmsNoProducts48h: z.literal(true) }));
+    return c.json(await reassessHairProducts(deps, c.get('session')!, idParam(c), actorFrom(c)));
   });
 
   r.post('/collection-sessions/:id/payment', requirePermission(deps, 'collection.scan', 'payment.record'), async (c) => {

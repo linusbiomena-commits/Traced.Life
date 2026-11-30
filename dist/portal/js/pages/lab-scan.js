@@ -126,6 +126,7 @@ export default async function render({ app }) {
       h('h3', { class: 'p-h3' }, `A · ${tr(q.sectionA.title)}`),
       q.collectionMode === 'customer_declared' ? alertBox('info', null, t('m4.lab.declared')) : null,
       h('dl', { class: 'p-dl p-mt-s' }, q.sectionA.items.map(item)),
+      q.residence ? [h('h3', { class: 'p-h3 p-mt-m' }, tr(q.residence.title)), h('dl', { class: 'p-dl p-mt-s' }, q.residence.items.map(item))] : null,
       h('h3', { class: 'p-h3 p-mt-m' }, `B · ${tr(q.sectionB.title)}`, ' ', h('span', { class: 'p-badge p-badge--muted' }, t(`m4.lab.lifestyle.${q.sectionB.status}`))),
       h('dl', { class: 'p-dl p-mt-s' }, q.sectionB.items.map(item)),
       h('p', { class: 'p-small p-muted p-mt-s' }, t('m4.lab.readOnly')));

@@ -7,9 +7,14 @@ import {
 } from '../core/rules.js';
 import { alertBox, birthMonthField, choiceGroup, errorMessage, field, setBusy, validate } from '../core/ui.js';
 import { branchName, isCustomer } from './common.js';
-import { packConsentStep, packReviewRows } from './consent-pack.js';
+import { noticePanel, packConsentStep, packReviewRows, TITLE } from './consent-pack.js';
+import { lifestyleQuestionnaire, lifestyleStatus, requiredQuestionnaire, residenceSummary } from './questionnaire-steps.js';
 
-const TOTAL = 5;
+// Named steps. Consent-pack mode (Milestone 4 correction): privacy notice first, then the person, contact, collection,
+// consent + signature, the REQUIRED questionnaire (section 1 + current residence), the OPTIONAL lifestyle questions
+// (answer or skip), then review. Legacy mode is unchanged.
+const LEGACY_STEPS = ['who', 'patient', 'contact', 'collection', 'consent', 'review'];
+const PACK_STEPS = ['notice', 'who', 'patient', 'contact', 'collection', 'consent', 'questionnaire', 'lifestyle', 'review'];
 
 export default async function render({ app, session }) {
   if (!isCustomer(session)) {
@@ -35,7 +40,7 @@ export default async function render({ app, session }) {
 
   // All answers live in memory only (not in storage), and leave with the page.
   const state = {
-    step: 1,
+    step: null,
     relationship: null,
     patient: { firstName: '', lastName: '', dateOfBirth: '', gender: null },
     contact: { fullName: config.profile.fullName || '', phone: config.profile.phone ? formatSaudiMobile(config.profile.phone) : '' },
@@ -45,6 +50,9 @@ export default async function render({ app, session }) {
     pack: null, // Phase 9 Milestone 2: the signed consent pack choices (pilot)
     collectionMethod: 'wareed_branch', // Package 2C (approved B2 values)
     homeKitHandover: null,
+    q: { sample: null, residence: null, lifestyle: null, lifestyleSkipped: false }, // Part C questionnaire (pack mode)
+    noticeRead: false,
+    savedPersonId: null,
     idempotencyKey: newIdempotencyKey(), // kept for retries so a resubmission can't duplicate
     submitted: false,
     dirty: false,
@@ -60,27 +68,35 @@ export default async function render({ app, session }) {
   const container = h('div', { class: 'p-medium' });
   mount(app, container);
 
-  const stepTitles = () => [
-    t('reg.step1'),
-    state.relationship === 'child' ? t('reg.step2Child') : t('reg.step2'),
-    t('reg.step3'),
-    t('reg.step4'),
-    t('reg.step5'),
-  ];
+  const packMode = () => config.consentMode === 'pack' && config.consentPack;
+  const STEPS = packMode() ? PACK_STEPS : LEGACY_STEPS;
+  const TOTAL = STEPS.length - 1; // the review is not counted
+  const stepNo = () => STEPS.indexOf(state.step) + 1;
+  const title = (name) => ({
+    notice: TITLE.notice(),
+    who: t('reg.step1'),
+    patient: state.relationship === 'child' ? t('reg.step2Child') : t('reg.step2'),
+    contact: t('reg.step3'),
+    collection: t('reg.step4'),
+    consent: packMode() ? TITLE.consent() : t('reg.step5'),
+    questionnaire: TITLE.questionnaire(),
+    lifestyle: t('reg.stepLifestyle'),
+  })[name];
+  const LABEL = { notice: 'reg.stepLabelNotice', who: 'reg.stepLabel1', patient: 'reg.stepLabel2', contact: 'reg.stepLabel3', collection: 'reg.stepLabel4', consent: 'reg.stepLabel5', questionnaire: 'reg.stepLabelQuestionnaire', lifestyle: 'reg.stepLabelLifestyle' };
 
   function progress() {
-    const labels = [1, 2, 3, 4, 5].map((n) => t(`reg.stepLabel${n}`));
-    return h('ol', { class: 'p-steps', 'aria-label': t('reg.stepOf', { n: Math.min(state.step, TOTAL), total: TOTAL }) },
-      labels.map((label, i) => {
+    const now = stepNo();
+    return h('ol', { class: 'p-steps', 'aria-label': t('reg.stepOf', { n: Math.min(now, TOTAL), total: TOTAL }) },
+      STEPS.slice(0, TOTAL).map((name, i) => {
         const n = i + 1;
-        const st = n < state.step ? 'done' : n === state.step || (state.step > TOTAL && n === TOTAL) ? 'current' : 'todo';
+        const st = n < now ? 'done' : n === now || (now > TOTAL && n === TOTAL) ? 'current' : 'todo';
         return h('li', { dataset: { state: st }, 'aria-current': st === 'current' ? 'step' : undefined },
-          h('span', { class: 'p-steps__bar' }), h('span', { class: 'p-steps__label' }, label));
+          h('span', { class: 'p-steps__bar' }), h('span', { class: 'p-steps__label' }, t(LABEL[name])));
       }));
   }
 
   function shell(title, body, actions, { isReview = false } = {}) {
-    const stepText = isReview ? t('reg.review') : t('reg.stepOf', { n: state.step, total: TOTAL });
+    const stepText = isReview ? t('reg.review') : t('reg.stepOf', { n: stepNo(), total: TOTAL });
     mount(container,
       h('p', { class: 'p-muted p-small' }, t('reg.title')),
       h('h1', { class: 'p-h1', id: 'page-title', tabindex: '-1' }, title),
@@ -94,8 +110,9 @@ export default async function render({ app, session }) {
 
   function nav(onNext, { nextLabel = t('common.continue'), backTo } = {}) {
     const next = h('button', { type: 'submit', class: 'p-btn p-btn--dark' }, nextLabel);
-    const back = state.step > 1 || backTo
-      ? h('button', { type: 'button', class: 'p-btn p-btn--ghost', onclick: () => show(backTo ?? state.step - 1) }, t('common.back'))
+    const prev = STEPS[STEPS.indexOf(state.step) - 1];
+    const back = prev || backTo
+      ? h('button', { type: 'button', class: 'p-btn p-btn--ghost', onclick: () => show(backTo ?? prev) }, t('common.back'))
       : h('a', { class: 'p-btn p-btn--ghost', href: pageUrl('dashboard') }, t('common.back'));
     return { next, row: h('div', { class: 'p-actions p-actions--split' }, back, next) };
   }
@@ -128,9 +145,9 @@ export default async function render({ app, session }) {
       if (state.relationship && state.relationship !== group.value) state.accepted.clear();
       state.relationship = group.value;
       state.dirty = true;
-      show(2);
+      show('patient');
     });
-    shell(stepTitles()[0], f);
+    shell(title('who'), f);
   }
 
   // ---- Step 2: patient -----------------------------------------------------------------------
@@ -180,6 +197,7 @@ export default async function render({ app, session }) {
         if (monthMode) { dob.year.value = p.dateOfBirth.slice(0, 4); dob.input.value = p.dateOfBirth.slice(5, 7); }
         else if (!monthMode) dob.input.value = /^\d{4}-\d{2}-\d{2}$/.test(p.dateOfBirth) ? p.dateOfBirth : '';
         gender.wrap.querySelectorAll('input').forEach((i) => { i.checked = i.value === p.gender; });
+        state.savedPersonId = p.id;
         updateAge();
       });
       picker = h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: sel.id }, t('orders.savedPerson')), sel, h('p', { class: 'p-hint' }, t('orders.savedPersonHint')));
@@ -197,9 +215,9 @@ export default async function render({ app, session }) {
       ]);
       if (!ok) return;
       state.patient = { firstName: fn, lastName: ln, dateOfBirth: dobValue(), gender: gender.value };
-      show(3);
+      show('contact');
     });
-    shell(stepTitles()[1], f);
+    shell(title('patient'), f);
   }
 
   // ---- Step 3: contact ----------------------------------------------------------------------
@@ -230,9 +248,9 @@ export default async function render({ app, session }) {
       if (!ok) return;
       state.contact = { fullName: n, phone: p ? formatSaudiMobile(p) : '' };
       state.saveToProfile = save.checked;
-      show(4);
+      show('collection');
     });
-    shell(stepTitles()[2], f);
+    shell(title('contact'), f);
   }
 
   // ---- Step 4: collection ------------------------------------------------------------------
@@ -287,9 +305,9 @@ export default async function render({ app, session }) {
       state.collectionMethod = m;
       state.homeKitHandover = m === 'home_kit' ? handover.value : null;
       state.branchId = branch.value;
-      show(5);
+      show('consent');
     });
-    shell(stepTitles()[3], f);
+    shell(title('collection'), f);
   }
 
   /**
@@ -353,8 +371,6 @@ export default async function render({ app, session }) {
     return types.map((type) => config.consents.find((d) => d.type === type)).filter(Boolean);
   };
 
-  const packMode = () => config.consentMode === 'pack' && config.consentPack;
-
   function step5(message) {
     if (packMode()) return step5Pack(message);
     const summary = h('div');
@@ -387,9 +403,9 @@ export default async function render({ app, session }) {
     ], () => {
       if (!validate(summary, checks.map((c) => [c, c.input.checked ? null : t('v.consent')]))) return;
       state.accepted = new Set(checks.map((c) => c.doc.id));
-      show(6);
+      show('review');
     });
-    shell(stepTitles()[4], f);
+    shell(title('consent'), f);
   }
 
   // Phase 9 Milestone 2 (pilot): consent pack LBM-TRC-CON-001 draft r1 replaces the separate legacy statements.
@@ -401,9 +417,79 @@ export default async function render({ app, session }) {
     const f = form([summary, message ? alertBox('warning', message) : null, step.wrap, row], () => {
       if (!step.check(summary)) return;
       state.pack = step.value();
-      show(6);
+      // After signing, Continue opens the required questionnaire.
+      show('questionnaire');
     });
-    shell(stepTitles()[4], f);
+    shell(title('consent'), f);
+  }
+
+  // ---- Privacy notice (pack mode): presented before any personal information is collected --------------
+  function stepNotice() {
+    const summary = h('div');
+    const ackId = nextId('notice-ack');
+    const ack = h('input', { type: 'checkbox', id: ackId, checked: state.noticeRead || undefined, 'aria-describedby': `${ackId}-e` });
+    const ackError = h('p', { class: 'p-error', id: `${ackId}-e`, hidden: true });
+    const ackField = { input: ack, error: ackError, label: t('pack.noticeRead'),
+      setError(m) { ackError.textContent = m; ackError.hidden = false; ack.setAttribute('aria-invalid', 'true'); },
+      clearError() { ackError.hidden = true; ack.removeAttribute('aria-invalid'); } };
+    ack.addEventListener('change', () => ackField.clearError());
+    const { row } = nav();
+    const f = form([summary, h('p', { class: 'p-muted' }, t('pack.noticeLead')), h('div', { class: 'p-mt-m' }, noticePanel(config.consentPack, { open: true })),
+      h('label', { class: 'p-check p-mt-m', for: ackId }, ack, h('span', {}, t('pack.noticeRead'))), ackError, row], () => {
+      if (!validate(summary, [[ackField, ack.checked ? null : t('pack.v.noticeRead')]])) return;
+      state.noticeRead = true;
+      show('who');
+    });
+    shell(title('notice'), f);
+  }
+
+  // ---- Required questionnaire: section 1 + current residential location -----------------------------
+  function stepQuestionnaire() {
+    const summary = h('div');
+    const birth = /^\d{4}-\d{2}$/.test(state.patient.dateOfBirth) ? formatDate(state.patient.dateOfBirth) : formatDate(state.patient.dateOfBirth.slice(0, 7));
+    const q = requiredQuestionnaire(config.consentPack, state.q, { gender: state.patient.gender, birthText: birth, method: state.collectionMethod });
+    // A person registered before: offer the residence saved with their latest order (confirm or correct it).
+    const reuse = h('div');
+    if (!state.q.residence && state.savedPersonId) {
+      api('GET', `/me/patients/${state.savedPersonId}/last-residence`).then((r) => {
+        if (!r.residence) return;
+        const use = h('button', { type: 'button', class: 'p-btn p-btn--ghost' }, t('pack.res.reuse'));
+        use.addEventListener('click', () => { q.prefillResidence(r.residence, r.postalCode); mount(reuse, alertBox('success', null, t('pack.res.reused'))); });
+        mount(reuse, alertBox('info', t('pack.res.reuseTitle'), residenceSummary(config.consentPack.geo, r.residence), use));
+      }, () => {});
+    }
+    const { row } = nav();
+    const f = form([summary, h('p', { class: 'p-muted' }, t('pack.q.requiredLead')), reuse, h('div', { class: 'p-mt-m' }, q.wrap), row], () => {
+      if (!q.check(summary)) return;
+      const v = q.value();
+      state.q.sample = v.sample;
+      state.q.residence = v.residence;
+      // After the required questionnaire, Continue opens the optional lifestyle questions.
+      show('lifestyle');
+    });
+    shell(title('questionnaire'), f);
+  }
+
+  // ---- Optional lifestyle questions Q1–Q10: answer any, or skip them all -------------------------------
+  function stepLifestyle() {
+    const summary = h('div');
+    const life = lifestyleQuestionnaire(config.consentPack, state.q.lifestyleSkipped ? null : state.q.lifestyle);
+    const { row } = nav();
+    const skip = h('button', { type: 'button', class: 'p-btn p-btn--ghost' }, t('pack.q.skipOptional'));
+    skip.addEventListener('click', () => {
+      state.q.lifestyle = null;
+      state.q.lifestyleSkipped = true;
+      state.dirty = true;
+      show('review');
+    });
+    const f = form([summary, h('div', {}, life.wrap), h('div', { class: 'p-actions' }, skip), row], () => {
+      const v = life.value();
+      const any = Object.values(v).some(Boolean);
+      state.q.lifestyle = any ? v : null;
+      state.q.lifestyleSkipped = !any;
+      show('review');
+    });
+    shell(title('lifestyle'), f);
   }
 
   // ---- Review & submit ---------------------------------------------------------------------
@@ -413,34 +499,63 @@ export default async function render({ app, session }) {
     const rel = { self: t('reg.rel.self'), child: t('reg.rel.child'), authorized_dependent: t('reg.rel.dependent') }[state.relationship];
     const age = ageParts(state.patient.dateOfBirth, config.rules.today);
     const status = h('div', { 'aria-live': 'assertive' });
-    const block = (title, step, rows) => h('section', { class: 'p-review-section' },
-      h('div', { class: 'p-row p-row--between' }, h('h2', { class: 'p-h3' }, title),
-        h('button', { type: 'button', class: 'p-linkbtn', onclick: () => show(step), 'aria-label': `${t('common.edit')}: ${title}` }, t('common.edit'))),
+    const block = (heading, step, rows) => h('section', { class: 'p-review-section' },
+      h('div', { class: 'p-row p-row--between' }, h('h2', { class: 'p-h3' }, heading),
+        h('button', { type: 'button', class: 'p-linkbtn', onclick: () => show(step), 'aria-label': `${t('common.edit')}: ${heading}` }, t('common.edit'))),
       h('dl', { class: 'p-dl p-mt-s' }, rows.map(([k, v, attrs]) => [h('dt', {}, k), h('dd', attrs || {}, v)])));
 
-    const { next, row } = nav(null, { nextLabel: t('reg.submit'), backTo: 5 });
+    // Mandatory parts must be complete before confirming (the server checks again).
+    const pack = packMode();
+    const qDone = !pack || Boolean(state.q.sample && state.q.residence);
+    const consentDone = pack ? Boolean(state.pack) : state.accepted.size > 0;
+    const { next, row } = nav(null, { nextLabel: t('reg.submit'), backTo: pack ? 'lifestyle' : 'consent' });
+    const life = lifestyleStatus(state.q.lifestyle, state.q.lifestyleSkipped);
+    const S1 = pack ? config.consentPack.questionnaire.section1 : null;
+    const treatText = () => {
+      const tr = state.q.sample.hairTreatments4w;
+      if (tr.answer === 'no') return lang === 'ar' ? S1.treatmentOptions.no.ar : S1.treatmentOptions.no.en;
+      const k = tr.kinds.map((v) => S1.treatmentOptions.kinds.find((x) => x.value === v)).map((x) => (lang === 'ar' ? x.text.ar : x.text.en));
+      return `${lang === 'ar' ? S1.treatmentOptions.yes.ar : S1.treatmentOptions.yes.en} ${k.join(lang === 'ar' ? '، ' : ', ')}`;
+    };
+    const productsText = () => {
+      const o = S1.items.find((i) => i.key === 'hair_products_48h').options.find((x) => x.value === state.q.sample.hairProducts48h);
+      return lang === 'ar' ? o.text.ar : o.text.en;
+    };
     const body = h('div', {},
       status,
-      block(t('reg.step1'), 1, [[t('reg.relationship'), rel]]),
-      block(stepTitles()[1], 2, [
+      block(title('who'), 'who', [[t('reg.relationship'), rel]]),
+      block(title('patient'), 'patient', [
         [t('detail.name'), `${state.patient.firstName} ${state.patient.lastName}`],
         [/^\d{4}-\d{2}$/.test(state.patient.dateOfBirth) ? t('reg.dobMonth') : t('reg.dob'), formatDate(state.patient.dateOfBirth)],
         [t('detail.age'), formatAge(age)],
         [t('reg.gender'), t(`reg.gender.${state.patient.gender}`)],
       ]),
-      block(t('reg.step3'), 3, [
+      block(title('contact'), 'contact', [
         [state.relationship === 'self' ? t('reg.holderName') : t('reg.guardianName'), state.contact.fullName],
         [t('field.email'), config.profile.email, { class: 'p-ltr' }],
         [t('field.mobile'), state.contact.phone || t('reg.notProvided'), state.contact.phone ? { dir: 'ltr' } : {}],
       ]),
-      block(t('reg.step4'), 4, [
+      block(title('collection'), 'collection', [
         [t('reg.product'), t('reg.productValue')],
         [t('reg.sampleType'), t('reg.sampleValue')],
         [t('reg.country'), t('reg.countryValue')],
         [t('orders.method'), t(`orders.method.${state.collectionMethod}`) + (state.homeKitHandover ? ` · ${t(`orders.handover.${state.homeKitHandover}`)}` : '')],
         [t('reg.branch'), dirBranch ? h('span', {}, h('span', { dir: 'rtl', lang: 'ar' }, dirBranch.nameAr), ' · ', t('reg.dir.previewBadge')) : branch ? branchName(branch) : ''],
       ]),
-      block(t('reg.step5'), 5, packMode() && state.pack ? packReviewRows(config.consentPack, state.pack) : neededDocs().map((d) => [d.title, t('reg.accepted')])));
+      block(title('consent'), 'consent', pack && state.pack ? [[t('pack.statusLabel'), t('pack.status.signed')], ...packReviewRows(config.consentPack, state.pack)]
+        : pack ? [[t('pack.statusLabel'), t('pack.status.notSigned')]] : neededDocs().map((d) => [d.title, t('reg.accepted')])),
+      pack ? block(TITLE.questionnaire(), 'questionnaire', state.q.sample && state.q.residence ? [
+        [t('pack.q.requiredStatus'), t('pack.q.status.completed')],
+        [config.consentPack.questionnaire.residence.title[lang === 'ar' ? 'ar' : 'en'], residenceSummary(config.consentPack.geo, state.q.residence)],
+        [t('pack.res.postal'), state.q.sample.postalCode || t('reg.notProvided'), { dir: 'ltr' }],
+        [t('pack.q.treatShort'), treatText()],
+        [t('pack.q.productsShort'), productsText()],
+      ] : [[t('pack.q.requiredStatus'), t('pack.q.status.incomplete')]]) : null,
+      pack && state.q.sample?.hairProducts48h === 'yes' ? alertBox('warning', t('pack.q.products48Title'), t('pack.q.products48Order')) : null,
+      pack ? block(t('reg.stepLifestyle'), 'lifestyle', [[t('pack.q.optionalStatus'),
+        life.state === 'skipped' ? t('pack.q.status.skipped') : t('pack.q.status.answered', { n: life.answered, total: config.consentPack.questionnaire.section2.items.length })]]) : null,
+      !qDone || !consentDone ? alertBox('error', t('pack.q.reviewIncomplete')) : null);
+    if (!qDone || !consentDone) next.disabled = true;
 
     const f = form([body, row], async () => {
       setBusy(next, true, t('reg.submitting'));
@@ -453,6 +568,7 @@ export default async function render({ app, session }) {
         ...(packMode() ? { consentDocumentIds: [], consentPack: state.pack } : { consentDocumentIds: [...state.accepted] }),
         collectionMethod: state.collectionMethod,
         homeKitHandover: state.collectionMethod === 'home_kit' ? state.homeKitHandover : null,
+        ...(packMode() ? { questionnaire: { sample: state.q.sample, residence: state.q.residence, lifestyle: state.q.lifestyle } } : {}),
         saveToProfile: state.saveToProfile,
       };
       // Same details → same key (a retry can't duplicate). Edited after a failure → new key.
@@ -470,7 +586,7 @@ export default async function render({ app, session }) {
           state.accepted.clear();
           state.pack = null;
           state.idempotencyKey = newIdempotencyKey();
-          state.step = 5;
+          state.step = 'consent';
           step5(t('error.CONSENT_OUTDATED'));
           return;
         }
@@ -486,9 +602,48 @@ export default async function render({ app, session }) {
     shell(t('reg.review'), f, null, { isReview: true });
   }
 
+  const VIEWS = { notice: stepNotice, who: step1, patient: step2, contact: step3, collection: step4, consent: () => step5(), questionnaire: stepQuestionnaire, lifestyle: stepLifestyle, review };
   function show(step) {
     state.step = step;
-    [null, step1, step2, step3, step4, step5, review][step]();
+    VIEWS[step]();
+    saveDraft();
   }
-  show(1);
+
+  // ---- Unfinished order: encrypted server-side draft (pack mode), never the URL or browser storage -------
+  const DRAFT_KEYS = ['step', 'relationship', 'patient', 'contact', 'saveToProfile', 'branchId', 'collectionMethod', 'homeKitHandover', 'pack', 'q', 'noticeRead', 'savedPersonId', 'idempotencyKey'];
+  function saveDraft() {
+    if (!packMode() || !state.dirty || state.submitted) return;
+    const data = Object.fromEntries(DRAFT_KEYS.map((k) => [k, state[k]]));
+    api('PUT', '/me/order-draft', { data: { v: 1, packId: config.consentPack.id, ...data } }).catch(() => {});
+  }
+  function restore(d) {
+    for (const k of DRAFT_KEYS) if (k in d && k !== 'step') state[k] = d[k];
+    // A newer consent pack means the earlier signature is not valid for it: sign again.
+    if (d.packId !== config.consentPack.id || state.pack?.packVersionId !== config.consentPack.id) state.pack = null;
+    const branches = directoryMode ? config.directory : config.branches;
+    if (state.branchId && !branches.some((b) => b.id === state.branchId)) state.branchId = null;
+    state.dirty = true;
+    const order = PACK_STEPS.indexOf(d.step) >= 0 ? d.step : 'notice';
+    // Resume at the saved step, but never past the first incomplete one.
+    const firstGap = !state.noticeRead ? 'notice' : !state.relationship ? 'who' : !state.patient.firstName ? 'patient' : !state.contact.fullName ? 'contact'
+      : !state.branchId ? 'collection' : !state.pack ? 'consent' : !(state.q.sample && state.q.residence) ? 'questionnaire' : null;
+    show(firstGap && PACK_STEPS.indexOf(firstGap) < PACK_STEPS.indexOf(order) ? firstGap : order);
+  }
+
+  if (packMode()) {
+    let draft = null;
+    try { draft = (await api('GET', '/me/order-draft')).draft; } catch { draft = null; }
+    if (draft?.data?.v === 1) {
+      const resume = h('button', { type: 'button', class: 'p-btn p-btn--dark' }, t('orders.draft.resume'));
+      const fresh = h('button', { type: 'button', class: 'p-btn p-btn--ghost' }, t('orders.draft.startAgain'));
+      resume.addEventListener('click', () => restore(draft.data));
+      fresh.addEventListener('click', async () => { setBusy(fresh, true); try { await api('DELETE', '/me/order-draft'); } catch { /* starts fresh anyway */ } show('notice'); });
+      mount(container, h('h1', { class: 'p-h1', id: 'page-title', tabindex: '-1' }, t('reg.title')),
+        h('div', { class: 'p-card' }, alertBox('info', t('orders.draft.title'), t('orders.draft.body', { date: formatDate(draft.updatedAt.slice(0, 10)) })),
+          h('div', { class: 'p-actions p-actions--split' }, fresh, resume)));
+      document.getElementById('page-title').focus();
+      return;
+    }
+  }
+  show(STEPS[0]);
 }
