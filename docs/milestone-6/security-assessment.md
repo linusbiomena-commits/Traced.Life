@@ -47,7 +47,7 @@ No confirmed vulnerability allowing cross-customer, cross-branch, cross-laborato
 - DKIM (`resend._domainkey`) and the return-path SPF (`send.tracedmena.life`) exist.
 - Recommendation: add a reporting address, monitor, then move to `quarantine`. DNS changes need owner authorisation.
 
-**R3 (pilot database backups are manual).** The nightly encrypted backup timer covers the production database `traced` only. `traced_preview` is backed up by `vm_22` before each deploy. Acceptable for synthetic data; production is covered.
+**R3 (pilot database backups): resolved 30 Nov.** A nightly encrypted pilot backup with an alarm was added (`vm_37`). The production restore check now selects production dumps only.
 
 **R4 (audit checkpoint retention not locked).** `traced-audit-checkpoints` has 400-day retention, still **unlocked**, pending the owner's decision on a lock and a separate audit compartment.
 

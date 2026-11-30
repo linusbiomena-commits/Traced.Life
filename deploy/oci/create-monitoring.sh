@@ -25,3 +25,5 @@ alarm traced-disk-high WARNING PT15M traced 'disk_used_pct[5m]{host = "traced-ap
 alarm traced-backup-stale CRITICAL PT1H traced 'backup_age_hours[1h]{host = "traced-app-1"}.max() > 26' "No successful encrypted database backup for more than 26 hours."
 alarm traced-cpu-high WARNING PT15M oci_computeagent 'CpuUtilization[5m]{resourceDisplayName = "traced-app-1"}.mean() > 85' "CPU above 85% for 15 minutes on traced-app-1."
 alarm traced-memory-high WARNING PT15M oci_computeagent 'MemoryUtilization[5m]{resourceDisplayName = "traced-app-1"}.mean() > 90' "Memory above 90% for 15 minutes on traced-app-1."
+# UAT (owner approval 30 Nov 2026): nightly pilot database backup (vm_37) staleness; WARNING (synthetic data).
+alarm traced-preview-backup-stale WARNING PT1H traced 'preview_backup_age_hours[1h]{host = "traced-app-1"}.max() > 26' "No successful nightly backup of the synthetic pilot database (traced_preview) for more than 26 hours. Check traced-backup-preview.service via Run Command."

@@ -2,7 +2,19 @@
 
 **Status:** proposals only. No backup policy, retention lock, IAM, DNS or infrastructure setting was changed. Costs use Oracle Object Storage Standard list pricing as previously documented (about USD 0.0255 per GB-month above the 20 GB Always Free allowance) and are estimates.
 
-## 1. Pilot database backups (`traced_preview`)
+## 1. Pilot database backups (`traced_preview`): IMPLEMENTED 30 Nov 2026 (owner approval, UAT brief §13)
+
+**Done with `deploy/oci/vm/vm_37_pilot_nightly_backup.sh`:**
+- Timer `traced-backup-preview.timer` runs nightly at 02:15 Riyadh, after the production backup at 01:30.
+- Each run makes a GPG AES-256 dump to the private, KMS-encrypted bucket `traced-db-backups/db/preview/`. The existing 35-day lifecycle applies.
+- It uses the same instance principal: no IAM or key change, no new paid resource.
+- **Monitoring:** success timestamp, journal tag `traced-backup-preview`, metric `preview_backup_age_hours` from the existing health job, and the new WARNING alarm `traced-preview-backup-stale` (> 26 h) on the existing topic.
+- **First run:** `db/preview/traced_preview-20261130T203641Z.dump.gpg` (713 KB). The prefix holds 14 objects, 4.9 MB, so EUR 0.
+- **Production unchanged:** the production backup script's sha256 is identical before and after.
+- **Finding fixed:** the production restore check selected the newest object under `db/`, so it could have verified a pilot dump in place of production. It now selects `db/traced-*` only (also in `vm_04_backup_install.sh`).
+
+The original proposal follows.
+
 
 **Today:** manual `vm_22` before each deploy. The nightly timer (`traced-backup`) dumps only the production database `traced`. The latest pilot dump is 0.67 MB (30 Nov, after Milestones 1–6 synthetic journeys).
 

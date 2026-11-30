@@ -41,7 +41,7 @@ cat > /usr/local/sbin/traced-restore-check <<'EOF'
 set -euo pipefail
 . /etc/traced/backup.env
 export OCI_CLI_AUTH=instance_principal
-OBJ=$(oci os object list --namespace "$NS" --bucket-name "$BUCKET" --prefix db/ --all \
+OBJ=$(oci os object list --namespace "$NS" --bucket-name "$BUCKET" --prefix db/traced- --all \
         --query 'sort_by(data, &"time-created")[-1].name' --raw-output)
 TMP=$(mktemp -d /var/tmp/traced-restore.XXXX)
 cleanup() { docker exec traced-postgres psql -U postgres -qc "DROP DATABASE IF EXISTS traced_restore_check" >/dev/null 2>&1 || true; rm -rf "$TMP"; }
