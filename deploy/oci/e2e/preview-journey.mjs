@@ -100,13 +100,14 @@ async function main() {
   ok('admin sees seeded synthetic branches', !!ruh, `${branches.length} branches`);
 
   // 2. Admin invites collection staff, laboratory operator and auditor.
-  for (const [who, roles, extra] of [['collector', ['collection_staff'], { branchIds: [ruh.id] }], ['coordinator', ['home_visit_coordinator'], { branchIds: [ruh.id] }], ['lab', ['lab_operator'], {}], ['auditor', ['auditor'], {}]]) {
+  for (const [who, roles, extra] of [['collector', ['collection_staff'], { branchIds: [ruh.id] }], ['coordinator', ['home_visit_coordinator'], { branchIds: [ruh.id] }], ['lab', ['lab_operator'], {}], ['lab-other', ['lab_operator'], {}], ['auditor', ['auditor'], {}]]) {
     const r = await sa.c.post('/admin/staff', { email: email(who), fullName: `Preview ${who}`, roles, ...extra });
     ok(`admin invites ${who}`, r.status === 201 || r.status === 200, `status ${r.status}`);
   }
   const staff = await staffFromInvite(email('collector'), false);
   const coordinator = await staffFromInvite(email('coordinator'), false); // Milestone 4: home-visit coordination
   const lab = await staffFromInvite(email('lab'), true);
+  const labOther = await staffFromInvite(email('lab-other'), true); // K1: a laboratory operator NOT assigned to DEV-LAB-01
   const auditor = await staffFromInvite(email('auditor'), true);
 
   // 3. Customer sign-up, email verification, sign-in.
@@ -241,17 +242,23 @@ async function main() {
   // 6. Chain of custody and laboratory.
   ok('packaged', (await act(staff.c, 'staff', scode, 'package', 'collected')).status === 200);
   ok('ready for dispatch', (await act(staff.c, 'staff', scode, 'ready_for_dispatch', 'packaged')).status === 200);
-  ok('courier dispatch', (await act(staff.c, 'staff', scode, 'dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: `PREVIEW-${RUN}` })).status === 200);
+  // K1: the destination laboratory is required, and laboratory operators see only samples routed to their laboratory.
+  const labs = (await sa.c.get('/admin/laboratories')).body?.items ?? [];
+  const devLab = labs.find((l) => l.code === 'DEV-LAB-01');
+  ok('P2A synthetic laboratory exists', !!devLab);
+  ok('P2A laboratory operator assigned to the laboratory', (await sa.c.post(`/admin/laboratories/${devLab?.id}/operators`, { userId: (await sa.c.get('/admin/staff')).body?.items?.find((x) => x.email === lab.addr)?.id })).status === 200);
+  ok('K1 dispatch without a destination laboratory is refused', (await act(staff.c, 'staff', scode, 'dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: `PREVIEW-${RUN}` })).body?.error?.code === 'LABORATORY_REQUIRED');
+  ok('courier dispatch', (await act(staff.c, 'staff', scode, 'dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: `PREVIEW-${RUN}`, laboratoryId: devLab?.id })).status === 200);
   // Phase 9 D12: the lab single-sample view carries Patient age + Gender only (exact allowlist, no identity).
   const labScan = await lab.c.post('/lab/samples/scan', { code: scode });
-  const LAB_KEYS = 'allowedActions,branch,collectedAt,dispatch,id,identifiers,lisId,patientAge,patientGender,patientInitials,questionnaire,receipt,rejection,report,sampleId,sampleType,status,statusChangedAt,steps,trackingId'; // Milestone 4 final lab allowlist
+  const LAB_KEYS = 'allowedActions,branch,collectedAt,dispatch,id,identifiers,kitId,lisId,patientAge,patientGender,patientInitials,questionnaire,receipt,rejection,report,sampleId,sampleType,status,statusChangedAt,steps,trackingId'; // Milestone 4 final lab allowlist
   ok('D12 lab view keys are exactly the allowlist', labScan.status === 200 && Object.keys(labScan.body?.sample ?? {}).sort().join(',') === LAB_KEYS, Object.keys(labScan.body?.sample ?? {}).sort().join(','));
   ok('D12 lab sees age (whole years) and gender', labScan.body?.sample?.patientAge?.years === 7 && labScan.body?.sample?.months === undefined && labScan.body?.sample?.patientGender === 'female', JSON.stringify({ a: labScan.body?.sample?.patientAge, g: labScan.body?.sample?.patientGender }));
   if (pack) {
     const kq = (await lab.c.post('/lab/samples/scan', { code: globalThis.__kitA.qr })).body?.sample;
     const A = Object.fromEntries((kq?.questionnaire?.sectionA?.items ?? []).map((i) => [i.key, i]));
     ok('M4 laboratory scans the permanent Kit QR: identifiers, initials, questions + answers (A and B), no consent', kq?.id === labScan.body?.sample?.id
-      && kq?.identifiers?.orderId === reg.body?.registration?.trackingId && kq?.patientInitials === 'PC' && A.postal_code?.answer?.en === '12286'
+      && kq?.identifiers?.orderId === reg.body?.registration?.trackingId && kq?.patientInitials === 'P. C.' && A.postal_code?.answer?.en === '12286'
       && A.collection_area?.answer?.en === 'Back of head, scalp end marked' && A.date_of_birth?.state === 'restricted' && kq?.questionnaire?.sectionB?.items?.length === 10
       && !/consent|"C1"|"O1"|signature|guardian|mandatory/i.test(JSON.stringify(kq)));
     const R = Object.fromEntries((kq?.questionnaire?.residence?.items ?? []).map((i) => [i.key, i]));
@@ -261,10 +268,13 @@ async function main() {
   const rcv = await act(lab.c, 'lab', scode, 'receive', 'dispatched', { condition: 'intact' });
   ok('laboratory receipt', rcv.status === 200);
   // Phase 9 Package 2A: the laboratory's own LIS ID (entered, never generated by TRACED).
-  const labs = (await sa.c.get('/admin/laboratories')).body?.items ?? [];
-  const devLab = labs.find((l) => l.code === 'DEV-LAB-01');
-  ok('P2A synthetic laboratory exists', !!devLab);
-  ok('P2A laboratory operator assigned to the laboratory', (await sa.c.post(`/admin/laboratories/${devLab?.id}/operators`, { userId: (await sa.c.get('/admin/staff')).body?.items?.find((x) => x.email === lab.addr)?.id })).status === 200);
+  // K1: a second laboratory operator (not assigned to DEV-LAB-01) sees nothing about this sample on any lab endpoint.
+  const otherNF = [await labOther.c.post('/lab/samples/scan', { code: scode }), await labOther.c.get(`/lab/samples/${labScan.body?.sample?.id}/reports`), await labOther.c.post(`/lab/samples/${labScan.body?.sample?.id}/lis-id`, { lisId: 'LBOTHER01' })];
+  const otherLists = [(await labOther.c.get('/lab/dashboard')).body, (await labOther.c.get('/lab/history')).body];
+  ok('K1 an unassigned laboratory operator gets 404 on scan, report metadata and LIS ID, and the sample is in none of its lists', otherNF.every((r) => r.status === 404 || r.status === 403)
+    && otherLists.every((b) => !JSON.stringify(b ?? {}).includes(labScan.body?.sample?.id ?? 'x')), otherNF.map((r) => r.status).join(','));
+  ok('K1 laboratory sees the Order ID, Kit ID and "M. A." initials, never a name', labScan.body?.sample?.trackingId === reg.body?.registration?.trackingId && /^.\. .\.$/.test(labScan.body?.sample?.patientInitials ?? '')
+    && !/Preview Child|Preview Parent/.test(JSON.stringify(labScan.body)));
   const lisRes = await lab.c.post(`/lab/samples/${labScan.body?.sample?.id}/lis-id`, { lisId: `LB${RUN}`.slice(0, 20) });
   ok('P2A laboratory records its LIS ID', lisRes.status === 200 && lisRes.body?.lisId === `LB${RUN}`.slice(0, 20).toUpperCase(), `status ${lisRes.status}${lisRes.body?.error ? ' ' + lisRes.body.error.code : ''}`);
   const labBodies = [labScan.body, rcv.body, (await lab.c.get('/lab/dashboard')).body, (await lab.c.get('/lab/history')).body].map((b) => JSON.stringify(b).toLowerCase());
@@ -375,8 +385,9 @@ async function main() {
   ok('M5 laboratory cannot open the personalised report', (await lab.c.get(`/admin/report-review/${rep?.id}/files/personalised/${mine?.report?.id}?part=0`)).status === 403 && (await lab.c.get(`/staff/reports/${mine?.report?.id}/file?part=0`)).status === 403);
   ok('M5 ordinary collection staff cannot open reports', (await staff.c.get('/staff/reports')).status === 403);
   const pv = (await partnerView.c.get('/staff/reports')).body;
-  ok('M5 partner viewer sees the released report of its branch; download needs its own permission', !!pv?.items?.find((i) => i.id === mine?.report?.id) && pv?.canDownload === false
-    && (await partnerView.c.get(`/staff/reports/${mine?.report?.id}/file?part=0&purpose=view`)).status === 200 && (await partnerView.c.get(`/staff/reports/${mine?.report?.id}/file?part=0&purpose=download`)).status === 403);
+  // K1 (D5): partner accounts see operational status only (Kit ID, completed, release time); report files are refused.
+  ok('K1 partner viewer sees the completed status of its branch only; no initials, names or files', (pv?.items ?? []).length > 0 && pv.items.every((i) => Object.keys(i).sort().join() === 'kitId,releasedAt,status') && pv?.canDownload === false
+    && !/Preview Child|patientInitials/.test(JSON.stringify(pv)) && (await partnerView.c.get(`/staff/reports/${mine?.report?.id}/file?part=0&purpose=view`)).body?.error?.code === 'PARTNER_REPORT_FILES_DISABLED');
   const rr = await mail(custEmail, 'report_ready', 60000).catch(() => null);
   ok('M5 one generic report-ready email (Order ID + My Reports link, no results)', !!rr && /Your TRACED Report Is Ready|تقرير ترايسد الخاص بك جاهز/.test(rr.subject) && /\/traced\/account\/reports\//.test(rr.text) && !/Preview Child|LB\d/.test(rr.text), rr?.subject ?? 'no email');
   const custView = await cust.get(`/me/registrations/${regId}`);
@@ -398,7 +409,7 @@ async function main() {
   const col2 = await staff.c.post(`/staff/collection-sessions/${v2.collectionSessionId}/collect`, { instructionsId: r2.collectionInstructions.id, checklist: r2.collectionInstructions.checklist.map((i) => i.id), ...(pack ? { collectionArea: 'other', collectionAreaNote: 'Nape, scalp end marked (synthetic)' } : {}) });
   const s2 = col2.body.collection.sample.id; const sc2 = qrText((await staff.c.get(`/staff/samples/${s2}/qr.png`)).buf);
   await act(staff.c, 'staff', sc2, 'package', 'collected'); await act(staff.c, 'staff', sc2, 'ready_for_dispatch', 'packaged');
-  await act(staff.c, 'staff', sc2, 'dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: `PREVIEW2-${RUN}` });
+  await act(staff.c, 'staff', sc2, 'dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: `PREVIEW2-${RUN}`, laboratoryId: devLab?.id });
   const rej = await act(lab.c, 'lab', sc2, 'reject', 'dispatched', { reasonCategory: 'damaged_packaging', condition: 'damaged', remarks: 'Preview test: tube cracked' });
   ok('laboratory rejection', rej.status === 200 && rej.body?.status === 'rejected');
   ok('recollection refused for laboratory role', (await lab.c.post(`/admin/registrations/${reg2Id}/recollection`, { reason: 'x' })).status === 403);
