@@ -19,7 +19,7 @@
 |---|---|
 | `dist/` | Static site (byte-exact) plus generated portal shells under `traced/{account,staff,admin,lab,c,s}` and `ar/traced/...`; portal JS/CSS in `dist/portal/` |
 | `server/src/` | Hono app: `modules/{auth,accounts,rbac,audit,registrations,consents,tracking,qr,collection,custody,mail,admin,dev}`, `middleware/`, `db/`, `cli/` |
-| `server/migrations/` | `0001`–`0020` (checksummed; never edit applied ones). Pilot `traced_preview` 0001–0019 applied (0020 pending deploy), production `traced` 0001–0011 |
+| `server/migrations/` | `0001`–`0020` (checksummed; never edit applied ones). Pilot `traced_preview` 0001–0020 applied, production `traced` 0001–0011 |
 | `server/test/` | Vitest suites (real embedded PostgreSQL) and `e2e/` Playwright specs |
 | `scripts/` | Portal page generator and account-link patcher |
 | `docs/` | Phase reports, architecture, identity verification, device testing, audit hardening, handover files |
