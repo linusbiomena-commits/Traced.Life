@@ -44,6 +44,11 @@ export const PAGES = {
   'admin-home-kits': 'admin/home-kits/',
   'admin-data-rights': 'admin/data-rights/',
   'data-rights': 'account/data-rights/',
+  // Phase 9 Milestone 5
+  reports: 'account/reports/',
+  'staff-reports': 'staff/reports/',
+  'admin-report-review': 'admin/report-review/',
+  'admin-report': 'admin/report/',
   'kit-info': 'k/',
   'sample-info': 's/',
   'staff-samples': 'staff/samples/',

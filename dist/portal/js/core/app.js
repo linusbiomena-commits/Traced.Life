@@ -67,7 +67,12 @@ const ACCESS = {
   'staff-home-visits': 'staff',
   'admin-home-kits': 'admin',
   'admin-data-rights': 'admin',
+  'admin-report-review': 'admin',
+  'admin-report': 'admin',
   'data-rights': 'verified',
+  // Phase 9 Milestone 5
+  reports: 'verified',
+  'staff-reports': 'staff',
 };
 
 // Admin navigation: each item appears only for a permission the account holds. The server checks
@@ -76,6 +81,7 @@ export const ADMIN_NAV = [
   ['admin-dashboard', 'admin.nav.dashboard', ['stats.read']],
   ['admin-registrations', 'admin.nav.registrations', ['registration.read_full']],
   ['admin-samples', 'admin.nav.samples', ['registration.read_full']],
+  ['admin-report-review', 'admin.nav.reportReview', ['report.review', 'report.physician_review']],
   ['admin-lab-reports', 'admin.nav.labReports', ['report.view_status']],
   ['admin-kits', 'admin.nav.kits', ['kit.manage']],
   ['admin-home-kits', 'admin.nav.homeKits', ['home_kit.manage']],
@@ -100,8 +106,9 @@ const ADMIN_PAGE_PERMS = {
   'admin-kit': ['kit.manage'],
   'admin-kit-scan': ['kit.manage'],
   'admin-kit-labels': ['kit.manage'],
+  'admin-report': ['report.review', 'report.physician_review'],
 };
-const ADMIN_PERMS = ['stats.read', 'registration.read_full', 'staff.manage', 'admin.manage', 'branch.manage', 'instructions.draft', 'email.manage', 'audit.read'];
+const ADMIN_PERMS = ['stats.read', 'registration.read_full', 'staff.manage', 'admin.manage', 'branch.manage', 'instructions.draft', 'email.manage', 'audit.read', 'report.review', 'report.physician_review'];
 const ADMIN_PAGES = new Set(Object.keys(ACCESS).filter((p) => p.startsWith('admin-') && p !== 'admin-accept-invite'));
 
 /** UI routing only: an account with any administrative permission. */
@@ -115,11 +122,13 @@ export function adminHome(session) {
   return pageUrl(first ? first[0] : 'admin-settings');
 }
 
-const STAFF_PAGES = new Set(['staff-sign-in', 'staff-dashboard', 'staff-scan', 'staff-samples', 'staff-kits', 'staff-label', 'staff-history', 'staff-settings', 'staff-accept-invite', 'staff-home-visits']);
+const STAFF_PAGES = new Set(['staff-sign-in', 'staff-dashboard', 'staff-scan', 'staff-samples', 'staff-kits', 'staff-label', 'staff-history', 'staff-settings', 'staff-accept-invite', 'staff-home-visits', 'staff-reports']);
 const LAB_PAGES = new Set(['lab-sign-in', 'lab-dashboard', 'lab-scan', 'lab-history']);
 
 /** UI routing only; every staff API call is authorised again on the server. */
-export const isStaff = (session) => Boolean(session?.permissions?.includes('collection.scan'));
+export const isStaff = (session) => Boolean(session?.permissions?.includes('collection.scan') || session?.permissions?.includes('report.partner_view'));
+/** Milestone 5: partner report viewers use the staff portal but need two-step verification (medical reports). */
+const isPartnerViewer = (session) => Boolean(session?.permissions?.includes('report.partner_view'));
 const isCustomer = (session) => Boolean(session?.roles?.includes('customer'));
 /** Laboratory operators (admins also hold the lab permission but use the admin portal). */
 export const isLab = (session) => Boolean(session?.permissions?.includes('custody.record_lab'));
@@ -135,7 +144,10 @@ export function homeFor(session, next) {
   const area = safe ? /^\/(?:ar\/)?traced\/(account|staff|admin|lab)\//.exec(safe)?.[1] : null;
   const keep = (a) => (area === a ? safe : null);
   if (isAdmin(session)) return needsMfa(session) ? pageUrl('admin-mfa', keep('admin') ? { next: safe } : undefined) : keep('admin') || adminHome(session);
-  if (isStaff(session)) return keep('staff') || pageUrl('staff-dashboard');
+  if (isStaff(session)) {
+    if (isPartnerViewer(session) && needsMfa(session)) return pageUrl('admin-mfa', keep('staff') ? { next: safe } : undefined);
+    return keep('staff') || pageUrl(session.permissions.includes('collection.scan') ? 'staff-dashboard' : 'staff-reports');
+  }
   if (isLab(session)) return needsMfa(session) ? pageUrl('admin-mfa', keep('lab') ? { next: safe } : undefined) : keep('lab') || pageUrl('lab-dashboard');
   if (isCustomer(session)) return session.emailVerified ? keep('account') || pageUrl('dashboard') : pageUrl('verify-email');
   return null;
@@ -207,8 +219,8 @@ function renderHeader(page, session) {
     nav.setAttribute('aria-label', t('staff.nav.main'));
     items.length = 0;
     // Milestone 4: items by permission (home-visit coordinators do not collect; collectors see their assigned visits).
-    for (const [id, key, perms] of [['staff-dashboard', 'staff.nav.dashboard', []], ['staff-scan', 'staff.nav.scan', []], ['staff-samples', 'staff.nav.samples', ['custody.record_branch']],
-      ['staff-kits', 'staff.nav.kits', ['kit.receive']], ['staff-home-visits', 'staff.nav.homeVisits', ['home_visit.manage', 'collection.collect']], ['staff-history', 'staff.nav.history', ['collection.collect']], ['staff-settings', 'staff.nav.settings', []]]) {
+    for (const [id, key, perms] of [['staff-dashboard', 'staff.nav.dashboard', ['collection.scan']], ['staff-scan', 'staff.nav.scan', ['collection.scan']], ['staff-samples', 'staff.nav.samples', ['custody.record_branch']],
+      ['staff-kits', 'staff.nav.kits', ['kit.receive']], ['staff-home-visits', 'staff.nav.homeVisits', ['home_visit.manage', 'collection.collect']], ['staff-history', 'staff.nav.history', ['collection.collect']], ['staff-reports', 'staff.nav.reports', ['report.partner_view']], ['staff-settings', 'staff.nav.settings', []]]) {
       if (!can(session, ...perms)) continue;
       items.push(h('a', { href: pageUrl(id), 'aria-current': page === id ? 'page' : undefined }, t(key)));
     }
@@ -257,7 +269,7 @@ export async function boot(page, loadPage) {
     const home = homeFor(session, nextParam);
     if (home) return go(home);
   }
-  if (rule === 'admin-mfa' && session && !isAdmin(session) && isLab(session)) {
+  if (rule === 'admin-mfa' && session && !isAdmin(session) && (isLab(session) || isPartnerViewer(session))) {
     // Laboratory operators share the two-step verification page.
     if (!needsMfa(session)) return go(homeFor(session, nextParam));
     renderHeader(page, session);
@@ -297,6 +309,7 @@ export async function boot(page, loadPage) {
     return home ? go(home) : noPortal(page, session);
   }
   if (rule === 'staff' && !session) return go(pageUrl('staff-sign-in', { next: here }));
+  if (rule === 'staff' && session && isPartnerViewer(session) && needsMfa(session)) return go(pageUrl('admin-mfa', { next: here }));
   if (rule === 'staff' && !isStaff(session)) {
     renderHeader(page, session);
     mount(app, h('div', { class: 'p-narrow' }, h('h1', { class: 'p-h1' }, t('staff.forbidden.title')),

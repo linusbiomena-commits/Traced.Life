@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-11-30, Milestone 4 corrections (questionnaire + residence in the order wizard, server-required; draft banner removed; numbered headings) DEPLOYED to the restricted pilot: backend `traced-api:67caff3`, website `dpl_GKGFnKwDiJ9WRZiVh7bQHXYe2po9`, `traced_preview` 0001–0021, production 0001–0011 untouched; journeys 133/133 + 21/21. Next: Milestone 5.
+**Last updated:** 2026-11-30 (Account 2), Milestone 5 (report review, physician review, personalisation, authorised release, My Reports, report-ready email, partner viewing) BUILT and tested locally: migration 0022, `npm test` 418/418, e2e 33/33. Pilot deploy waits for the Oracle sign-in. Pilot still `traced-api:67caff3` / `dpl_GKGFnKwDiJ9WRZiVh7bQHXYe2po9`; `traced_preview` 0001–0021 (0022 pending); production 0001–0011 untouched.
 
 | Item | State |
 |---|---|
@@ -56,6 +56,26 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**30 Nov (Account 2 checkpoint + Milestone 5 BUILT and tested locally; pilot deploy waits for the owner's Oracle sign-in):**
+- **Account switch** (Account 1 → Account 2, 30 Nov 20:16 Riyadh): checkpoint verified. Branch `feature/traced-portal` at `7be9c2b`, clean, in sync. Migrations 0001–0021 in the repo. Handover docs read. `../Traced Website (manual testing)` is an old detached checkout (`dee1101`), not used.
+- **Milestone 5** (report review, physician review, local personalisation, authorised release, My Reports, report-ready email, partner viewing): details in `docs/phase-9/milestone-5.md`.
+  - Migration **0022**: `report_reviews`, `report_review_events` (encrypted notes), `report_personalised_files`, upload-session purpose, `report_ready` email kind.
+  - 7 permissions; roles `report_reviewer`, `physician_reviewer`, `partner_report_viewer`, `partner_report_downloader` (MFA, super admin grants only).
+  - Switch `PILOT_REPORT_RELEASE` (pilot only, refused in production). With it on, the laboratory "report available" action is refused: only a release sets it and sends the email.
+- **Tests:**
+  - typecheck clean;
+  - `npm test` **418/418** (final run; `report-release.test.ts` 10/10 on its first run). The first full run had 1 real failure: authz-matrix, new routes answered 404 before authentication; fixed. A later run failed only the portal page count (108 → 116, expected); fixed.
+  - `test:e2e` **33/33** (first run);
+  - local browser check on a throwaway stack (EN/AR My Reports, physician queue and approval, partner page). It found 3 UI defects, all fixed.
+- **Next action (exact stopping point):**
+  1. Owner signs in to Oracle (`oci session authenticate --region me-riyadh-1 --profile-name TRACED`; the session was expired at 30 Nov ~21:00).
+  2. `vm_22` backup.
+  3. `vm_02 <vault> <commit> traced_preview` (applies **0022**, PILOT DB only).
+  4. `vm_23 <commit>`, then `vm_36_pilot_report_release.sh` (switch on).
+  5. Upload `preview-journey.mjs` + `phase9-registration-journey.mjs` to `ops/`, then `vm_13 <vault>` + `vm_28 <vault>`.
+  6. Vercel prod deploy, gate check, `vm_31`.
+- **Rollback:** `vm_23_preview_set_ref.sh 67caff3`. Migration 0022 is additive: the old image ignores the new tables and the unknown switch. Website `dpl_GKGFnKwDiJ9WRZiVh7bQHXYe2po9`.
+
 **30 Nov (Milestone 4 corrections DEPLOYED to the restricted pilot):** commit `67caff3`; backup `db/preview/traced_preview-20261130T164023Z.dump.gpg` (58 entries, sha256 7dc23625…); `vm_02 <vault> 67caff3 traced_preview` applied **0021** (re-run 0; roles re-applied); backend `traced-api:67caff3` (rollback `vm_23_preview_set_ref.sh b145913`); website `dpl_GKGFnKwDiJ9WRZiVh7bQHXYe2po9` (rollback `dpl_5BvKbMgD5nLPrYUqzak3CMJnxGEK`). Gate verified (portal pages 303; portal JS + API 401; public 200). Live journeys: `vm_13` first run stopped at 104 because the journey recorded area "Other" without the now-required note (journey fixed + explicit check added), re-run **133/133**; `vm_28` **21/21**. `vm_31`: 1.84 GB of 3.9 GB used, disk 22%, API 71 ms. `traced_preview` 0001–0021; production `traced` 0001–0011 untouched. Pack revision 1.0-r2 stored on first form load. **Next:** Milestone 5 (report review/delivery, My Reports, notifications, partner report viewing); open approvals in `docs/phase-9/milestone-4-corrections.md` §6.
 
 **30 Nov (Milestone 4 corrections BUILT and tested locally; details `docs/phase-9/milestone-4-corrections.md`):** questionnaire (section 1 + current residence) and optional Q1–Q10 are now wizard steps, REQUIRED by the server at order creation (`QUESTIONNAIRE_REQUIRED`); draft banner removed from customer surfaces; numbered headings; pack revision 1.0-r2 (auto-stored on first form load); migration **0021** (residence section, `samples.collection_area_note`, `order_drafts`); 48 h staff reassessment; geo dataset `sa-geo-2026-11-30.1`. Tests: typecheck clean, `npm test` **408/408**, browser EN+AR on localhost. **Next action (exact stopping point):** commit + push → owner signs in to Oracle → `vm_22` backup → `vm_02 <vault> <commit> traced_preview` (applies 0021, PILOT DB only) → `vm_23 <commit>` → upload both journeys to `ops/` → `vm_13 <vault>` + `vm_28 <vault>` → Vercel prod deploy → gate check → `vm_31`. Rollback: `vm_23_preview_set_ref.sh b145913`, website `dpl_5BvKbMgD5nLPrYUqzak3CMJnxGEK`. Then Milestone 5.

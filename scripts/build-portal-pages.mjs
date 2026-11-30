@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
-const VERSION = '20261129-p9b'; // bump to bust browser caches of portal CSS/JS
+const VERSION = '20261130-m5'; // bump to bust browser caches of portal CSS/JS
 
 export const PAGES = [
   { id: 'dashboard', dir: 'account', title: { en: 'My account', ar: 'حسابي' } },
@@ -67,6 +67,11 @@ export const PAGES = [
   { id: 'staff-home-visits', dir: 'staff/home-visits', title: { en: 'Home visits', ar: 'الزيارات المنزلية' } },
   { id: 'admin-home-kits', dir: 'admin/home-kits', title: { en: 'Home kits', ar: 'عدّات الجمع المنزلي' } },
   { id: 'admin-data-rights', dir: 'admin/data-rights', title: { en: 'Data-rights requests', ar: 'طلبات الحقوق المتعلقة بالبيانات' } },
+  // Phase 9 Milestone 5
+  { id: 'reports', dir: 'account/reports', title: { en: 'My Reports', ar: 'تقاريري' } },
+  { id: 'staff-reports', dir: 'staff/reports', title: { en: 'Released reports', ar: 'التقارير الصادرة' } },
+  { id: 'admin-report-review', dir: 'admin/report-review', title: { en: 'Report review', ar: 'مراجعة التقارير' } },
+  { id: 'admin-report', dir: 'admin/report', title: { en: 'Report review record', ar: 'سجل مراجعة التقرير' } },
   { id: 'data-rights', dir: 'account/data-rights', title: { en: 'Withdraw consent or request your data', ar: 'سحب الموافقة أو طلب بياناتك' } },
 ];
 

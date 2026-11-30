@@ -1,0 +1,585 @@
+import { randomUUID } from 'node:crypto';
+import type { Deps, SessionInfo } from '../../context.ts';
+import { primaryRole } from '../../context.ts';
+import { withTx, type Queryable } from '../../db/pool.ts';
+import { decrypt, encrypt } from '../../lib/crypto.ts';
+import { AppError, Errors } from '../../lib/errors.ts';
+import { log } from '../../lib/logger.ts';
+import { audit } from '../audit/audit.service.ts';
+import { buildLink } from '../auth/links.ts';
+import { verifyFreshTotp } from '../auth/mfa.ts';
+import { consentState } from '../consents/pack.ts';
+import { patientInitials } from '../identifiers/identifiers.service.ts';
+import { enqueueEmail, kickOutbox } from '../mail/outbox.ts';
+import { ageParts } from '../registrations/rules.ts';
+import { scanWithClamd } from './clamav.ts';
+import { inspectPdf } from './inspect.ts';
+import { CHUNK_BYTES, reportStore, type ReportRow } from './reports.service.ts';
+import { ReportStore, sha256Hex } from './storage.ts';
+
+// Phase 9 Milestone 5 (owner authorisation, 30 Nov 2026; restricted synthetic pilot only):
+//   laboratory upload (coded PDF, Package 1) → LinusBio MENA QA review → physician review where required →
+//   local personalisation (the final PDF is prepared in Saudi Arabia from the approved cover template and a
+//   human-reviewed Arabic summary, then uploaded here) → authorised release (fresh authenticator code) →
+//   customer My Reports + report-ready email, authorised partner viewing.
+// Nothing here reads, interprets or generates clinical content. Routing uses only the patient's age at the report
+// date and the laboratory's own declared flags. A missing flag never passes silently: it routes to a physician.
+
+type AuditMeta = { actorUserId: string | null; actorRole: string | null; ip: string | null; userAgent: string | null; requestId: string };
+
+export const REVIEW_STATES = ['awaiting_qa', 'quarantined', 'under_review', 'correction_required', 'awaiting_physician', 'awaiting_personalisation',
+  'ready_for_release', 'released', 'revoked', 'replaced'] as const;
+export type ReviewState = (typeof REVIEW_STATES)[number];
+export const CORRECTION_CODES = ['wrong_association', 'file_unreadable', 'missing_information', 'laboratory_flags', 'personalisation_error', 'other'] as const;
+/** Approved MENA cover template of the sample report (LBM-TRC-RPT-COV v1.0). */
+export const COVER_TEMPLATES = ['LBM-TRC-RPT-COV v1.0'] as const;
+/** Part size for report files sent to the browser: Vercel limits a proxied response to 4.5 MB. */
+export const PART_BYTES = CHUNK_BYTES;
+const NOTES_CONTEXT = 'report-review-notes';
+
+const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
+const conflict = (code: string, message: string, details?: Record<string, unknown>) => new AppError(409, code, message, details);
+
+export function releaseEnabled(deps: Deps) {
+  if (!deps.config.reports || !deps.config.reportRelease) throw new AppError(404, 'REPORT_RELEASE_DISABLED', 'Report review and release are not available.');
+}
+
+// ---- Rows --------------------------------------------------------------------------------------------------------
+type ReviewRow = {
+  report_file_id: string; sample_id: string; registration_id: string; state: Exclude<ReviewState, 'awaiting_qa' | 'quarantined'>;
+  physician_required: boolean | null; physician_reasons: string[]; consultation_offer: boolean | null;
+  qa_by: string | null; qa_at: Date | null; physician_by: string | null; physician_at: Date | null;
+  personalised_id: string | null; released_id: string | null; released_by: string | null; released_at: Date | null;
+  revoked_by: string | null; revoked_at: Date | null; revoke_reason: string | null; created_at: Date; updated_at: Date;
+};
+type PersonalisedRow = {
+  id: string; report_file_id: string; sample_id: string; registration_id: string; version: number; status: string; cover_template: string;
+  confirmations: Record<string, boolean>; file_name: string; size_bytes: number; sha256: string; storage_key: string; stored_bytes: number;
+  scan_engine: string; scanned_at: Date; pages: number | null; uploaded_by: string; uploaded_at: Date;
+};
+type Context = {
+  lab: ReportRow; review: ReviewRow | null; current: boolean;
+  reg: { id: string; status: string; tracking_id: string | null; account_user_id: string; branch_id: string; locale: 'en' | 'ar'; email: string; customer_code: string | null };
+  patient: { first_name: string; last_name: string; birth: string; gender: string; relationship: string };
+  sample: { id: string; status: string; sample_code: string; kit_code: string | null };
+};
+
+async function loadContext(db: Queryable, reportFileId: string, lock = false): Promise<Context> {
+  const lab = (await db.query<ReportRow>(
+    `SELECT rf.*, rf.report_date::text AS report_date FROM report_files rf WHERE rf.id = $1${lock ? ' FOR UPDATE' : ''}`, [reportFileId])).rows[0];
+  if (!lab) throw Errors.notFound();
+  const review = (await db.query<ReviewRow>(`SELECT * FROM report_reviews WHERE report_file_id = $1${lock ? ' FOR UPDATE' : ''}`, [reportFileId])).rows[0] ?? null;
+  const reg = (await db.query<Context['reg'] & Context['patient']>(
+    `SELECT r.id, r.status, r.tracking_id, r.account_user_id, r.branch_id, u.locale, u.email, u.customer_code,
+            p.first_name, p.last_name, patient_birth_text(p.date_of_birth, p.birth_year, p.birth_month, p.dob_precision) AS birth, p.gender, p.relationship
+       FROM registrations r JOIN users u ON u.id = r.account_user_id JOIN patients p ON p.id = r.patient_id WHERE r.id = $1`, [lab.registration_id])).rows[0]!;
+  const sample = (await db.query<Context['sample']>(
+    'SELECT s.id, s.status, s.sample_code, k.kit_code FROM samples s LEFT JOIN kits k ON k.id = s.kit_ref WHERE s.id = $1', [lab.sample_id])).rows[0]!;
+  return {
+    lab, review, current: ['quarantined', 'pending_review', 'validated'].includes(lab.status),
+    reg: { id: reg.id, status: reg.status, tracking_id: reg.tracking_id, account_user_id: reg.account_user_id, branch_id: reg.branch_id, locale: reg.locale, email: reg.email, customer_code: reg.customer_code },
+    patient: { first_name: reg.first_name, last_name: reg.last_name, birth: reg.birth, gender: reg.gender, relationship: reg.relationship },
+    sample,
+  };
+}
+
+/** Effective workflow state of a laboratory report version. */
+export function stateOf(ctx: Pick<Context, 'lab' | 'review'>): ReviewState {
+  if (ctx.review) return ctx.review.state;
+  if (ctx.lab.status === 'superseded') return 'replaced';
+  if (ctx.lab.status === 'revoked') return 'revoked';
+  return ctx.lab.status === 'quarantined' ? 'quarantined' : 'awaiting_qa';
+}
+
+async function event(db: Queryable, deps: Deps, actor: SessionInfo, e: {
+  reportFileId: string; action: string; from: string | null; to: string; version: number; personalisedId?: string | null; reasonCode?: string | null;
+  notes?: string | null; details?: Record<string, unknown>; requestId: string;
+}) {
+  await db.query(
+    `INSERT INTO report_review_events (report_file_id, action, from_state, to_state, report_version, personalised_id, reason_code, notes_enc, details, actor_user_id, actor_role, request_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+    [e.reportFileId, e.action, e.from, e.to, e.version, e.personalisedId ?? null, e.reasonCode ?? null,
+      e.notes?.trim() ? encrypt(deps.config.dataEncryptionKey, e.notes.trim(), NOTES_CONTEXT) : null, JSON.stringify(e.details ?? {}),
+      actor.userId, primaryRole(actor.roles) ?? 'unknown', e.requestId]);
+}
+
+function expectState(ctx: Context, allowed: ReviewState[]) {
+  const s = stateOf(ctx);
+  if (!ctx.current && s !== 'released') throw conflict('REPORT_VERSION_NOT_CURRENT', 'A newer laboratory version exists or this version was revoked.', { state: s });
+  if (!allowed.includes(s)) throw conflict('REVIEW_STATE_INVALID', 'This action is not possible at the report’s current review stage.', { state: s });
+  return s;
+}
+
+// ---- Routing (age at report date + laboratory-declared flags only) -------------------------------------------------
+export function routeFor(birth: string, reportDate: string, labFlags: { physician: boolean | null; toxicHigh: boolean | null }) {
+  const age = ageParts(birth, reportDate);
+  // A birth month uses the smallest possible age (the same rule as registration): uncertain = under 18.
+  const minor = !age || age.years < 18;
+  const reasons: string[] = [];
+  if (minor) reasons.push('under_18');
+  if (labFlags.physician === true) reasons.push('lab_flag');
+  if (labFlags.physician === null) reasons.push('lab_flag_missing');
+  // Adults: a "toxic element mainly High" laboratory flag means a doctor consultation is OFFERED (pack §3); it does not
+  // by itself require a physician review. A missing toxic flag cannot be resolved by QA, so a physician decides.
+  let consultationOffer: boolean | null = null;
+  if (!minor) {
+    if (labFlags.toxicHigh === null) reasons.push('toxic_flag_missing');
+    else consultationOffer = labFlags.toxicHigh;
+  }
+  return { minor, physicianRequired: reasons.length > 0, reasons, consultationOffer };
+}
+
+// ---- Views ---------------------------------------------------------------------------------------------------------
+function personalisedView(p: PersonalisedRow) {
+  return { id: p.id, version: p.version, status: p.status, coverTemplate: p.cover_template, confirmations: p.confirmations, fileName: p.file_name, sizeBytes: p.size_bytes,
+    sha256: p.sha256, pages: p.pages, scanEngine: p.scan_engine, uploadedAt: iso(p.uploaded_at) };
+}
+
+/** Reviewer queue: every current laboratory version plus reviews in progress. Initials only (no names) in the list. */
+export async function reviewQueue(deps: Deps, filter: { state?: ReviewState; orderId?: string }) {
+  const { rows } = await deps.db.query<{
+    id: string; version: number; status: string; scan_status: string; privacy_status: string; kit_id: string; lab_test_id: string; report_date: string;
+    flag_physician_review: boolean | null; flag_toxic_high: boolean | null; uploaded_at: Date; tracking_id: string | null; first_name: string; last_name: string;
+    state: ReviewState | null; physician_required: boolean | null; consultation_offer: boolean | null; updated_at: Date | null;
+  }>(
+    `SELECT rf.id, rf.version, rf.status, rf.scan_status, rf.privacy_status, rf.kit_id, rf.lab_test_id, rf.report_date::text AS report_date,
+            rf.flag_physician_review, rf.flag_toxic_high, rf.uploaded_at, r.tracking_id, p.first_name, p.last_name,
+            rv.state, rv.physician_required, rv.consultation_offer, rv.updated_at
+       FROM report_files rf JOIN registrations r ON r.id = rf.registration_id JOIN patients p ON p.id = r.patient_id
+       LEFT JOIN report_reviews rv ON rv.report_file_id = rf.id
+      WHERE (rf.status IN ('quarantined', 'pending_review', 'validated') OR rv.state IN ('released', 'revoked'))
+        AND ($1::text IS NULL OR r.tracking_id = upper($1))
+      ORDER BY coalesce(rv.updated_at, rf.uploaded_at) DESC LIMIT 300`, [filter.orderId ?? null]);
+  const items = rows.map((x) => {
+    const state = x.state ?? (x.status === 'quarantined' ? 'quarantined' : 'awaiting_qa');
+    return {
+      reportFileId: x.id, orderId: x.tracking_id, kitId: x.kit_id, labTestId: x.lab_test_id, version: x.version, labStatus: x.status, scanStatus: x.scan_status,
+      privacyStatus: x.privacy_status, reportDate: x.report_date, uploadedAt: iso(x.uploaded_at), updatedAt: iso(x.updated_at), patientInitials: patientInitials(x.first_name, x.last_name),
+      state, physicianRequired: x.physician_required, consultationOffer: x.consultation_offer,
+      labFlags: { physicianReviewRequired: x.flag_physician_review, toxicHigh: x.flag_toxic_high },
+    };
+  });
+  const counts: Record<string, number> = {};
+  for (const i of items) counts[i.state] = (counts[i.state] ?? 0) + 1;
+  return { items: filter.state ? items.filter((i) => i.state === filter.state) : items, counts };
+}
+
+/** Full review record for authorised reviewers (identity is needed to verify the association). */
+export async function reviewDetail(deps: Deps, actor: SessionInfo, reportFileId: string, meta: AuditMeta) {
+  const ctx = await loadContext(deps.db, reportFileId);
+  const db = deps.db;
+  const partnerRef = (await db.query<{ external_ref: string }>('SELECT external_ref FROM order_partner_refs WHERE registration_id = $1 AND superseded_at IS NULL ORDER BY id DESC LIMIT 1', [ctx.reg.id])).rows[0];
+  const lis = (await db.query<{ lis_id: string }>('SELECT lis_id FROM lab_accessions WHERE sample_id = $1 AND superseded_at IS NULL ORDER BY id DESC LIMIT 1', [ctx.sample.id])).rows[0];
+  const personalised = (await db.query<PersonalisedRow>('SELECT * FROM report_personalised_files WHERE report_file_id = $1 ORDER BY version DESC', [reportFileId])).rows;
+  const events = (await db.query<{ id: string; action: string; from_state: string | null; to_state: string; report_version: number; reason_code: string | null; notes_enc: string | null;
+    details: Record<string, unknown>; actor_role: string; created_at: Date; email: string }>(
+    `SELECT e.id, e.action, e.from_state, e.to_state, e.report_version, e.reason_code, e.notes_enc, e.details, e.actor_role, e.created_at, u.email
+       FROM report_review_events e JOIN users u ON u.id = e.actor_user_id WHERE e.report_file_id = $1 ORDER BY e.id`, [reportFileId])).rows;
+  const consent = await consentState(db, ctx.reg.id);
+  const age = ageParts(ctx.patient.birth, ctx.lab.report_date);
+  const route = routeFor(ctx.patient.birth, ctx.lab.report_date, { physician: ctx.lab.flag_physician_review, toxicHigh: ctx.lab.flag_toxic_high });
+  await audit(db, { ...meta, action: 'report.review_opened', outcome: 'success', targetType: 'report', targetId: reportFileId, fieldsAccessed: ['patient_name', 'birth', 'identifiers'] });
+  return {
+    reportFileId, state: stateOf(ctx), current: ctx.current,
+    laboratoryReport: {
+      version: ctx.lab.version, status: ctx.lab.status, scanStatus: ctx.lab.scan_status, privacyStatus: ctx.lab.privacy_status, reasonCodes: ctx.lab.findings,
+      labTestId: ctx.lab.lab_test_id, reportDate: ctx.lab.report_date, fileName: ctx.lab.file_name, sizeBytes: ctx.lab.size_bytes, sha256: ctx.lab.sha256,
+      uploadedAt: iso(ctx.lab.uploaded_at), flags: { physicianReviewRequired: ctx.lab.flag_physician_review, toxicHigh: ctx.lab.flag_toxic_high },
+      openable: ctx.lab.status !== 'quarantined' && ctx.lab.scan_status === 'clean',
+    },
+    identifiers: { orderId: ctx.reg.tracking_id, customerId: ctx.reg.customer_code, kitId: ctx.sample.kit_code ?? ctx.lab.kit_id, reportKitId: ctx.lab.kit_id,
+      sampleId: ctx.sample.sample_code, partnerRef: partnerRef?.external_ref ?? null, lisId: lis?.lis_id ?? null },
+    patient: { firstName: ctx.patient.first_name, lastName: ctx.patient.last_name, dateOfBirth: ctx.patient.birth, gender: ctx.patient.gender, relationship: ctx.patient.relationship,
+      ageAtReportDate: age ? { years: age.years, ...(age.approximate ? { approximate: true } : {}) } : null },
+    order: { status: ctx.reg.status, sampleStatus: ctx.sample.status, processingPermitted: !consent || consent.requiredWithdrawn.length === 0 },
+    routing: ctx.review?.qa_at
+      ? { physicianRequired: ctx.review.physician_required, reasons: ctx.review.physician_reasons, consultationOffer: ctx.review.consultation_offer, decided: true }
+      : { physicianRequired: route.physicianRequired, reasons: route.reasons, consultationOffer: route.consultationOffer, decided: false },
+    review: ctx.review && {
+      qaAt: iso(ctx.review.qa_at), physicianAt: iso(ctx.review.physician_at), releasedAt: iso(ctx.review.released_at), revokedAt: iso(ctx.review.revoked_at),
+      revokeReason: ctx.review.revoke_reason, personalisedId: ctx.review.personalised_id, releasedId: ctx.review.released_id,
+    },
+    personalised: personalised.map(personalisedView),
+    history: events.map((e) => ({
+      id: Number(e.id), action: e.action, from: e.from_state, to: e.to_state, reportVersion: e.report_version, reasonCode: e.reason_code, details: e.details,
+      notes: e.notes_enc ? decrypt(deps.config.dataEncryptionKey, e.notes_enc, NOTES_CONTEXT) : null, actor: e.email, actorRole: e.actor_role, at: iso(e.created_at),
+    })),
+  };
+}
+
+// ---- QA review -----------------------------------------------------------------------------------------------------
+export async function startReview(deps: Deps, actor: SessionInfo, reportFileId: string, meta: AuditMeta) {
+  return withTx(deps.db, async (tx) => {
+    await tx.query('SELECT 1 FROM registrations WHERE id = (SELECT registration_id FROM report_files WHERE id = $1) FOR UPDATE', [reportFileId]);
+    const ctx = await loadContext(tx, reportFileId, true);
+    const from = expectState(ctx, ['awaiting_qa', 'correction_required']);
+    if (from === 'awaiting_qa') {
+      await tx.query(`INSERT INTO report_reviews (report_file_id, sample_id, registration_id, state) VALUES ($1, $2, $3, 'under_review')`, [reportFileId, ctx.lab.sample_id, ctx.lab.registration_id]);
+    } else {
+      await tx.query(`UPDATE report_reviews SET state = 'under_review', qa_by = NULL, qa_at = NULL, physician_by = NULL, physician_at = NULL WHERE report_file_id = $1`, [reportFileId]);
+    }
+    await event(tx, deps, actor, { reportFileId, action: from === 'awaiting_qa' ? 'qa_started' : 'qa_reopened', from, to: 'under_review', version: ctx.lab.version, requestId: meta.requestId });
+    await audit(tx, { ...meta, action: 'report.review_started', outcome: 'success', targetType: 'report', targetId: reportFileId, metadata: { from } });
+    return { state: 'under_review' as const };
+  });
+}
+
+export async function approveQa(deps: Deps, actor: SessionInfo, reportFileId: string, input: { confirmKitId: string; associationVerified: boolean; privacyReviewCleared?: boolean; notes?: string }, meta: AuditMeta) {
+  if (input.associationVerified !== true) throw new AppError(422, 'ASSOCIATION_NOT_VERIFIED', 'Confirm that the report belongs to this patient, order and sample.');
+  return withTx(deps.db, async (tx) => {
+    await tx.query('SELECT 1 FROM registrations WHERE id = (SELECT registration_id FROM report_files WHERE id = $1) FOR UPDATE', [reportFileId]);
+    const ctx = await loadContext(tx, reportFileId, true);
+    expectState(ctx, ['under_review']);
+    if (input.confirmKitId.trim().toUpperCase() !== ctx.lab.kit_id) {
+      await audit(tx, { ...meta, action: 'report.review_kit_mismatch', outcome: 'failure', targetType: 'report', targetId: reportFileId });
+      throw new AppError(422, 'KIT_ID_MISMATCH', 'The Kit ID you typed does not match the Kit ID of this report.');
+    }
+    if (ctx.lab.scan_status !== 'clean' || ctx.lab.status === 'quarantined') throw conflict('REPORT_NOT_SAFE', 'The laboratory file is quarantined or not scanned. It cannot be approved.');
+    if (ctx.lab.status === 'pending_review') {
+      // The automated privacy check was inconclusive (images, no text layer…): a person confirms it carries no identity.
+      if (input.privacyReviewCleared !== true) throw new AppError(422, 'PRIVACY_REVIEW_REQUIRED', 'The automated privacy check was inconclusive. Open the file and confirm it carries no patient identity.');
+      await tx.query(`UPDATE report_files SET status = 'validated', status_changed_at = now() WHERE id = $1`, [reportFileId]);
+      await event(tx, deps, actor, { reportFileId, action: 'privacy_review_cleared', from: 'under_review', to: 'under_review', version: ctx.lab.version, details: { reasonCodes: ctx.lab.findings }, requestId: meta.requestId });
+    }
+    const route = routeFor(ctx.patient.birth, ctx.lab.report_date, { physician: ctx.lab.flag_physician_review, toxicHigh: ctx.lab.flag_toxic_high });
+    const to = route.physicianRequired ? 'awaiting_physician' : 'awaiting_personalisation';
+    await tx.query(
+      `UPDATE report_reviews SET state = $2, physician_required = $3, physician_reasons = $4, consultation_offer = $5, qa_by = $6, qa_at = now() WHERE report_file_id = $1`,
+      [reportFileId, to, route.physicianRequired, route.reasons, route.consultationOffer, actor.userId]);
+    await event(tx, deps, actor, { reportFileId, action: 'qa_approved', from: 'under_review', to, version: ctx.lab.version, notes: input.notes,
+      details: { physicianRequired: route.physicianRequired, reasons: route.reasons, consultationOffer: route.consultationOffer }, requestId: meta.requestId });
+    await audit(tx, { ...meta, action: 'report.qa_approved', outcome: 'success', targetType: 'report', targetId: reportFileId, metadata: { to, reasons: route.reasons } });
+    return { state: to, physicianRequired: route.physicianRequired, reasons: route.reasons, consultationOffer: route.consultationOffer };
+  });
+}
+
+/** QA or physician sends the report back. The laboratory replaces the file, or QA reopens the review. */
+export async function requireCorrection(deps: Deps, actor: SessionInfo, reportFileId: string, input: { reasonCode: string; notes?: string }, meta: AuditMeta) {
+  if (input.reasonCode === 'other' && !input.notes?.trim()) throw new AppError(422, 'NOTES_REQUIRED', 'Describe the correction needed when choosing "Other".');
+  return withTx(deps.db, async (tx) => {
+    await tx.query('SELECT 1 FROM registrations WHERE id = (SELECT registration_id FROM report_files WHERE id = $1) FOR UPDATE', [reportFileId]);
+    const ctx = await loadContext(tx, reportFileId, true);
+    const physician = actor.permissions.has('report.physician_review') && !actor.permissions.has('report.review');
+    const from = expectState(ctx, physician ? ['awaiting_physician'] : ['under_review', 'awaiting_physician', 'awaiting_personalisation', 'ready_for_release']);
+    if (from === 'awaiting_physician' && !actor.permissions.has('report.physician_review')) throw Errors.forbidden();
+    await tx.query(`UPDATE report_reviews SET state = 'correction_required' WHERE report_file_id = $1`, [reportFileId]);
+    await event(tx, deps, actor, { reportFileId, action: from === 'awaiting_physician' ? 'physician_returned' : 'correction_required', from, to: 'correction_required',
+      version: ctx.lab.version, reasonCode: input.reasonCode, notes: input.notes, requestId: meta.requestId });
+    await audit(tx, { ...meta, action: 'report.correction_required', outcome: 'success', targetType: 'report', targetId: reportFileId, metadata: { from, reasonCode: input.reasonCode } });
+    return { state: 'correction_required' as const };
+  });
+}
+
+// ---- Physician review ----------------------------------------------------------------------------------------------
+export async function physicianApprove(deps: Deps, actor: SessionInfo, reportFileId: string, input: { consultationOffer?: boolean; reviewConfirmed: boolean; notes?: string }, meta: AuditMeta) {
+  if (input.reviewConfirmed !== true) throw new AppError(422, 'REVIEW_NOT_CONFIRMED', 'Confirm that you have reviewed the report.');
+  return withTx(deps.db, async (tx) => {
+    await tx.query('SELECT 1 FROM registrations WHERE id = (SELECT registration_id FROM report_files WHERE id = $1) FOR UPDATE', [reportFileId]);
+    const ctx = await loadContext(tx, reportFileId, true);
+    expectState(ctx, ['awaiting_physician']);
+    const r = ctx.review!;
+    // The physician decides the consultation offer only where the laboratory flag was missing; otherwise the flag stands.
+    const needsDecision = r.consultation_offer === null && !r.physician_reasons.includes('under_18');
+    if (needsDecision && typeof input.consultationOffer !== 'boolean') {
+      throw new AppError(422, 'CONSULTATION_DECISION_REQUIRED', 'The laboratory did not state the toxic-element flag. Record whether a doctor consultation is offered.');
+    }
+    const offer = needsDecision ? input.consultationOffer! : r.consultation_offer;
+    await tx.query(`UPDATE report_reviews SET state = 'awaiting_personalisation', physician_by = $2, physician_at = now(), consultation_offer = $3 WHERE report_file_id = $1`,
+      [reportFileId, actor.userId, offer]);
+    await event(tx, deps, actor, { reportFileId, action: 'physician_approved', from: 'awaiting_physician', to: 'awaiting_personalisation', version: ctx.lab.version,
+      notes: input.notes, details: { consultationOffer: offer, decidedByPhysician: needsDecision }, requestId: meta.requestId });
+    await audit(tx, { ...meta, action: 'report.physician_approved', outcome: 'success', targetType: 'report', targetId: reportFileId });
+    return { state: 'awaiting_personalisation' as const, consultationOffer: offer };
+  });
+}
+
+// ---- Local personalisation (upload of the final PDF prepared in Saudi Arabia) -------------------------------------
+export type PersonalisedInput = {
+  fileName: string; sizeBytes: number; sha256: string; coverTemplate: string;
+  confirmations: { patientNameVerified: boolean; identifiersVerified: boolean; arabicSummaryHumanReviewed: boolean; approvedTemplateUsed: boolean };
+};
+
+export async function createPersonalisedUpload(deps: Deps, actor: SessionInfo, reportFileId: string, input: PersonalisedInput, meta: AuditMeta) {
+  const cfg = deps.config.reports!;
+  const missing = Object.entries(input.confirmations).filter(([, v]) => v !== true).map(([k]) => k);
+  if (missing.length) throw new AppError(422, 'CONFIRMATIONS_REQUIRED', 'Confirm every personalisation check before uploading.', { missing });
+  if (!(COVER_TEMPLATES as readonly string[]).includes(input.coverTemplate)) throw new AppError(422, 'TEMPLATE_NOT_APPROVED', 'Use the approved report cover template.');
+  if (input.sizeBytes > cfg.maxBytes) throw new AppError(413, 'REPORT_TOO_LARGE', `The PDF is larger than ${Math.round(cfg.maxBytes / 1048576)} MB.`);
+  if (!/\.pdf$/i.test(input.fileName)) throw new AppError(422, 'REPORT_NOT_PDF', 'Only PDF files can be uploaded.');
+  const ctx = await loadContext(deps.db, reportFileId);
+  expectState(ctx, ['awaiting_personalisation', 'ready_for_release']);
+  const store = reportStore(deps);
+  await store.ensure();
+  const u = await store.usage();
+  if (u.usedBytes + input.sizeBytes * 2 > cfg.quotaBytes || u.freeBytes - input.sizeBytes * 2 < cfg.minFreeBytes) {
+    throw new AppError(507, 'REPORT_STORAGE_FULL', 'Report storage is full. Ask an administrator to free space before uploading.');
+  }
+  const chunkCount = Math.ceil(input.sizeBytes / CHUNK_BYTES);
+  const { rows } = await deps.db.query<{ id: string; expires_at: Date }>(
+    `INSERT INTO report_upload_sessions (sample_id, uploaded_by, lab_test_id, report_date, file_name, size_bytes, sha256, chunk_bytes, chunk_count, expires_at,
+       purpose, source_report_id, confirmations, replace_reason)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + interval '30 minutes', 'personalised', $10, $11, $12) RETURNING id, expires_at`,
+    [ctx.lab.sample_id, actor.userId, ctx.lab.lab_test_id, ctx.lab.report_date, input.fileName.slice(0, 200), input.sizeBytes, input.sha256.toLowerCase(), CHUNK_BYTES, chunkCount,
+      reportFileId, JSON.stringify({ ...input.confirmations, coverTemplate: input.coverTemplate }), null]);
+  await audit(deps.db, { ...meta, action: 'report.personalised_upload_started', outcome: 'success', targetType: 'report', targetId: reportFileId, metadata: { uploadId: rows[0]!.id, sizeBytes: input.sizeBytes } });
+  return { uploadId: rows[0]!.id, chunkBytes: CHUNK_BYTES, chunkCount, expiresAt: iso(rows[0]!.expires_at) };
+}
+
+export async function completePersonalisedUpload(deps: Deps, actor: SessionInfo, uploadId: string, meta: AuditMeta) {
+  const store = reportStore(deps);
+  const sess = (await deps.db.query<{ id: string; source_report_id: string; file_name: string; size_bytes: number; sha256: string; chunk_count: number; received: number[];
+    confirmations: Record<string, unknown> }>(
+    `UPDATE report_upload_sessions SET status = 'completed' WHERE id = $1 AND uploaded_by = $2 AND status = 'open' AND expires_at >= now() AND purpose = 'personalised'
+     RETURNING id, source_report_id, file_name, size_bytes, sha256, chunk_count, received, confirmations`, [uploadId, actor.userId])).rows[0];
+  if (!sess) throw conflict('UPLOAD_CLOSED', 'This upload has expired or finished. Start the upload again.');
+  const fail = async (status: ConstructorParameters<typeof AppError>[0], code: string, message: string, details?: Record<string, unknown>) => {
+    await deps.db.query(`UPDATE report_upload_sessions SET status = 'failed', failure_code = $2 WHERE id = $1`, [uploadId, code]);
+    await store.dropSession(uploadId);
+    await audit(deps.db, { ...meta, action: 'report.personalised_rejected', outcome: 'failure', targetType: 'report', targetId: sess.source_report_id, metadata: { uploadId, code, ...details } });
+    return new AppError(status, code, message, details);
+  };
+  if (sess.received.length !== sess.chunk_count) throw await fail(422, 'UPLOAD_INCOMPLETE', 'Some parts of the file are missing. Start the upload again.');
+  const pdf = await store.readChunks(uploadId, sess.chunk_count);
+  await store.dropSession(uploadId);
+  if (pdf.length !== sess.size_bytes || sha256Hex(pdf) !== sess.sha256) throw await fail(422, 'CHECKSUM_MISMATCH', 'The file changed during the upload. Start the upload again.');
+  // Structure and safety checks only: the personalised report is EXPECTED to carry the patient's name.
+  const inspection = await inspectPdf(pdf, { names: [], fullNames: [], emails: [], phones: [], dates: [] });
+  if (!inspection.ok) throw await fail(422, 'PDF_REJECTED', 'This file can’t be accepted. Upload a standard, unprotected PDF without scripts, attachments or forms.', { reasons: inspection.rejects });
+  const scan = await scanWithClamd(deps.config.reports!.clamd, pdf);
+  if (scan.status === 'infected') throw await fail(422, 'REPORT_INFECTED', 'The virus scan found a threat in this file. It was not stored.', { signature: scan.signature });
+  // A final report is never stored unscanned: it can be released to a customer.
+  if (scan.status !== 'clean') throw await fail(503, 'SCANNER_UNAVAILABLE', 'The virus scanner is not available. Try again later; nothing was stored.');
+
+  const id = randomUUID();
+  const { coverTemplate, ...confirmations } = sess.confirmations as Record<string, unknown> & { coverTemplate: string };
+  const out = await withTx(deps.db, async (tx) => {
+    await tx.query('SELECT 1 FROM registrations WHERE id = (SELECT registration_id FROM report_files WHERE id = $1) FOR UPDATE', [sess.source_report_id]);
+    const ctx = await loadContext(tx, sess.source_report_id, true);
+    const from = expectState(ctx, ['awaiting_personalisation', 'ready_for_release']);
+    const version = (await tx.query<{ v: number }>('SELECT coalesce(max(version), 0) + 1 AS v FROM report_personalised_files WHERE report_file_id = $1', [ctx.lab.id])).rows[0]!.v;
+    const put = await store.putReport(id, version, pdf);
+    try {
+      await tx.query(`UPDATE report_personalised_files SET status = 'superseded', status_changed_at = now() WHERE report_file_id = $1 AND status = 'current'`, [ctx.lab.id]);
+      await tx.query(
+        `INSERT INTO report_personalised_files (id, report_file_id, sample_id, registration_id, version, status, cover_template, confirmations, file_name, size_bytes, sha256,
+           storage_driver, storage_key, stored_bytes, scan_engine, scanned_at, pages, uploaded_by)
+         VALUES ($1, $2, $3, $4, $5, 'current', $6, $7, $8, $9, $10, 'pilot_local', $11, $12, $13, now(), $14, $15)`,
+        [id, ctx.lab.id, ctx.lab.sample_id, ctx.lab.registration_id, version, coverTemplate, JSON.stringify(confirmations), sess.file_name, sess.size_bytes, put.sha256,
+          put.storageKey, put.storedBytes, scan.engine, inspection.pages, actor.userId]);
+      await tx.query(`UPDATE report_reviews SET state = 'ready_for_release', personalised_id = $2 WHERE report_file_id = $1`, [ctx.lab.id, id]);
+      await event(tx, deps, actor, { reportFileId: ctx.lab.id, action: 'personalised_uploaded', from, to: 'ready_for_release', version: ctx.lab.version, personalisedId: id,
+        details: { personalisedVersion: version, coverTemplate, sha256: put.sha256, pages: inspection.pages }, requestId: meta.requestId });
+      return { id, version, from };
+    } catch (err) {
+      await store.removeReport(put.storageKey);
+      throw err;
+    }
+  });
+  await audit(deps.db, { ...meta, action: 'report.personalised_uploaded', outcome: 'success', targetType: 'report', targetId: sess.source_report_id, metadata: { personalisedId: out.id, version: out.version, sha256: sha256Hex(pdf) } });
+  return { state: 'ready_for_release' as const, personalised: { id: out.id, version: out.version } };
+}
+
+// ---- Release -------------------------------------------------------------------------------------------------------
+async function freshCode(deps: Deps, actor: SessionInfo, code: string, reportFileId: string, action: string, meta: AuditMeta) {
+  if (!(await verifyFreshTotp(deps.db, deps, actor.userId, code))) {
+    await audit(deps.db, { ...meta, action: `${action}_denied`, outcome: 'denied', targetType: 'report', targetId: reportFileId, metadata: { reason: 'fresh_code' } });
+    throw new AppError(403, 'FRESH_CODE_REQUIRED', 'Enter a current code from your authenticator app.');
+  }
+}
+
+/** Every condition of the release rule; returns the list of unmet ones (codes only). */
+export async function releaseProblems(db: Queryable, ctx: Context): Promise<string[]> {
+  const p: string[] = [];
+  const r = ctx.review;
+  if (stateOf(ctx) !== 'ready_for_release') p.push('NOT_READY_FOR_RELEASE');
+  if (!ctx.current || ctx.lab.status !== 'validated') p.push('LAB_FILE_NOT_VALIDATED');
+  if (ctx.lab.scan_status !== 'clean') p.push('LAB_FILE_NOT_SCANNED');
+  if (!r?.qa_at) p.push('QA_REVIEW_MISSING');
+  if (r?.physician_required && !r.physician_at) p.push('PHYSICIAN_REVIEW_MISSING');
+  if (r && r.consultation_offer === null && !r.physician_reasons.includes('under_18')) p.push('CONSULTATION_DECISION_MISSING');
+  const pf = r?.personalised_id ? (await db.query<{ status: string }>('SELECT status FROM report_personalised_files WHERE id = $1', [r.personalised_id])).rows[0] : undefined;
+  if (!pf || pf.status !== 'current') p.push('PERSONALISATION_MISSING');
+  if (['cancelled'].includes(ctx.reg.status)) p.push('ORDER_CANCELLED');
+  if (!['analysis_completed', 'report_available'].includes(ctx.sample.status)) p.push('SAMPLE_NOT_ANALYSED');
+  const consent = await consentState(db, ctx.reg.id);
+  if (consent && consent.requiredWithdrawn.length) p.push('PROCESSING_NOT_PERMITTED');
+  return p;
+}
+
+export async function releaseReport(deps: Deps, actor: SessionInfo, reportFileId: string, code: string, meta: AuditMeta) {
+  await freshCode(deps, actor, code, reportFileId, 'report.release', meta);
+  const out = await withTx(deps.db, async (tx) => {
+    await tx.query('SELECT 1 FROM registrations WHERE id = (SELECT registration_id FROM report_files WHERE id = $1) FOR UPDATE', [reportFileId]);
+    await tx.query('SELECT 1 FROM samples WHERE id = (SELECT sample_id FROM report_files WHERE id = $1) FOR UPDATE', [reportFileId]);
+    const ctx = await loadContext(tx, reportFileId, true);
+    const problems = await releaseProblems(tx, ctx);
+    if (problems.length) {
+      await audit(tx, { ...meta, action: 'report.release_refused', outcome: 'failure', targetType: 'report', targetId: reportFileId, metadata: { problems } });
+      throw conflict('RELEASE_NOT_ALLOWED', 'This report cannot be released yet.', { problems });
+    }
+    const personalisedId = ctx.review!.personalised_id!;
+    // A previous release for the same sample is replaced (its history stays).
+    const prev = (await tx.query<{ report_file_id: string; report_version: number }>(
+      `SELECT rv.report_file_id, rf.version AS report_version FROM report_reviews rv JOIN report_files rf ON rf.id = rv.report_file_id
+        WHERE rv.sample_id = $1 AND rv.state = 'released' AND rv.report_file_id <> $2`, [ctx.lab.sample_id, reportFileId])).rows;
+    for (const x of prev) {
+      await tx.query(`UPDATE report_reviews SET state = 'replaced' WHERE report_file_id = $1`, [x.report_file_id]);
+      await event(tx, deps, actor, { reportFileId: x.report_file_id, action: 'replaced', from: 'released', to: 'replaced', version: x.report_version, details: { replacedBy: reportFileId }, requestId: meta.requestId });
+    }
+    await tx.query(`UPDATE report_reviews SET state = 'released', released_id = $2, released_by = $3, released_at = now() WHERE report_file_id = $1`, [reportFileId, personalisedId, actor.userId]);
+    await event(tx, deps, actor, { reportFileId, action: 'released', from: 'ready_for_release', to: 'released', version: ctx.lab.version, personalisedId, requestId: meta.requestId });
+    // The sample reaches "report available" only through this authorised release (never by a laboratory upload).
+    if (ctx.sample.status === 'analysis_completed') {
+      await tx.query(
+        `INSERT INTO custody_events (sample_id, registration_id, event_type, from_status, to_status, recorded_by, actor_role, location_type, identified_by, handover, request_id)
+         VALUES ($1, $2, 'transition', 'analysis_completed', 'report_available', $3, $4, 'administration', 'admin_record', $5, $6)`,
+        [ctx.sample.id, ctx.reg.id, actor.userId, primaryRole(actor.roles) ?? 'unknown', JSON.stringify({ reportReleased: true, reportFileId }), meta.requestId]);
+      await tx.query(`UPDATE samples SET status = 'report_available', status_changed_at = now() WHERE id = $1`, [ctx.sample.id]);
+      if (ctx.reg.status !== 'report_available') {
+        await tx.query('UPDATE registrations SET status = $2 WHERE id = $1', [ctx.reg.id, 'report_available']);
+        await tx.query(`INSERT INTO registration_status_history (registration_id, from_status, to_status, changed_by, actor_role, reason) VALUES ($1, $2, 'report_available', $3, $4, 'report released')`,
+          [ctx.reg.id, ctx.reg.status, actor.userId, primaryRole(actor.roles) ?? 'unknown']);
+      }
+    }
+    // Report-ready email: once per released file; no attachment, no findings, a link to My Reports only.
+    await enqueueEmail(tx, deps, {
+      kind: 'report_ready', locale: ctx.reg.locale, to: ctx.reg.email, userId: ctx.reg.account_user_id, registrationId: ctx.reg.id, dedupeKey: `report_ready:${personalisedId}`,
+      data: { trackingId: ctx.reg.tracking_id ?? '', link: buildLink(deps.config.appOrigin, 'reports', ctx.reg.locale) },
+    });
+    await audit(tx, { ...meta, action: 'report.released', outcome: 'success', targetType: 'report', targetId: reportFileId, metadata: { personalisedId, replaced: prev.map((x) => x.report_file_id) } });
+    return { state: 'released' as const, personalisedId };
+  });
+  kickOutbox(deps);
+  log.info('report released', { reportFileId });
+  return out;
+}
+
+/** Withdraws a report from the customer (released) or stops a review. History and files are kept. */
+export async function revokeReview(deps: Deps, actor: SessionInfo, reportFileId: string, input: { reason: string; code: string }, meta: AuditMeta) {
+  await freshCode(deps, actor, input.code, reportFileId, 'report.review_revoke', meta);
+  return withTx(deps.db, async (tx) => {
+    await tx.query('SELECT 1 FROM registrations WHERE id = (SELECT registration_id FROM report_files WHERE id = $1) FOR UPDATE', [reportFileId]);
+    const ctx = await loadContext(tx, reportFileId, true);
+    const from = stateOf(ctx);
+    if (!ctx.review || ['revoked', 'replaced'].includes(from)) throw conflict('REVIEW_STATE_INVALID', 'There is no active review to revoke.', { state: from });
+    await tx.query(`UPDATE report_reviews SET state = 'revoked', revoked_by = $2, revoked_at = now(), revoke_reason = $3 WHERE report_file_id = $1`, [reportFileId, actor.userId, input.reason]);
+    await event(tx, deps, actor, { reportFileId, action: 'revoked', from, to: 'revoked', version: ctx.lab.version, notes: input.reason, requestId: meta.requestId });
+    await audit(tx, { ...meta, action: 'report.review_revoked', outcome: 'success', targetType: 'report', targetId: reportFileId, metadata: { from, wasReleased: from === 'released' } });
+    return { state: 'revoked' as const };
+  });
+}
+
+// ---- Files in parts (no public URL; Vercel limits proxied responses to 4.5 MB) ------------------------------------
+type FileRef = { id: string; version: number; sha256: string; storage_key: string; file_name: string; size_bytes: number };
+
+async function part(deps: Deps, f: FileRef, partIndex: number) {
+  const partCount = Math.max(1, Math.ceil(f.size_bytes / PART_BYTES));
+  if (!Number.isInteger(partIndex) || partIndex < 0 || partIndex >= partCount) throw new AppError(422, 'PART_INVALID', 'Unknown part of the file.');
+  const pdf = await reportStore(deps).getReport(f.storage_key, f.id, f.version, f.sha256);
+  return { fileName: f.file_name, sizeBytes: f.size_bytes, sha256: f.sha256, partCount, part: partIndex, data: pdf.subarray(partIndex * PART_BYTES, (partIndex + 1) * PART_BYTES).toString('base64') };
+}
+
+/** Reviewer access to a laboratory or personalised file (report.read_content). Quarantined/unscanned files never open. */
+export async function reviewerFilePart(deps: Deps, reportFileId: string, kind: 'laboratory' | 'personalised', personalisedId: string | undefined, partIndex: number, meta: AuditMeta) {
+  const ctx = await loadContext(deps.db, reportFileId);
+  let f: FileRef;
+  if (kind === 'laboratory') {
+    if (ctx.lab.status === 'quarantined' || ctx.lab.scan_status !== 'clean' || (ctx.lab.status === 'revoked' && ctx.lab.revoke_reason === 'virus_found')) {
+      throw conflict('REPORT_NOT_SAFE', 'This file is quarantined or not scanned and cannot be opened.');
+    }
+    f = ctx.lab;
+  } else {
+    const p = (await deps.db.query<PersonalisedRow>('SELECT * FROM report_personalised_files WHERE id = $1 AND report_file_id = $2', [personalisedId ?? '', reportFileId])).rows[0];
+    if (!p) throw Errors.notFound();
+    f = p;
+  }
+  if (partIndex === 0) await audit(deps.db, { ...meta, action: 'report.content_opened', outcome: 'success', targetType: 'report', targetId: reportFileId, metadata: { kind, fileId: f.id, version: f.version } });
+  return part(deps, f, partIndex);
+}
+
+// ---- Customer ------------------------------------------------------------------------------------------------------
+export type CustomerStage = 'laboratory' | 'analysis_completed' | 'uploaded' | 'under_review' | 'awaiting_physician' | 'ready' | 'released';
+
+/** Customer-facing report stage of an order (never shows unreleased, quarantined or revoked reports as available). */
+export async function customerReportStage(db: Queryable, registrationId: string): Promise<CustomerStage | null> {
+  const s = (await db.query<{ id: string; status: string }>('SELECT id, status FROM samples WHERE registration_id = $1 ORDER BY sample_seq DESC LIMIT 1', [registrationId])).rows[0];
+  if (!s) return null;
+  const rel = (await db.query('SELECT 1 FROM report_reviews WHERE sample_id = $1 AND state = $2', [s.id, 'released'])).rowCount;
+  if (rel) return 'released';
+  const cur = (await db.query<{ state: string | null }>(
+    `SELECT rv.state FROM report_files rf LEFT JOIN report_reviews rv ON rv.report_file_id = rf.id
+      WHERE rf.sample_id = $1 AND rf.status IN ('quarantined', 'pending_review', 'validated') ORDER BY rf.version DESC LIMIT 1`, [s.id])).rows[0];
+  if (cur) {
+    if (!cur.state) return 'uploaded';
+    if (cur.state === 'awaiting_physician') return 'awaiting_physician';
+    if (cur.state === 'ready_for_release') return 'ready';
+    return 'under_review';
+  }
+  if (s.status === 'analysis_completed' || s.status === 'report_available') return 'analysis_completed';
+  return ['received_by_laboratory', 'analysis_in_progress'].includes(s.status) ? 'laboratory' : null;
+}
+
+type ReleasedRow = PersonalisedRow & { tracking_id: string | null; first_name: string; last_name: string; relationship: string; released_at: Date;
+  physician_at: Date | null; physician_required: boolean | null; consultation_offer: boolean | null; branch_id: string; account_user_id: string; registration_id: string; kit_code: string | null };
+const RELEASED_SELECT = `SELECT pf.*, r.tracking_id, p.first_name, p.last_name, p.relationship, rv.released_at, rv.physician_at, rv.physician_required, rv.consultation_offer,
+    r.branch_id, r.account_user_id, k.kit_code
+  FROM report_reviews rv JOIN report_personalised_files pf ON pf.id = rv.released_id JOIN registrations r ON r.id = rv.registration_id
+  JOIN patients p ON p.id = r.patient_id JOIN samples s ON s.id = rv.sample_id LEFT JOIN kits k ON k.id = s.kit_ref
+ WHERE rv.state = 'released'`;
+
+/** My Reports: the account's own orders (self and the dependents it registered). */
+export async function customerReports(deps: Deps, userId: string) {
+  const regs = (await deps.db.query<{ id: string; tracking_id: string | null; first_name: string; last_name: string; relationship: string; created_at: Date }>(
+    `SELECT r.id, r.tracking_id, p.first_name, p.last_name, p.relationship, r.created_at FROM registrations r JOIN patients p ON p.id = r.patient_id
+      WHERE r.account_user_id = $1 AND r.status <> 'cancelled' AND r.tracking_id IS NOT NULL ORDER BY r.created_at DESC LIMIT 100`, [userId])).rows;
+  const released = (await deps.db.query<ReleasedRow>(`${RELEASED_SELECT} AND r.account_user_id = $1`, [userId])).rows;
+  const items = [];
+  for (const r of regs) {
+    const stage = await customerReportStage(deps.db, r.id);
+    const rel = released.find((x) => x.registration_id === r.id);
+    items.push({
+      orderId: r.tracking_id, patient: { firstName: r.first_name, lastName: r.last_name, relationship: r.relationship }, stage,
+      report: rel ? { id: rel.id, version: rel.version, releasedAt: iso(rel.released_at), sizeBytes: rel.size_bytes, physicianReviewed: Boolean(rel.physician_at),
+        consultationOffered: rel.consultation_offer === true } : null,
+    });
+  }
+  return items;
+}
+
+async function releasedFile(deps: Deps, personalisedId: string): Promise<ReleasedRow | null> {
+  return (await deps.db.query<ReleasedRow>(`${RELEASED_SELECT} AND pf.id = $1`, [personalisedId])).rows[0] ?? null;
+}
+
+export async function customerFilePart(deps: Deps, userId: string, personalisedId: string, purpose: 'view' | 'download', partIndex: number, meta: AuditMeta) {
+  const f = await releasedFile(deps, personalisedId);
+  // Another customer's report, an unreleased, revoked or replaced one: all look unknown.
+  if (!f || f.account_user_id !== userId) throw Errors.notFound();
+  if (partIndex === 0) await audit(deps.db, { ...meta, action: purpose === 'download' ? 'report.downloaded' : 'report.viewed', outcome: 'success', targetType: 'report', targetId: f.report_file_id, metadata: { personalisedId: f.id, version: f.version, by: 'customer' } });
+  return part(deps, f, partIndex);
+}
+
+// ---- Partner (authorised report viewers at assigned branches) -------------------------------------------------------
+export async function partnerReports(deps: Deps, userId: string) {
+  const rows = (await deps.db.query<ReleasedRow>(
+    `${RELEASED_SELECT} AND r.branch_id IN (SELECT branch_id FROM staff_branch_assignments WHERE user_id = $1 AND revoked_at IS NULL) ORDER BY rv.released_at DESC LIMIT 200`, [userId])).rows;
+  return rows.map((x) => ({ id: x.id, orderId: x.tracking_id, kitId: x.kit_code, patientInitials: patientInitials(x.first_name, x.last_name), version: x.version, releasedAt: iso(x.released_at),
+    physicianReviewed: Boolean(x.physician_at), consultationOffered: x.consultation_offer === true }));
+}
+
+export async function partnerFilePart(deps: Deps, actor: SessionInfo, personalisedId: string, purpose: 'view' | 'download', partIndex: number, meta: AuditMeta) {
+  if (purpose === 'download' && !actor.permissions.has('report.partner_download')) throw Errors.forbidden();
+  const f = await releasedFile(deps, personalisedId);
+  const assigned = f ? (await deps.db.query('SELECT 1 FROM staff_branch_assignments WHERE user_id = $1 AND branch_id = $2 AND revoked_at IS NULL', [actor.userId, f.branch_id])).rowCount : 0;
+  if (!f || !assigned) throw Errors.notFound(); // another branch's report looks unknown
+  if (partIndex === 0) await audit(deps.db, { ...meta, action: purpose === 'download' ? 'report.downloaded' : 'report.viewed', outcome: 'success', targetType: 'report', targetId: f.report_file_id, metadata: { personalisedId: f.id, version: f.version, by: 'partner' } });
+  return part(deps, f, partIndex);
+}
+
+/** Admin metadata view: review state per laboratory report (no names, no notes, no files). */
+export async function reviewStates(db: Queryable, reportFileIds: string[]): Promise<Record<string, string>> {
+  if (!reportFileIds.length) return {};
+  const { rows } = await db.query<{ report_file_id: string; state: string }>('SELECT report_file_id, state FROM report_reviews WHERE report_file_id = ANY($1::uuid[])', [reportFileIds]);
+  return Object.fromEntries(rows.map((r) => [r.report_file_id, r.state]));
+}
+
+export { ReportStore };

@@ -311,7 +311,9 @@ function progressCard(regId) {
         v('m4.c.collection', p.collection ? `${formatDateTime(p.collection.at)}${p.collection.mode === 'customer_declared' ? ` · ${t('m4.c.declaredMode')}` : ''}` : t('m4.c.notYet')),
         v('m4.c.shipment', p.shipment ? formatDateTime(p.shipment.dispatchedAt) : t('m4.c.notYet')),
         v('m4.c.lab', p.laboratory ? `${t(`admin.sampleStatus.${p.laboratory.status}`)} · ${formatDateTime(p.laboratory.receivedAt)}` : t('m4.c.notYet')),
-        v('m4.c.report', p.reportAvailable ? t('m4.c.reportYes') : t('m4.c.reportNo'))), kitActions,
+        // Milestone 5: report stage; "available" only after an authorised release.
+        p.report ? v('m4.c.report', h('span', {}, t(`rep.stage.${p.report}`), p.report === 'released' ? [' · ', h('a', { href: pageUrl('reports') }, t('rep.title'))] : null))
+          : v('m4.c.report', p.reportAvailable ? t('m4.c.reportYes') : t('m4.c.reportNo'))), kitActions,
         h('p', { class: 'p-small p-mt-s' }, h('a', { href: pageUrl('data-rights', { order: regId }) }, t('m4.c.partD'))));
     } catch (err) { mount(body, alertBox('error', errorMessage(err))); }
   }

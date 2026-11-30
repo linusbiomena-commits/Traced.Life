@@ -17,6 +17,7 @@ import { staffRoutes } from './modules/qr/staff.routes.ts';
 import { labRoutes, staffCustodyRoutes } from './modules/custody/custody.routes.ts';
 import { internalRoutes } from './modules/mail/internal.routes.ts';
 import { adminLabReportRoutes, labReportRoutes } from './modules/reports/reports.routes.ts';
+import { adminReviewRoutes, meReportRoutes, staffReportRoutes } from './modules/reports/review.routes.ts';
 import { adminIdentifierRoutes, labIdentifierRoutes, staffIdentifierRoutes } from './modules/identifiers/identifiers.routes.ts';
 import { adminKitRoutes, staffKitRoutes } from './modules/identifiers/kits.routes.ts';
 import { CHUNK_BODY_LIMIT } from './modules/reports/reports.service.ts';
@@ -94,6 +95,10 @@ export function createApi(deps: Deps): Hono<AppEnv> {
   api.route('/staff', staffOperationRoutes(deps));
   api.route('/admin', adminOperationRoutes(deps));
   api.route('/me', meOperationRoutes(deps));
+  // Phase 9 Milestone 5: report review, release and delivery (pilot only).
+  api.route('/admin', adminReviewRoutes(deps));
+  api.route('/me', meReportRoutes(deps));
+  api.route('/staff', staffReportRoutes(deps));
   api.route('/internal', internalRoutes(deps));
 
   api.onError(errorHandler);

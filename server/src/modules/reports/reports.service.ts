@@ -189,7 +189,7 @@ export async function completeUpload(deps: Deps, actor: SessionInfo, uploadId: s
   const started = Date.now();
   // Claim the session so a double "complete" cannot process it twice.
   const claimed = await deps.db.query<SessionRow>(
-    `UPDATE report_upload_sessions SET status = 'completed' WHERE id = $1 AND uploaded_by = $2 AND status = 'open' AND expires_at >= now()
+    `UPDATE report_upload_sessions SET status = 'completed' WHERE id = $1 AND uploaded_by = $2 AND status = 'open' AND expires_at >= now() AND purpose = 'laboratory'
      RETURNING id, sample_id, uploaded_by, lab_test_id, report_date::text AS report_date, flag_physician_review, flag_toxic_high, replace_reason,
        file_name, size_bytes, sha256, chunk_bytes, chunk_count, received, status, false AS expired`, [uploadId, actor.userId]);
   const sess = claimed.rows[0];
@@ -237,7 +237,7 @@ export async function completeUpload(deps: Deps, actor: SessionInfo, uploadId: s
     const put = await store.putReport(reportId, version, pdf);
     try {
       await tx.query(`UPDATE report_files SET status = 'superseded', status_changed_at = now() WHERE sample_id = $1 AND status IN ('quarantined', 'pending_review', 'validated')`, [sample.id]);
-      return (await tx.query<ReportRow>(
+      const inserted = (await tx.query<ReportRow>(
         `INSERT INTO report_files AS rf (id, sample_id, registration_id, kit_id, version, status, lab_test_id, report_date, flag_physician_review, flag_toxic_high,
            file_name, size_bytes, sha256, storage_driver, storage_key, stored_bytes, scan_status, scan_engine, scanned_at, privacy_status, findings, processing,
            replace_reason, uploaded_by)
@@ -246,6 +246,18 @@ export async function completeUpload(deps: Deps, actor: SessionInfo, uploadId: s
         [reportId, sample.id, sample.registration_id, effectiveKit(sample), version, status, sess.lab_test_id, sess.report_date, sess.flag_physician_review,
           sess.flag_toxic_high, sess.file_name, sess.size_bytes, put.sha256, put.storageKey, put.storedBytes, scanStatus,
           scan.status === 'clean' ? scan.engine : null, scan.status === 'clean' ? new Date() : null, privacy, findings, processing, sess.replace_reason, actor.userId])).rows[0]!;
+      // Milestone 5: a new laboratory version replaces every unreleased review of the earlier versions (history kept).
+      const open = (await tx.query<{ report_file_id: string; state: string; version: number }>(
+        `SELECT rv.report_file_id, rv.state, rf.version FROM report_reviews rv JOIN report_files rf ON rf.id = rv.report_file_id
+          WHERE rv.sample_id = $1 AND rv.state NOT IN ('released', 'revoked', 'replaced') FOR UPDATE OF rv`, [sample.id])).rows;
+      for (const o of open) {
+        await tx.query(`UPDATE report_reviews SET state = 'replaced' WHERE report_file_id = $1`, [o.report_file_id]);
+        await tx.query(
+          `INSERT INTO report_review_events (report_file_id, action, from_state, to_state, report_version, details, actor_user_id, actor_role, request_id)
+           VALUES ($1, 'replaced', $2, 'replaced', $3, $4, $5, 'lab_operator', $6)`,
+          [o.report_file_id, o.state, o.version, JSON.stringify({ replacedBy: reportId, by: 'laboratory_new_version' }), actor.userId, meta.requestId]);
+      }
+      return inserted;
     } catch (err) {
       await store.removeReport(put.storageKey); // never leave an orphaned file
       throw err;

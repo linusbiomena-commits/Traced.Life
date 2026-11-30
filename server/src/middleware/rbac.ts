@@ -49,3 +49,17 @@ export function requirePermission(deps: Deps, ...required: Permission[]): Middle
     await next();
   };
 }
+
+/** Requires at least one of the listed permissions (same MFA gate and denial audit as requirePermission). */
+export function requireAnyPermission(deps: Deps, ...anyOf: Permission[]): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    const s = c.get('session');
+    if (!s) throw Errors.unauthenticated();
+    assertMfa(s);
+    if (!anyOf.some((p) => s.permissions.has(p))) {
+      await auditSafe(deps.db, { ...actorFrom(c), action: 'authz.denied', outcome: 'denied', targetType: 'route', targetId: `${c.req.method} ${c.req.routePath}`, metadata: { anyOf } });
+      throw Errors.forbidden();
+    }
+    await next();
+  };
+}

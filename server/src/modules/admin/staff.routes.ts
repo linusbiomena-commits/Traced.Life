@@ -12,11 +12,12 @@ import { buildLink } from '../auth/links.ts';
 import { revokeAllSessions } from '../auth/sessions.ts';
 import { issueToken } from '../auth/tokens.ts';
 import { enqueueEmail, kickOutbox } from '../mail/outbox.ts';
-import { STAFF_SIDE_ROLES, type Permission, type RoleKey } from '../rbac/catalogue.ts';
+import { BRANCH_ROLES, STAFF_SIDE_ROLES, type Permission, type RoleKey } from '../rbac/catalogue.ts';
 import { normaliseName } from '../registrations/rules.ts';
 import { assertCanManageRoles, type Authority, has, idParam, manageableRoles, reasonField, uuid } from './common.ts';
 
-const staffRole = z.enum(['collection_staff', 'home_visit_coordinator', 'lab_operator', 'admin', 'auditor', 'super_admin']);
+const staffRole = z.enum(['collection_staff', 'home_visit_coordinator', 'lab_operator', 'report_reviewer', 'physician_reviewer', 'partner_report_viewer', 'partner_report_downloader', 'admin', 'auditor', 'super_admin']);
+const isBranchRole = (r: string) => (BRANCH_ROLES as string[]).includes(r);
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 
 /** `staff.manage` (admin) or `admin.manage` (super admin). Which roles each may touch: common.ts. */
@@ -175,7 +176,7 @@ export function adminStaffRoutes(deps: Deps) {
     }));
     const s = actor(c);
     assertCanManageRoles(s, body.roles);
-    if (body.branchIds.length && !body.roles.some((r) => r === 'collection_staff' || r === 'home_visit_coordinator')) throw new AppError(422, 'BRANCHES_NEED_COLLECTION_ROLE', 'Branches can only be assigned to collection staff.');
+    if (body.branchIds.length && !body.roles.some(isBranchRole)) throw new AppError(422, 'BRANCHES_NEED_COLLECTION_ROLE', 'Branches can only be assigned to collection staff.');
     await enforceRateLimit(db, { key: `admin_invite:user:${s.userId}`, limit: 30, windowSeconds: 3600 });
     const meta = actorFrom(c);
     const { userId } = await createStaffAccount(deps, {
@@ -233,7 +234,7 @@ export function adminStaffRoutes(deps: Deps) {
       assertNotLastSuperAdmin(target, activeSuperAdmins, removed.includes('super_admin'));
       for (const role of removed) await tx.query('DELETE FROM user_roles WHERE user_id = $1 AND role_key = $2', [id, role]);
       for (const role of added) await tx.query('INSERT INTO user_roles (user_id, role_key, granted_by) VALUES ($1, $2, $3)', [id, role, s.userId]);
-      if ((removed.includes('collection_staff') || removed.includes('home_visit_coordinator')) && !next.some((r) => r === 'collection_staff' || r === 'home_visit_coordinator')) await tx.query('UPDATE staff_branch_assignments SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL', [id]);
+      if (removed.some(isBranchRole) && !next.some(isBranchRole)) await tx.query('UPDATE staff_branch_assignments SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL', [id]);
       // Any change in privilege ends existing sessions: the person signs in (and passes MFA) again.
       const sessionsRevoked = await revokeAllSessions(tx, id, 'roles_changed');
       await audit(tx, { ...meta, action: 'staff.roles_changed', outcome: 'success', targetType: 'user', targetId: id, metadata: { before: [...target.roles].sort(), after: next.sort(), reason: body.reason, sessionsRevoked } });
@@ -252,7 +253,7 @@ export function adminStaffRoutes(deps: Deps) {
     await withTx(db, async (tx) => {
       const { target, authority } = await lockTarget(tx, id, s.userId);
       assertCanManageRoles(authority, target.roles);
-      if (!target.roles.some((r) => r === 'collection_staff' || r === 'home_visit_coordinator')) throw new AppError(422, 'BRANCHES_NEED_COLLECTION_ROLE', 'Branches can only be assigned to collection staff.');
+      if (!target.roles.some(isBranchRole)) throw new AppError(422, 'BRANCHES_NEED_COLLECTION_ROLE', 'Branches can only be assigned to collection staff.');
       const wanted = [...new Set(body.branchIds)];
       const current = (await tx.query<{ branch_id: string }>('SELECT branch_id FROM staff_branch_assignments WHERE user_id = $1 AND revoked_at IS NULL', [id])).rows.map((x) => x.branch_id);
       const add = wanted.filter((b) => !current.includes(b));

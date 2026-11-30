@@ -215,6 +215,11 @@ export async function recordCustodyAction(deps: Deps, actor: SessionInfo, side: 
     if (!input.reasonCategory) throw invalid('REJECTION_REASON_REQUIRED', 'Choose a rejection reason.');
     if (input.reasonCategory === 'other' && !input.remarks?.trim()) throw invalid('REMARKS_REQUIRED', 'Describe the reason when choosing "Other".');
   }
+  // Milestone 5: with LinusBio MENA review and release on, "report available" follows ONLY an authorised release
+  // (never a laboratory action or upload), and the report-ready email is sent by that release.
+  if (input.action === 'report_available' && deps.config.reportRelease) {
+    throw invalid('REPORT_RELEASED_BY_LINUSBIO', 'Reports are released by LinusBio MENA after review. Upload the completed PDF instead.');
+  }
   if (input.action === 'report_available' && input.reportDeliveryConfirmed !== true) {
     throw invalid('REPORT_CONFIRMATION_REQUIRED', 'Confirm that the report is available through the approved delivery process.');
   }

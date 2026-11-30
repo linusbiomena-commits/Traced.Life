@@ -11,6 +11,7 @@ import { verifyFreshTotp } from '../auth/mfa.ts';
 import {
   completeUpload, createUpload, labReportView, loadReport, putChunk, REPORT_STATUSES, reportStore, rescanReport, revokeReport, type ReportRow,
 } from './reports.service.ts';
+import { reviewStates } from './review.service.ts';
 
 const uuid = z.uuid();
 const idParam = (c: AppContext) => {
@@ -101,7 +102,8 @@ export function adminLabReportRoutes(deps: Deps) {
       `${ADMIN_SELECT} WHERE ($1::text IS NULL OR rf.status = $1) AND ($2::text IS NULL OR s.sample_code = upper($2))
         ORDER BY rf.uploaded_at DESC LIMIT 200`, [q.status ?? null, q.sampleId ?? null]);
     const counts = (await deps.db.query<{ status: string; n: number }>('SELECT status, count(*)::int AS n FROM report_files GROUP BY status')).rows;
-    return c.json({ items: rows.map(adminView), counts: Object.fromEntries(counts.map((x) => [x.status, x.n])) });
+    const states = await reviewStates(deps.db, rows.map((x) => x.id as string));
+    return c.json({ items: rows.map((x) => ({ ...adminView(x), reviewState: states[x.id as string] ?? null })), counts: Object.fromEntries(counts.map((x) => [x.status, x.n])) });
   });
 
   r.get('/lab-reports/storage', view, async (c) => {

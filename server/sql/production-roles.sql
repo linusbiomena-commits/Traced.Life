@@ -80,6 +80,10 @@ GRANT SELECT, INSERT ON order_consents, consent_choice_events, questionnaire_ans
 GRANT SELECT, INSERT ON order_payment_events, home_visit_events, home_kit_events, data_rights_requests, data_rights_events TO traced_app;
 -- Milestone 4 corrections (0021): unfinished order drafts are replaced and deleted by the application.
 GRANT SELECT, INSERT, UPDATE, DELETE ON order_drafts TO traced_app;
+-- Milestone 5 (0022): review rows and personalised files change state only (triggers freeze identity, evidence and
+-- release columns and refuse DELETE/TRUNCATE); the review history is append-only.
+GRANT SELECT, INSERT, UPDATE ON report_reviews, report_personalised_files TO traced_app;
+GRANT SELECT, INSERT ON report_review_events TO traced_app;
 
 -- 3. Rows the code deletes by design: expired rate-limit windows, replaced recovery codes,
 --    removed role grants.
@@ -108,7 +112,7 @@ GRANT EXECUTE ON FUNCTION patient_birth_text(date, smallint, smallint, text) TO 
 GRANT EXECUTE ON FUNCTION set_updated_at(), reject_modification(), audit_logs_chain(), consent_documents_freeze(), consent_pack_versions_freeze(),
   customer_qr_tokens_guard(), collection_instructions_freeze(), collection_instruction_drafts_freeze(),
   samples_guard(), sample_qr_tokens_guard(), report_files_freeze(),
-  users_customer_code_freeze(), kits_guard(), external_ref_freeze() TO traced_app;
+  users_customer_code_freeze(), kits_guard(), external_ref_freeze(), report_reviews_guard(), report_personalised_freeze() TO traced_app;
 GRANT EXECUTE ON FUNCTION traced_seq_text(bigint), issue_customer_code(uuid), allocate_kit_range(integer) TO traced_app;
 
 -- 5. Read-only role: operational, non-personal tables. Extend deliberately and document it.

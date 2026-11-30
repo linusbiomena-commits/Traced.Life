@@ -95,6 +95,9 @@ umask 077
     echo "REPORT_STORAGE_QUOTA_MB=2048"
     echo "REPORT_MIN_FREE_DISK_MB=4096"
     echo "CLAMD_HOST=traced-clamav"
+    # Owner authorisation (30 Nov 2026, Milestone 5): report review, physician review, personalisation, release and delivery
+    # of SYNTHETIC reports in the restricted pilot only; refused in production.
+    echo "PILOT_REPORT_RELEASE=true"
     # Owner instruction (30 Nov 2026): Wareed directory preview for customers; refused in production.
     echo "PILOT_BRANCH_DIRECTORY=true"
   fi

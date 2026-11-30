@@ -330,9 +330,53 @@ async function main() {
     && (kscan.body?.history ?? []).map((h) => h.event).join(',') === 'generated,allocated,dispatched,received');
   const kstats = (await sa.c.get('/admin/kits/stats')).body?.stats;
   ok('P2B inventory statistics come from the database', kstats?.total >= 2 && kstats?.byStatus?.received >= 1);
-  ok('report availability status set (status only)', (await act(lab.c, 'lab', scode, 'report_available', 'analysis_completed', { reportDeliveryConfirmed: true })).body?.status === 'report_available');
+  // Phase 9 Milestone 5: LinusBio MENA review → physician review (patient under 18) → local personalisation → authorised
+  // release → My Reports + one report-ready email; partner viewing at the assigned branch only. Synthetic files only.
+  ok('M5 the laboratory can no longer mark a report available', (await act(lab.c, 'lab', scode, 'report_available', 'analysis_completed', { reportDeliveryConfirmed: true })).body?.error?.code === 'REPORT_RELEASED_BY_LINUSBIO');
+  ok('M5 customer progress: laboratory report uploaded (not available)', (await cust.get(`/me/registrations/${regId}/progress`)).body?.progress?.report === 'uploaded');
+  for (const [who, roles, extra] of [['reviewer', ['report_reviewer'], {}], ['physician', ['physician_reviewer'], {}], ['partnerview', ['partner_report_viewer'], { branchIds: [ruh.id] }]]) {
+    const r = await sa.c.post('/admin/staff', { email: email(who), fullName: `Preview ${who}`, roles, ...extra });
+    ok(`M5 super admin invites ${who}`, r.status === 201 || r.status === 200, `status ${r.status}`);
+  }
+  const reviewer = await staffFromInvite(email('reviewer'), true);
+  const physician = await staffFromInvite(email('physician'), true);
+  const partnerView = await staffFromInvite(email('partnerview'), true);
+  const totpNext = (secret) => new OTPAuth.TOTP({ secret: OTPAuth.Secret.fromBase32(secret), digits: 6, period: 30, algorithm: 'SHA1' }).generate({ timestamp: Date.now() + 30_000 });
+  const queue = (await reviewer.c.get('/admin/report-review?state=awaiting_qa')).body;
+  ok('M5 reviewer queue lists the upload awaiting QA, initials only', !!queue?.items?.find((i) => i.reportFileId === rep?.id) && !/Preview Child|Preview Parent/.test(JSON.stringify(queue)));
+  ok('M5 laboratory and ordinary collection staff cannot open the review queue', (await lab.c.get('/admin/report-review')).status === 403 && (await staff.c.get('/admin/report-review')).status === 403);
+  const early = await reviewer.c.post(`/admin/report-review/${rep?.id}/release`, { code: totpNext(reviewer.secret) });
+  ok('M5 release refused before review', early.status === 409 && (early.body?.error?.details?.problems ?? []).includes('QA_REVIEW_MISSING'));
+  ok('M5 QA review started', (await reviewer.c.post(`/admin/report-review/${rep?.id}/start`)).body?.state === 'under_review');
+  ok('M5 wrong Kit ID refused at QA', (await reviewer.c.post(`/admin/report-review/${rep?.id}/approve`, { confirmKitId: 'TRC-SA-WRONG', associationVerified: true })).body?.error?.code === 'KIT_ID_MISMATCH');
+  const qa = await reviewer.c.post(`/admin/report-review/${rep?.id}/approve`, { confirmKitId: sampleRow?.sampleId, associationVerified: true, notes: 'journey QA' });
+  ok('M5 QA approved; child routed to physician review', qa.body?.state === 'awaiting_physician' && (qa.body?.reasons ?? []).includes('under_18'), JSON.stringify(qa.body?.reasons ?? qa.body));
+  ok('M5 reviewer cannot complete the physician review', (await reviewer.c.post(`/admin/report-review/${rep?.id}/physician-approve`, { reviewConfirmed: true })).status === 403);
+  ok('M5 physician review completed', (await physician.c.post(`/admin/report-review/${rep?.id}/physician-approve`, { reviewConfirmed: true, notes: 'journey physician' })).body?.state === 'awaiting_personalisation');
+  const finalPdf = journeyPdf(`TRACED SYNTHETIC FINAL REPORT ${RUN} Preview Child approved cover LBM-TRC-RPT-COV v1.0`);
+  const fsha = createHash('sha256').update(finalPdf).digest('hex');
+  const ps = await reviewer.c.post(`/admin/report-review/${rep?.id}/personalised`, { fileName: 'final-report.pdf', sizeBytes: finalPdf.length, sha256: fsha, coverTemplate: 'LBM-TRC-RPT-COV v1.0',
+    confirmations: { patientNameVerified: true, identifiersVerified: true, arabicSummaryHumanReviewed: true, approvedTemplateUsed: true } });
+  await reviewer.c.post(`/admin/report-review/uploads/${ps.body?.uploadId}/chunks`, { index: 0, data: finalPdf.toString('base64') });
+  const pd = await reviewer.c.post(`/admin/report-review/uploads/${ps.body?.uploadId}/complete`);
+  ok('M5 personalised final report stored after a clean virus scan', pd.status === 201 && pd.body?.state === 'ready_for_release', `status ${pd.status} ${pd.body?.error?.code ?? ''}`);
+  ok('M5 release without a fresh authenticator code refused', (await reviewer.c.post(`/admin/report-review/${rep?.id}/release`, { code: '000000' })).body?.error?.code === 'FRESH_CODE_REQUIRED');
+  const rel = await reviewer.c.post(`/admin/report-review/${rep?.id}/release`, { code: totpNext(reviewer.secret) });
+  ok('M5 authorised release', rel.status === 200 && rel.body?.state === 'released', `status ${rel.status} ${JSON.stringify(rel.body?.error ?? '')}`);
+  const mine = (await cust.get('/me/reports')).body?.items?.find((i) => i.report);
+  ok('M5 My Reports lists the released report with physician review', mine?.stage === 'released' && mine?.report?.physicianReviewed === true);
+  const part = await cust.get(`/me/reports/${mine?.report?.id}/file?part=0&purpose=download`);
+  ok('M5 customer download is the released file (checksum) and not cached', part.status === 200 && part.body?.sha256 === fsha && Buffer.from(part.body?.data ?? '', 'base64').equals(finalPdf) && /no-store/.test(part.headers.get('cache-control') ?? ''));
+  ok('M5 a random report id is unknown', (await cust.get(`/me/reports/${randomUUID()}/file?part=0`)).status === 404);
+  ok('M5 laboratory cannot open the personalised report', (await lab.c.get(`/admin/report-review/${rep?.id}/files/personalised/${mine?.report?.id}?part=0`)).status === 403 && (await lab.c.get(`/staff/reports/${mine?.report?.id}/file?part=0`)).status === 403);
+  ok('M5 ordinary collection staff cannot open reports', (await staff.c.get('/staff/reports')).status === 403);
+  const pv = (await partnerView.c.get('/staff/reports')).body;
+  ok('M5 partner viewer sees the released report of its branch; download needs its own permission', !!pv?.items?.find((i) => i.id === mine?.report?.id) && pv?.canDownload === false
+    && (await partnerView.c.get(`/staff/reports/${mine?.report?.id}/file?part=0&purpose=view`)).status === 200 && (await partnerView.c.get(`/staff/reports/${mine?.report?.id}/file?part=0&purpose=download`)).status === 403);
+  const rr = await mail(custEmail, 'report_ready', 60000).catch(() => null);
+  ok('M5 one generic report-ready email (Order ID + My Reports link, no results)', !!rr && /Your TRACED Report Is Ready|تقرير ترايسد الخاص بك جاهز/.test(rr.subject) && /\/traced\/account\/reports\//.test(rr.text) && !/Preview Child|LB\d/.test(rr.text), rr?.subject ?? 'no email');
   const custView = await cust.get(`/me/registrations/${regId}`);
-  ok('customer sees progress', custView.status === 200 && JSON.stringify(custView.body).includes('report_available'));
+  ok('customer sees progress (report available after release)', custView.status === 200 && JSON.stringify(custView.body).includes('report_available'));
 
   // 7. Rejection and admin-authorised recollection.
   const reg2 = await cust.post('/me/registrations', regBody('child'), { 'idempotency-key': randomUUID() });

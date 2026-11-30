@@ -6,6 +6,7 @@
 //   * collection staff: completion INDICATORS only, never individual consent choices, signatures or answers;
 //   * laboratory: questionnaire questions and answers, never consent information (lab-view.ts);
 //   * authorised admins: complete records according to their permissions.
+import { customerReportStage } from '../reports/review.service.ts';
 import type pg from 'pg';
 import type { Deps, SessionInfo } from '../../context.ts';
 import { primaryRole } from '../../context.ts';
@@ -473,6 +474,9 @@ export async function customerOrderProgress(deps: Deps, registrationId: string) 
     shipment: dispatched ? { dispatchedAt: iso(dispatched.occurred_at) } : null,
     laboratory: received ? { receivedAt: iso(received.occurred_at), status: sample!.status } : null,
     reportAvailable: sample?.status === 'report_available',
+    // Milestone 5: report stage (uploaded → under review → physician review → ready → released). Only an authorised
+    // release makes a report available; a laboratory upload alone never completes the order.
+    report: deps.config.reportRelease ? await customerReportStage(db, registrationId) : null,
   };
 }
 

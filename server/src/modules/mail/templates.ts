@@ -7,7 +7,7 @@ export type Locale = 'en' | 'ar';
 export type TemplateName =
   | 'verify_email' | 'account_exists' | 'reset_password' | 'password_changed' | 'account_setup'
   | 'registration_confirmation' | 'registration_qr_resend' | 'registration_branch_changed'
-  | 'sample_received' | 'report_available' | 'recollection_required';
+  | 'sample_received' | 'report_available' | 'recollection_required' | 'report_ready';
 
 export const SUPPORT_EMAIL = 'LinusBio@karama.tech';
 export const SUPPORT_PHONE = '+966 55 141 5599';
@@ -135,6 +135,15 @@ const COPY: Record<TemplateName, (locale: Locale, d: Record<string, string>) => 
   report_available: (l, d) => l === 'ar'
     ? { subject: `تقريرك متاح – ${d.trackingId ?? ''}`, preheader: 'سيتم تزويدك بالتقرير عبر قناة التسليم المعتمدة.', heading: 'تقريرك متاح', blocks: [{ kind: 'p', text: 'أصبح تقرير TRACED الخاص بك متاحًا. سيصلك عبر قناة التسليم المعتمدة.' }, { kind: 'tracking', label: 'رقم التتبع', value: d.trackingId ?? '' }], action: 'عرض التسجيل' }
     : { subject: `Your TRACED report is available – ${d.trackingId ?? ''}`, preheader: 'It will be provided through the approved delivery process.', heading: 'Your report is available', blocks: [{ kind: 'p', text: 'Your TRACED report is now available and will be provided through the approved delivery process.' }, { kind: 'tracking', label: 'Tracking ID', value: d.trackingId ?? '' }], action: 'View registration' },
+  // Milestone 5: sent only after an authorised release. Generic: no attachment, no findings, levels, scores, answers,
+  // consent choices or patient details; the Order ID and a link to My Reports (sign-in required) only.
+  report_ready: (l, d) => l === 'ar'
+    ? { subject: 'تقرير ترايسد الخاص بك جاهز', preheader: 'سجّل الدخول إلى حسابك لعرض تقريرك.', heading: 'تقريرك جاهز',
+        blocks: [{ kind: 'p', text: 'أصبح تقرير ترايسد لطلبك جاهزًا. سجّل الدخول إلى حسابك وافتح قسم «تقاريري» لعرضه أو تنزيله بأمان.' }, { kind: 'tracking', label: 'رقم الطلب', value: d.trackingId ?? '' },
+          { kind: 'p', text: 'لأسباب تتعلق بالخصوصية، لا نرسل التقرير أو نتائجه عبر البريد الإلكتروني.' }], action: 'عرض تقاريري' }
+    : { subject: 'Your TRACED Report Is Ready', preheader: 'Sign in to your account to view your report.', heading: 'Your report is ready',
+        blocks: [{ kind: 'p', text: 'The TRACED report for your order is ready. Sign in to your account and open My Reports to view or download it securely.' }, { kind: 'tracking', label: 'Order ID', value: d.trackingId ?? '' },
+          { kind: 'p', text: 'For your privacy, we never send the report or its results by email.' }], action: 'View My Reports' },
   recollection_required: (l, d) => l === 'ar'
     ? { subject: `مطلوب جمع عينة جديدة – ${d.trackingId ?? ''}`, preheader: 'أرسلنا لك رمز QR جديدًا.', heading: 'مطلوب جمع عينة جديدة', blocks: [{ kind: 'p', text: 'نحتاج إلى جمع عينة جديدة لتسجيلك. أرسلنا لك رمز QR جديدًا في رسالة منفصلة؛ يرجى إحضاره إلى فرع جمع العينة. رقم التتبع لم يتغير.' }, { kind: 'tracking', label: 'رقم التتبع', value: d.trackingId ?? '' }], action: 'عرض التسجيل' }
     : { subject: `A new sample is needed – ${d.trackingId ?? ''}`, preheader: 'We have sent you a new QR code.', heading: 'A new sample is needed', blocks: [{ kind: 'p', text: 'We need to collect a new sample for your registration. We have sent you a new QR code in a separate email; please bring it to your collection branch. Your tracking ID is unchanged.' }, { kind: 'tracking', label: 'Tracking ID', value: d.trackingId ?? '' }], action: 'View registration' },

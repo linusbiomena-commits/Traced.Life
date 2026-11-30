@@ -63,6 +63,7 @@ export default async function render({ app, session }) {
       profile.phone ? [h('dt', {}, t('field.mobile')), h('dd', { dir: 'ltr' }, formatSaudiMobile(profile.phone))] : null),
     !profile.fullName || !profile.phone ? h('p', { class: 'p-muted p-small p-mt-s' }, t('dash.profileEmpty')) : null,
     h('div', { class: 'p-actions' },
+      h('a', { class: 'p-btn p-btn--ghost', href: pageUrl('reports') }, t('rep.title')),
       h('a', { class: 'p-btn p-btn--ghost', href: pageUrl('settings') }, t('dash.manageSettings')),
       h('button', { type: 'button', class: 'p-btn p-btn--ghost', onclick: signOut }, t('nav.signOut'))));
 

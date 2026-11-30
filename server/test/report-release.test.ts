@@ -1,0 +1,389 @@
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { promises as fs } from 'node:fs';
+import { createServer, type Server } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { loadConfig } from '../src/config.ts';
+import { CHUNK_BYTES } from '../src/modules/reports/reports.service.ts';
+import { routeFor } from '../src/modules/reports/review.service.ts';
+import { assignBranch, customerWithRegistration, decodeQrPng, getBinary, yearsAgo } from './helpers/registration.ts';
+import { makePdf } from './helpers/pdf.ts';
+import { setupTestApp, totpCode, type TestClient, type TestEnv } from './helpers/test-app.ts';
+
+// Phase 9 Milestone 5: LinusBio MENA QA review → physician review → local personalisation → authorised release →
+// My Reports, report-ready email, partner viewing. Synthetic data only.
+let t: TestEnv;
+let branch: Record<string, string>;
+type Staff = Awaited<ReturnType<TestEnv['mfaStaff']>>;
+let lab: Staff; let reviewer: Staff; let physician: Staff; let admin: Staff; let superAdmin: Staff;
+let staffRuh: Awaited<ReturnType<TestEnv['staff']>>;
+let clamd: Server;
+let dir: string;
+
+beforeAll(async () => {
+  t = await setupTestApp();
+  dir = await fs.mkdtemp(path.join(os.tmpdir(), 'traced-release-'));
+  clamd = createServer((sock) => {
+    let buf = Buffer.alloc(0);
+    sock.on('data', (d) => {
+      buf = Buffer.concat([buf, d]);
+      if (buf.toString('latin1').startsWith('zVERSION\0')) { sock.end('ClamAV 1.4.1/27000/test\0'); return; }
+      if (buf.length >= 4 && buf.subarray(buf.length - 4).equals(Buffer.alloc(4))) {
+        sock.end(buf.toString('latin1').includes('EICAR-STANDARD-ANTIVIRUS-TEST-FILE') ? 'stream: Eicar-Test-Signature FOUND\0' : 'stream: OK\0');
+      }
+    });
+  });
+  await new Promise<void>((r) => clamd.listen(0, '127.0.0.1', () => r()));
+  t.config.reports = { dir, maxBytes: 25 * 1024 * 1024, quotaBytes: 500 * 1024 * 1024, minFreeBytes: 10 * 1024 * 1024, clamd: { host: '127.0.0.1', port: (clamd.address() as { port: number }).port } };
+  t.config.reportRelease = true;
+  const { rows } = await t.db.query<{ code: string; id: string }>('SELECT code, id FROM collection_branches');
+  branch = Object.fromEntries(rows.map((r) => [r.code, r.id]));
+  lab = await t.mfaStaff(['lab_operator']);
+  reviewer = await t.mfaStaff(['report_reviewer']);
+  physician = await t.mfaStaff(['physician_reviewer']);
+  admin = await t.mfaStaff(['admin']);
+  superAdmin = await t.mfaStaff(['super_admin']);
+  staffRuh = await t.staff(['collection_staff']);
+  await assignBranch(t, staffRuh.userId, branch['DEV-RUH-01']!);
+}, 180_000);
+afterAll(async () => {
+  clamd?.close();
+  await t.close();
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
+const act = (c: TestClient, side: 'staff' | 'lab', code: string, action: string, expectedStatus: string, extra: Record<string, unknown> = {}) =>
+  c.post(`/${side}/samples/action`, { code, action, expectedStatus, idempotencyKey: randomUUID(), ...extra });
+const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
+const today = () => new Date(Date.now() + 3 * 3600 * 1000).toISOString().slice(0, 10);
+
+/** A synthetic order taken through collection, dispatch, receipt and analysis. */
+async function analysed(over: Record<string, unknown> = {}) {
+  const cust = await customerWithRegistration(t, { branchId: branch['DEV-RUH-01'], ...over });
+  const qr = decodeQrPng((await getBinary(t, cust.c, `/me/registrations/${cust.registration.id}/qr.png`)).body)!;
+  const v = (await staffRuh.c.post('/staff/qr/validate', { code: qr, branchId: branch['DEV-RUH-01'] })).body;
+  const ready = (await staffRuh.c.post(`/staff/collection-sessions/${v.collectionSessionId}/identity/dev`, { outcome: 'verified' })).body;
+  const col = await staffRuh.c.post(`/staff/collection-sessions/${v.collectionSessionId}/collect`, {
+    instructionsId: ready.collectionInstructions.id, checklist: ready.collectionInstructions.checklist.map((i: { id: string }) => i.id) });
+  const sample = col.body.collection.sample as { id: string; sampleId: string };
+  const code = decodeQrPng((await getBinary(t, staffRuh.c, `/staff/samples/${sample.id}/qr.png`)).body)!;
+  for (const [a, s, x] of [['package', 'collected', {}], ['ready_for_dispatch', 'packaged', {}], ['dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: 'T-1' }]] as const) {
+    expect((await act(staffRuh.c, 'staff', code, a, s, x)).status).toBe(200);
+  }
+  for (const [a, s, x] of [['receive', 'dispatched', { condition: 'intact' }], ['start_analysis', 'received_by_laboratory', {}], ['complete_analysis', 'analysis_in_progress', {}]] as const) {
+    expect((await act(lab.c, 'lab', code, a, s, x)).status).toBe(200);
+  }
+  return { ...cust, sample, code };
+}
+const adult = (first = 'Noura', last = 'Harbi', years = 35) => ({ relationship: 'self', patient: { firstName: first, lastName: last, dateOfBirth: yearsAgo(years, 40), gender: 'female' } });
+
+async function chunks(c: TestClient, base: string, uploadId: string, pdf: Buffer, count: number) {
+  for (let i = 0; i < count; i++) expect((await c.post(`${base}/${uploadId}/chunks`, { index: i, data: pdf.subarray(i * CHUNK_BYTES, (i + 1) * CHUNK_BYTES).toString('base64') })).status).toBe(200);
+}
+async function labUpload(sample: { id: string; sampleId: string }, pdf: Buffer, flags: { physicianReviewRequired: boolean | null; toxicHigh: boolean | null }, extra: Record<string, unknown> = {}) {
+  const start = await lab.c.post('/lab/reports/uploads', { sampleId: sample.id, confirmKitId: sample.sampleId, labTestId: 'LB000149EXP', reportDate: today(), ...flags,
+    fileName: 'coded-report.pdf', sizeBytes: pdf.length, sha256: sha(pdf), ...extra });
+  expect(start.status, JSON.stringify(start.body)).toBe(201);
+  await chunks(lab.c, '/lab/reports/uploads', start.body.uploadId, pdf, start.body.chunkCount);
+  const done = await lab.c.post(`/lab/reports/uploads/${start.body.uploadId}/complete`);
+  expect(done.status, JSON.stringify(done.body)).toBe(201);
+  return done.body.report as { id: string; status: string };
+}
+const CONFIRM = { patientNameVerified: true, identifiersVerified: true, arabicSummaryHumanReviewed: true, approvedTemplateUsed: true };
+async function personalise(c: TestClient, reportId: string, pdf: Buffer, confirmations = CONFIRM) {
+  const start = await c.post(`/admin/report-review/${reportId}/personalised`, { fileName: 'final-report.pdf', sizeBytes: pdf.length, sha256: sha(pdf), coverTemplate: 'LBM-TRC-RPT-COV v1.0', confirmations });
+  if (start.status !== 201) return start;
+  await chunks(c, '/admin/report-review/uploads', start.body.uploadId, pdf, start.body.chunkCount);
+  return c.post(`/admin/report-review/uploads/${start.body.uploadId}/complete`);
+}
+/** A releasing reviewer with an unused authenticator step (each code works once). */
+async function releaser() {
+  const r = await t.mfaStaff(['report_reviewer']);
+  return { ...r, code: totpCode(r.secret, 1) };
+}
+async function readFile(c: TestClient, url: string): Promise<{ status: number; buf: Buffer; meta?: Record<string, unknown>; headers?: Headers; body?: unknown }> {
+  const first = await c.get(`${url}${url.includes('?') ? '&' : '?'}part=0`);
+  if (first.status !== 200) return { status: first.status, body: first.body, buf: Buffer.alloc(0) };
+  const parts = [Buffer.from(first.body.data, 'base64')];
+  for (let i = 1; i < first.body.partCount; i++) parts.push(Buffer.from((await c.get(`${url}${url.includes('?') ? '&' : '?'}part=${i}`)).body.data, 'base64'));
+  return { status: 200, buf: Buffer.concat(parts), meta: first.body, headers: first.headers };
+}
+const outbox = async (kind: string, registrationId: string) => (await t.db.query('SELECT id FROM email_outbox WHERE kind = $1 AND registration_id = $2', [kind, registrationId])).rowCount;
+
+describe('routing rule (age at report date + laboratory flags only)', () => {
+  it('under 18 always needs a physician; adult toxic High = consultation offer; missing flags go to a physician', () => {
+    expect(routeFor(yearsAgo(9), today(), { physician: false, toxicHigh: false })).toMatchObject({ minor: true, physicianRequired: true, reasons: ['under_18'], consultationOffer: null });
+    expect(routeFor(yearsAgo(40), today(), { physician: false, toxicHigh: true })).toMatchObject({ minor: false, physicianRequired: false, consultationOffer: true });
+    expect(routeFor(yearsAgo(40), today(), { physician: false, toxicHigh: false })).toMatchObject({ physicianRequired: false, consultationOffer: false });
+    expect(routeFor(yearsAgo(40), today(), { physician: null, toxicHigh: null })).toMatchObject({ physicianRequired: true, reasons: ['lab_flag_missing', 'toxic_flag_missing'] });
+    expect(routeFor(yearsAgo(40), today(), { physician: true, toxicHigh: false }).reasons).toEqual(['lab_flag']);
+    // Birth month in the 18th-birthday month: the smallest possible age (17) → minor.
+    const [y, m] = today().split('-').map(Number) as [number, number];
+    expect(routeFor(`${y - 18}-${String(m).padStart(2, '0')}`, today(), { physician: false, toxicHigh: false }).minor).toBe(true);
+  });
+
+  it('production refuses PILOT_REPORT_RELEASE; it is off unless PILOT_REPORTS is on', () => {
+    const base = { APP_ORIGIN: 'https://traced.example.sa', DATABASE_URL: 'postgres://x', TOKEN_HMAC_KEY: randomBytes(32).toString('base64'), DATA_ENCRYPTION_KEY: randomBytes(32).toString('base64') };
+    const prod = { ...base, NODE_ENV: 'production', COOKIE_SECURE: 'true', MAIL_TRANSPORT: 'resend', RESEND_API_KEY: 're_test_123', MAIL_FROM: 'TRACED <a@b.sa>', TRUSTED_PROXY_HOPS: '1', INTERNAL_CRON_SECRET: 'x'.repeat(32) };
+    expect(() => loadConfig({ ...prod, PILOT_REPORT_RELEASE: 'true' })).toThrow(/PILOT_REPORT_RELEASE/);
+    expect(loadConfig({ ...base, PILOT_REPORT_RELEASE: 'true' }).reportRelease).toBe(false);
+    expect(loadConfig({ ...base, PILOT_REPORT_RELEASE: 'true', PILOT_REPORTS: 'true' }).reportRelease).toBe(true);
+  });
+});
+
+describe('adult report: QA → personalisation → release → My Reports', () => {
+  it('runs the whole controlled path; nothing is released or emailed by the laboratory upload', async () => {
+    const o = await analysed(adult('Noura', 'Harbi'));
+    // The laboratory can no longer declare "report available" (only an authorised release can).
+    const la = await act(lab.c, 'lab', o.code, 'report_available', 'analysis_completed', { reportDeliveryConfirmed: true });
+    expect(la.body.error.code).toBe('REPORT_RELEASED_BY_LINUSBIO');
+    const labPdf = makePdf();
+    const rep = await labUpload(o.sample, labPdf, { physicianReviewRequired: false, toxicHigh: false });
+    expect(rep.status).toBe('validated');
+    expect(await outbox('report_ready', o.registration.id)).toBe(0);
+    expect(await outbox('report_available', o.registration.id)).toBe(0);
+    expect((await o.c.get(`/me/registrations/${o.registration.id}/progress`)).body.progress.report).toBe('uploaded');
+
+    // Queue: awaiting QA, initials only.
+    const q = await reviewer.c.get('/admin/report-review?state=awaiting_qa');
+    const item = q.body.items.find((i: { reportFileId: string }) => i.reportFileId === rep.id);
+    expect(item).toMatchObject({ state: 'awaiting_qa', patientInitials: 'NH' });
+    expect(JSON.stringify(q.body)).not.toMatch(/Noura|Harbi/);
+    // Release is refused before any review.
+    const early = await releaser();
+    const r0 = await early.c.post(`/admin/report-review/${rep.id}/release`, { code: early.code });
+    expect(r0.status).toBe(409);
+    expect(r0.body.error.details.problems).toEqual(expect.arrayContaining(['NOT_READY_FOR_RELEASE', 'QA_REVIEW_MISSING', 'PERSONALISATION_MISSING']));
+
+    expect((await reviewer.c.post(`/admin/report-review/${rep.id}/start`)).body.state).toBe('under_review');
+    // Detail: reviewers see identity to verify the association; opening is audited.
+    const d = (await reviewer.c.get(`/admin/report-review/${rep.id}`)).body.review;
+    expect(d.patient).toMatchObject({ firstName: 'Noura', lastName: 'Harbi' });
+    expect(d.identifiers.orderId).toBe(o.registration.trackingId);
+    const lf = await readFile(reviewer.c, `/admin/report-review/${rep.id}/files/laboratory`);
+    expect(lf.status === 200 && lf.buf.equals(labPdf)).toBe(true);
+    expect(lf.headers?.get('cache-control')).toContain('no-store');
+    // Association check: the Kit ID must match.
+    expect((await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: 'TRC-SA-WRONG', associationVerified: true })).body.error.code).toBe('KIT_ID_MISMATCH');
+    expect((await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.sampleId, associationVerified: false })).status).toBe(422);
+    const ok = await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.sampleId, associationVerified: true, notes: 'Synthetic QA note' });
+    expect(ok.body).toMatchObject({ state: 'awaiting_personalisation', physicianRequired: false, consultationOffer: false });
+    expect((await o.c.get(`/me/registrations/${o.registration.id}/progress`)).body.progress.report).toBe('under_review');
+
+    // Personalisation: every confirmation is required; the final PDF may (must) carry the name.
+    expect((await personalise(reviewer.c, rep.id, makePdf(), { ...CONFIRM, arabicSummaryHumanReviewed: false })).body.error.code).toBe('CONFIRMATIONS_REQUIRED');
+    const finalPdf = makePdf({ pages: [{ text: 'TRACED report for Noura Harbi, order and kit identifiers, approved cover' }, { arabic: 'ملخص' }] });
+    const p = await personalise(reviewer.c, rep.id, finalPdf);
+    expect(p.status, JSON.stringify(p.body)).toBe(201);
+    expect(p.body).toMatchObject({ state: 'ready_for_release', personalised: { version: 1 } });
+    expect((await o.c.get(`/me/registrations/${o.registration.id}/progress`)).body.progress.report).toBe('ready');
+    // Still not visible to the customer.
+    expect((await o.c.get('/me/reports')).body.items[0]).toMatchObject({ stage: 'ready', report: null });
+    expect((await o.c.get(`/me/reports/${p.body.personalised.id}/file`)).status).toBe(404);
+
+    // Release: fresh authenticator code required.
+    const rel = await releaser();
+    expect((await rel.c.post(`/admin/report-review/${rep.id}/release`, { code: '000000' })).body.error.code).toBe('FRESH_CODE_REQUIRED');
+    const done = await rel.c.post(`/admin/report-review/${rep.id}/release`, { code: rel.code });
+    expect(done.status, JSON.stringify(done.body)).toBe(200);
+    expect(done.body.state).toBe('released');
+    const sample = (await t.db.query('SELECT status FROM samples WHERE id = $1', [o.sample.id])).rows[0];
+    expect(sample.status).toBe('report_available');
+    const ev = (await t.db.query(`SELECT location_type, recorded_by FROM custody_events WHERE sample_id = $1 AND to_status = 'report_available'`, [o.sample.id])).rows;
+    expect(ev).toEqual([{ location_type: 'administration', recorded_by: rel.userId }]);
+    // Report-ready email: exactly one, generic, link to My Reports, no attachment.
+    expect(await outbox('report_ready', o.registration.id)).toBe(1);
+    await t.settleMail();
+    const mail = t.mailer.sent.find((m) => m.template === 'report_ready' && m.to === o.email)!;
+    expect(mail).toBeTruthy();
+    expect(mail.data.link).toMatch(/\/traced\/account\/reports\/$/);
+    expect(mail.attachments ?? []).toEqual([]);
+    expect(JSON.stringify(mail)).not.toMatch(/Noura|Harbi|LB000149EXP/);
+    // A second release is refused (no duplicate email).
+    const again = await releaser();
+    expect((await again.c.post(`/admin/report-review/${rep.id}/release`, { code: again.code })).status).toBe(409);
+    expect(await outbox('report_ready', o.registration.id)).toBe(1);
+
+    // My Reports: own report, opened in parts, identical to the released file.
+    const mine = (await o.c.get('/me/reports')).body.items[0];
+    expect(mine).toMatchObject({ orderId: o.registration.trackingId, stage: 'released', report: { version: 1, physicianReviewed: false, consultationOffered: false } });
+    const f = await readFile(o.c, `/me/reports/${mine.report.id}/file?purpose=download`);
+    expect(f.status === 200 && f.buf.equals(finalPdf)).toBe(true);
+    expect((await o.c.get(`/me/registrations/${o.registration.id}/progress`)).body.progress.report).toBe('released');
+    // Another customer cannot see it, list it or guess it.
+    const other = await t.customer();
+    expect((await other.c.get(`/me/reports/${mine.report.id}/file`)).status).toBe(404);
+    expect((await other.c.get('/me/reports')).body.items).toEqual([]);
+    // Audit evidence without names.
+    const actions = (await t.db.query(`SELECT action FROM audit_logs WHERE target_id = $1 ORDER BY id`, [rep.id])).rows.map((r) => r.action);
+    expect(actions).toEqual(expect.arrayContaining(['report.review_started', 'report.qa_approved', 'report.personalised_uploaded', 'report.released', 'report.downloaded', 'report.content_opened']));
+    expect(JSON.stringify((await t.db.query(`SELECT metadata FROM audit_logs WHERE action LIKE 'report.%'`)).rows)).not.toMatch(/Noura|Harbi|Synthetic QA note/);
+    // Review notes are encrypted at rest.
+    const enc = (await t.db.query(`SELECT notes_enc FROM report_review_events WHERE report_file_id = $1 AND action = 'qa_approved'`, [rep.id])).rows[0];
+    expect(enc.notes_enc).not.toContain('Synthetic');
+  });
+});
+
+describe('physician routing', () => {
+  it('a child’s report waits for a physician; reviewers cannot approve it in the physician’s place', async () => {
+    const o = await analysed({ patient: { firstName: 'Layla', lastName: 'Harbi', dateOfBirth: yearsAgo(9, 40), gender: 'female' } });
+    const rep = await labUpload(o.sample, makePdf(), { physicianReviewRequired: false, toxicHigh: false });
+    await reviewer.c.post(`/admin/report-review/${rep.id}/start`);
+    const a = await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.sampleId, associationVerified: true });
+    expect(a.body).toMatchObject({ state: 'awaiting_physician', physicianRequired: true, reasons: ['under_18'] });
+    expect((await o.c.get(`/me/registrations/${o.registration.id}/progress`)).body.progress.report).toBe('awaiting_physician');
+    expect((await reviewer.c.post(`/admin/report-review/${rep.id}/physician-approve`, { reviewConfirmed: true })).status).toBe(403);
+    // Personalisation is refused before the physician review.
+    expect((await personalise(reviewer.c, rep.id, makePdf())).body.error.code).toBe('REVIEW_STATE_INVALID');
+    // The physician sees the queue and the record; ordinary admins do not.
+    expect((await physician.c.get('/admin/report-review?state=awaiting_physician')).body.items.some((i: { reportFileId: string }) => i.reportFileId === rep.id)).toBe(true);
+    expect((await admin.c.get('/admin/report-review')).status).toBe(403);
+    expect((await physician.c.post(`/admin/report-review/${rep.id}/physician-approve`, { reviewConfirmed: false })).status).toBe(422);
+    expect((await physician.c.post(`/admin/report-review/${rep.id}/physician-approve`, { reviewConfirmed: true, notes: 'Synthetic paediatric review' })).body.state).toBe('awaiting_personalisation');
+    expect((await personalise(reviewer.c, rep.id, makePdf({ pages: [{ text: 'Final report Layla Harbi' }] }))).status).toBe(201);
+    const rel = await releaser();
+    expect((await rel.c.post(`/admin/report-review/${rep.id}/release`, { code: rel.code })).status).toBe(200);
+    expect((await o.c.get('/me/reports')).body.items[0].report).toMatchObject({ physicianReviewed: true });
+  });
+
+  it('adult toxic High: consultation offered without physician review; a missing flag makes the physician decide', async () => {
+    const o = await analysed(adult('Huda', 'Zahrani', 44));
+    const rep = await labUpload(o.sample, makePdf(), { physicianReviewRequired: false, toxicHigh: true });
+    await reviewer.c.post(`/admin/report-review/${rep.id}/start`);
+    expect((await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.sampleId, associationVerified: true })).body)
+      .toMatchObject({ state: 'awaiting_personalisation', physicianRequired: false, consultationOffer: true });
+
+    const o2 = await analysed(adult('Reem', 'Otaibi', 52));
+    const rep2 = await labUpload(o2.sample, makePdf(), { physicianReviewRequired: null, toxicHigh: null });
+    await reviewer.c.post(`/admin/report-review/${rep2.id}/start`);
+    expect((await reviewer.c.post(`/admin/report-review/${rep2.id}/approve`, { confirmKitId: o2.sample.sampleId, associationVerified: true })).body)
+      .toMatchObject({ state: 'awaiting_physician', reasons: ['lab_flag_missing', 'toxic_flag_missing'], consultationOffer: null });
+    expect((await physician.c.post(`/admin/report-review/${rep2.id}/physician-approve`, { reviewConfirmed: true })).body.error.code).toBe('CONSULTATION_DECISION_REQUIRED');
+    expect((await physician.c.post(`/admin/report-review/${rep2.id}/physician-approve`, { reviewConfirmed: true, consultationOffer: true })).body).toMatchObject({ consultationOffer: true });
+    await personalise(reviewer.c, rep2.id, makePdf());
+    const rel = await releaser();
+    expect((await rel.c.post(`/admin/report-review/${rep2.id}/release`, { code: rel.code })).status).toBe(200);
+    expect((await o2.c.get('/me/reports')).body.items[0].report).toMatchObject({ consultationOffered: true, physicianReviewed: true });
+  });
+});
+
+describe('corrections, unsafe files, replacement and revocation', () => {
+  it('quarantined files cannot be reviewed; inconclusive files need a human privacy confirmation', async () => {
+    const o = await analysed(adult('Rimas', 'Qasimi'));
+    const named = await labUpload(o.sample, makePdf({ pages: [{ text: 'Patient Rimas Qasimi coded report' }] }), { physicianReviewRequired: false, toxicHigh: false });
+    expect(named.status).toBe('quarantined');
+    expect((await reviewer.c.post(`/admin/report-review/${named.id}/start`)).body.error.code).toBe('REVIEW_STATE_INVALID');
+    expect((await reviewer.c.get(`/admin/report-review/${named.id}/files/laboratory?part=0`)).body.error.code).toBe('REPORT_NOT_SAFE');
+
+    const o2 = await analysed(adult('Sara', 'Dosari'));
+    const img = await labUpload(o2.sample, makePdf({ pages: [{ image: true }] }), { physicianReviewRequired: false, toxicHigh: false });
+    expect(img.status).toBe('pending_review');
+    await reviewer.c.post(`/admin/report-review/${img.id}/start`);
+    expect((await reviewer.c.post(`/admin/report-review/${img.id}/approve`, { confirmKitId: o2.sample.sampleId, associationVerified: true })).body.error.code).toBe('PRIVACY_REVIEW_REQUIRED');
+    expect((await reviewer.c.post(`/admin/report-review/${img.id}/approve`, { confirmKitId: o2.sample.sampleId, associationVerified: true, privacyReviewCleared: true })).status).toBe(200);
+    expect((await t.db.query('SELECT status FROM report_files WHERE id = $1', [img.id])).rows[0].status).toBe('validated');
+  });
+
+  it('correction required → the laboratory uploads a new version → the old review is replaced; history kept', async () => {
+    const o = await analysed(adult('Lama', 'Shehri'));
+    const v1 = await labUpload(o.sample, makePdf(), { physicianReviewRequired: false, toxicHigh: false });
+    await reviewer.c.post(`/admin/report-review/${v1.id}/start`);
+    expect((await reviewer.c.post(`/admin/report-review/${v1.id}/correction`, { reasonCode: 'other' })).body.error.code).toBe('NOTES_REQUIRED');
+    expect((await reviewer.c.post(`/admin/report-review/${v1.id}/correction`, { reasonCode: 'file_unreadable', notes: 'Page 3 unreadable' })).body.state).toBe('correction_required');
+    const v2 = await labUpload(o.sample, makePdf({ pages: [{ text: 'Corrected coded report' }] }), { physicianReviewRequired: false, toxicHigh: false }, { replaceReason: 'Corrected page 3 as requested' });
+    expect((await t.db.query('SELECT state FROM report_reviews WHERE report_file_id = $1', [v1.id])).rows[0].state).toBe('replaced');
+    const hist = (await reviewer.c.get(`/admin/report-review/${v1.id}`)).body.review.history.map((h: { action: string }) => h.action);
+    expect(hist).toEqual(['qa_started', 'correction_required', 'replaced']);
+    expect((await reviewer.c.post(`/admin/report-review/${v1.id}/start`)).body.error.code).toBe('REPORT_VERSION_NOT_CURRENT');
+    expect((await reviewer.c.post(`/admin/report-review/${v2.id}/start`)).body.state).toBe('under_review');
+  });
+
+  it('a released report can be replaced by a new release and revoked; the customer then loses access', async () => {
+    const o = await analysed(adult('Dana', 'Mutairi'));
+    const rep = await labUpload(o.sample, makePdf(), { physicianReviewRequired: false, toxicHigh: false });
+    await reviewer.c.post(`/admin/report-review/${rep.id}/start`);
+    await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.sampleId, associationVerified: true });
+    const p1 = await personalise(reviewer.c, rep.id, makePdf({ pages: [{ text: 'Final v1' }] }));
+    // Before release, a corrected personalised file supersedes the first (versioned, nothing overwritten).
+    const p2 = await personalise(reviewer.c, rep.id, makePdf({ pages: [{ text: 'Final v2' }] }));
+    expect(p2.body.personalised.version).toBe(2);
+    expect((await t.db.query('SELECT status FROM report_personalised_files WHERE id = $1', [p1.body.personalised.id])).rows[0].status).toBe('superseded');
+    const rel = await releaser();
+    await rel.c.post(`/admin/report-review/${rep.id}/release`, { code: rel.code });
+    const id = (await o.c.get('/me/reports')).body.items[0].report.id;
+    expect(id).toBe(p2.body.personalised.id);
+    // Release evidence is immutable in the database.
+    await expect(t.db.query(`UPDATE report_reviews SET released_at = now() - interval '1 day' WHERE report_file_id = $1`, [rep.id])).rejects.toThrow(/immutable/);
+    await expect(t.db.query(`DELETE FROM report_review_events WHERE report_file_id = $1`, [rep.id])).rejects.toThrow();
+    // Revocation needs a reason and a fresh code; afterwards the file is no longer available to the customer.
+    const rv = await releaser();
+    expect((await rv.c.post(`/admin/report-review/${rep.id}/revoke`, { reason: 'Synthetic wrong patient test', code: '000000' })).body.error.code).toBe('FRESH_CODE_REQUIRED');
+    expect((await rv.c.post(`/admin/report-review/${rep.id}/revoke`, { reason: 'Synthetic wrong patient test', code: rv.code })).body.state).toBe('revoked');
+    expect((await o.c.get(`/me/reports/${id}/file`)).status).toBe(404);
+    expect((await o.c.get('/me/reports')).body.items[0]).toMatchObject({ report: null });
+    expect((await o.c.get('/me/reports')).body.items[0].stage).not.toBe('released');
+  });
+});
+
+describe('who can see what', () => {
+  it('laboratory, collection staff and ordinary admins never open reports; partners only for assigned branches, download separately', async () => {
+    const o = await analysed(adult('Amal', 'Ghamdi'));
+    const rep = await labUpload(o.sample, makePdf(), { physicianReviewRequired: false, toxicHigh: false });
+    await reviewer.c.post(`/admin/report-review/${rep.id}/start`);
+    await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.sampleId, associationVerified: true });
+    const p = await personalise(reviewer.c, rep.id, makePdf({ pages: [{ text: 'Final report Amal Ghamdi' }] }));
+    const rel = await releaser();
+    await rel.c.post(`/admin/report-review/${rep.id}/release`, { code: rel.code });
+    const pid = p.body.personalised.id;
+
+    // Laboratory: no review routes, no personalised (named) report.
+    expect((await lab.c.get('/admin/report-review')).status).toBe(403);
+    expect((await lab.c.get(`/admin/report-review/${rep.id}/files/personalised/${pid}?part=0`)).status).toBe(403);
+    expect((await lab.c.get(`/staff/reports/${pid}/file?part=0`)).status).toBe(403);
+    expect(JSON.stringify((await lab.c.get(`/lab/samples/${o.sample.id}/reports`)).body)).not.toMatch(/Amal|personalised/i);
+    // Ordinary collection staff: availability only.
+    expect((await staffRuh.c.get('/staff/reports')).status).toBe(403);
+    expect((await staffRuh.c.get(`/staff/reports/${pid}/file?part=0`)).status).toBe(403);
+    // Ordinary admin: status metadata (incl. review state), never content.
+    expect((await admin.c.get(`/admin/report-review/${rep.id}/files/personalised/${pid}?part=0`)).status).toBe(403);
+    const meta = (await admin.c.get('/admin/lab-reports')).body.items.find((i: { id: string }) => i.id === rep.id);
+    expect(meta.reviewState).toBe('released');
+    expect(JSON.stringify(meta)).not.toMatch(/Amal|Ghamdi/);
+
+    // Partners: assigned branch only; download is a separate permission.
+    const viewer = await t.mfaStaff(['partner_report_viewer']);
+    await assignBranch(t, viewer.userId, branch['DEV-RUH-01']!);
+    const list = (await viewer.c.get('/staff/reports')).body;
+    expect(list.canDownload).toBe(false);
+    expect(list.items.find((i: { id: string }) => i.id === pid)).toMatchObject({ patientInitials: 'AG' });
+    expect((await readFile(viewer.c, `/staff/reports/${pid}/file?purpose=view`)).status).toBe(200);
+    expect((await viewer.c.get(`/staff/reports/${pid}/file?purpose=download&part=0`)).status).toBe(403);
+    const dl = await t.mfaStaff(['partner_report_downloader']);
+    await assignBranch(t, dl.userId, branch['DEV-RUH-01']!);
+    expect((await readFile(dl.c, `/staff/reports/${pid}/file?purpose=download`)).status).toBe(200);
+    const elsewhere = await t.mfaStaff(['partner_report_viewer']);
+    const otherBranch = Object.entries(branch).find(([k]) => k !== 'DEV-RUH-01')![1];
+    await assignBranch(t, elsewhere.userId, otherBranch);
+    expect((await elsewhere.c.get('/staff/reports')).body.items.find((i: { id: string }) => i.id === pid)).toBeUndefined();
+    expect((await elsewhere.c.get(`/staff/reports/${pid}/file?part=0`)).status).toBe(404);
+    // Partner viewers must use two-step verification (medical reports).
+    const noMfa = await t.staff(['partner_report_viewer']);
+    expect((await noMfa.c.get('/staff/reports')).status).toBe(403);
+    // Collection staff keep seeing availability only (existing order view flag).
+    const views = (await t.db.query(`SELECT count(*)::int AS n FROM audit_logs WHERE action IN ('report.viewed', 'report.downloaded') AND target_id = $1`, [rep.id])).rows[0].n;
+    expect(views).toBe(2);
+    void superAdmin;
+  });
+
+  it('with the switch off every Milestone 5 route is unavailable', async () => {
+    t.config.reportRelease = false;
+    try {
+      expect((await reviewer.c.get('/admin/report-review')).status).toBe(404);
+      const cu = await t.customer();
+      expect((await cu.c.get('/me/reports')).status).toBe(404);
+    } finally {
+      t.config.reportRelease = true;
+    }
+  });
+});
