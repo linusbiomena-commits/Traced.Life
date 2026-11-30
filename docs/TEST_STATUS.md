@@ -7,6 +7,7 @@ Last updated: **2026-11-29**, Phase 9 D12 pilot deploy (earlier: 28 Nov final pi
 | Check | Command | Result |
 |---|---|---|
 | TypeScript | `npm run typecheck` | clean |
+| Package 2C (local + pilot, 30 Nov) | `npm test` / `npm run test:e2e` / `vm_13` / `vm_28` | **381 / 381** (38 files; orders-kit-link 6), **33 / 33** browser (camera spec re-run once), live **112 / 112** and **21 / 21** on `traced-api:fec91bf` |
 | Deployed journeys after the consent pack (30 Nov) | `vm_13_e2e.sh` / `vm_28_phase9_journey.sh` | **101 / 101** and **21 / 21** on `traced-api:952397a` |
 | Milestone 2 consent pack + questionnaire (local, 30 Nov) | `npm test` | **375 / 375** (37 files; consent-pack 14) and **33 / 33** browser tests; pack flow checked by hand on localhost (EN + AR) |
 | Deployed journeys after Package 2B + directory (30 Nov) | `vm_13_e2e.sh` / `vm_28_phase9_journey.sh` | **98 / 98** and **21 / 21** on `traced-api:16c3d5c` |

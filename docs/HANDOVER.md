@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-11-30, Milestone 2 consent pack draft r1 + questionnaire DEPLOYED to the restricted pilot: backend `traced-api:952397a`, website `dpl_7jsT8e7yPsgTxpHPUcsRNPZ3gP2A`, `traced_preview` 0001–0018, production `traced` 0001–0011 (untouched); journeys 101/101 + 21/21.
+**Last updated:** 2026-11-30, Package 2C (customer orders + partner kit linking) DEPLOYED to the restricted pilot: backend `traced-api:fec91bf`, website `dpl_FXZ4HANUVDZhBMVtEhQUYai1QSsc`, `traced_preview` 0001–0019, production `traced` 0001–0011 (untouched); journeys 112/112 + 21/21.
 
 | Item | State |
 |---|---|
@@ -56,6 +56,15 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**30 Nov (Package 2C: customer orders + partner kit linking DEPLOYED to the restricted pilot; owner-authorised):**
+- **Owner decisions recorded first:** C3 kept, only Declaration item 3 (accuracy) removed (4/4 mandatory); Gender/الجنس kept (Medical Director + DPO approval before production); pilot keeps birth month + year (conflict with the pack recorded, M2-4); placeholders open (M2-5). Details: `docs/phase-9/consent-pack-r1.md`.
+- **Built (details `docs/phase-9/package-2c.md`):** migration **0019** (`registrations.collection_method` wareed_branch | wareed_home | home_kit + `home_kit_handover`; permission `kit.link`); My Orders (Customer ID, current/past, saved patients `GET /me/patients`, method rules B2/B3/B13); order confirmation email with Customer ID, Order ID, date, status, method, Track my order (EN/AR, one per order, nothing confidential); partner kit QR linking (`POST /staff/collection-sessions/:id/kit`, `GET …/order`, `POST /staff/kits/lookup`): only kits received at the staff member's branch, one kit per order, replacement with reason, kit consumed at collection and never reused, recollection releases the link; read-only consent/questionnaire view (4/4, O1–O3, guardian, sample answers, never lifestyle); `paymentEligible`; pack orders need a linked kit before collection (`KIT_NOT_LINKED`).
+- **Public privacy pages:** `/traced/policies/privacy-policy/` and the Arabic page auto-redirected to a LinusBio US corporate PDF; redirect removed and an "under review, not the approved notice" status added (`scripts/patch-privacy-status.mjs`, in `check:portal`). Live on www.tracedmena.life, tracedmena.life and tracedlife.vercel.app.
+- **Tests:** typecheck clean; `npm test` **381/381** (orders-kit-link 6 new); `test:e2e` **33/33** (one stale link text fixed; the lab camera spec failed once and passed on re-run, the known intermittent camera decode); browser walk-through on localhost (collection method step, home-visit mobile rule, My Orders, confirmation email, partner order card, unknown kit refused, Partner ID saved).
+- **Deployed:** backup `db/preview/traced_preview-20261130T135650Z.dump.gpg` (53 entries, sha256 f1d931ce…); `vm_02 <vault> fec91bf traced_preview` applied **0019** (re-run 0); backend `traced-api:fec91bf` (rollback `vm_23_preview_set_ref.sh 952397a`); website `dpl_FXZ4HANUVDZhBMVtEhQUYai1QSsc` (rollback `dpl_7jsT8e7yPsgTxpHPUcsRNPZ3gP2A`). Gate verified (portal 303, portal JS + API 401 without the pilot cookie). `traced_preview` 0001–0019; production `traced` 0001–0011 untouched.
+- **Live:** `vm_13` **112/112** (+11 2C checks; first run 111/112 because an M2 check still expected collection without a kit, fixed in `3d1ba10`), `vm_28` **21/21**. `vm_31`: 1.85 GB of 3.9 GB used, disk 22%, API 127 MB, ClamAV 961 MB, API 56 ms / PostgreSQL 86 ms. One VM (traced-app-1), no new resources.
+- **Next:** Milestone 4: collection alignment (home-visit / home-kit workflows and statuses, staff "area of collection", guardian ID check, identity B4, laboratory view of section 1 and kit, LIS). Then Milestone 5 (report review/delivery, My Reports, notifications, partner report viewing) and 6 (final testing, production readiness).
+
 **30 Nov (Milestone 2 consent pack draft r1 + questionnaire DEPLOYED to the restricted pilot; owner-authorised):**
 - **Rollback checkpoints:** backend `traced-api:16c3d5c`, website `dpl_GX4UfQCTzC7uLJQNg6o1kPW9jNjV`. Pilot backup `db/preview/traced_preview-20261130T110443Z.dump.gpg` (49 entries, sha256 ac4b5b5c…).
 - **Migration (pilot only):** `vm_02 <vault> 952397a traced_preview` applied **0018** (re-run 0 applied; roles re-applied). `traced_preview` 0001–0018; production `traced` 0001–0011 (untouched, re-checked in the backup output).

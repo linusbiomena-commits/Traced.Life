@@ -1,5 +1,8 @@
 # TRACED: Changelog
 
+## 2026-11-30: Package 2C customer orders + partner kit linking (pilot)
+- Migration 0019 (collection method, kit.link); My Orders, saved patients, order confirmation email with Customer ID/Order ID/date/status/Track link; partner kit QR linking with read-only consent/questionnaire status, kit consumed at collection, recollection needs a new kit; public privacy pages no longer redirect to the US PDF and carry an "under review" notice. Backend `traced-api:fec91bf`, website `dpl_FXZ4HANUVDZhBMVtEhQUYai1QSsc`; journeys 112/112 + 21/21.
+
 ## 2026-11-30: Consent pack draft r1 + questionnaire deployed to the pilot
 - Backend `traced-api:952397a`, migration 0018 on `traced_preview` only, website `dpl_7jsT8e7yPsgTxpHPUcsRNPZ3gP2A`, PILOT_CONSENT_PACK on. Journeys 101/101 + 21/21; resources stable.
 
