@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-11-30, Packages 1 + 2A DEPLOYED to the restricted pilot: backend `traced-api:f330b42`, website `dpl_HFjnXT7zMBFx79cLCt6o4GosVWFH`, `traced_preview` 0001–0015, production `traced` 0001–0011 (untouched); ClamAV running; journeys 85/85 + 21/21. Next: Package 2B.
+**Last updated:** 2026-11-30, Package 2B (kit inventory, `0fd1090`) and the Wareed directory preview (`58aeb83`) built, tested and pushed, NOT deployed (Oracle sign-in expired). Live pilot unchanged: backend `traced-api:f330b42`, website `dpl_HFjnXT7zMBFx79cLCt6o4GosVWFH`, pilot DB 0001–0015.
 
 | Item | State |
 |---|---|
@@ -56,6 +56,16 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**30 Nov (Package 2B + Milestone 2 part 1 BUILT, tested, pushed; NOT deployed: Oracle session expired at 09:20 UTC):**
+- **Package 2B (`0fd1090`):** migration **0016** (kit_dispatches, kit_label_prints, kit_events.dispatch_id/batch_id, permission kit.receive). `server/src/modules/identifiers/inventory.ts` + `kits.routes.ts`: allocation only to active, TRACED-authorised branches of an active partner; per-branch dispatch with manual shipment ref; partner receipt only at the staff member's own branches; idempotent repeats; damaged/missing/revoked with reason (never back); return-to-stock before dispatch; label prints with reprint reasons; DB stats; paged search (Kit ID or linked Customer/Order/Partner/LIS ID); audited admin kit record/scan. Pages: admin `kits`, `kit`, `kit-scan`, `kit-labels`; staff `kits`; public `/traced/k/` (gate + public build cover /k/). Seed: [DEV] branches authorised for pilot tests.
+- **Milestone 2 part 1 (`58aeb83`):** migration **0017** (`registrations.preferred_branch_id`). `PILOT_BRANCH_DIRECTORY` (refused in production): customers pick from the 83 Wareed branches (region → city page → branch, Arabic names as published, map links, "pilot preview, not an appointment"); orders route to the region's synthetic test branch; customer views, collected-at branch and the confirmation email show the Wareed branch, never [DEV] names; real branches stay inactive/unauthorised. Pilot switch script `vm_34`.
+- **Tests:** `npm test` **361/361** (36 files); `test:e2e` 33 (new kit flow passes; the known intermittent Arabic staff camera test failed once in the full run and passed on re-run 7/7); `check:portal` pass (100 shells). Kit label screenshot NOT committed (decodable QR codes).
+- **Local:** dev DB at 0001–0017 (auto-migrated); `.env` has PILOT_BRANCH_DIRECTORY=true.
+- **Live pilot unchanged:** backend `traced-api:f330b42`, website `dpl_HFjnXT7zMBFx79cLCt6o4GosVWFH`, `traced_preview` 0001–0015, production `traced` 0001–0011.
+- **Deploy order when the owner signs in again:** `vm_22` backup → `vm_02 <vault> 58aeb83 traced_preview` (applies 0016, 0017) → `vm_23 58aeb83` → upload journeys to `ops/` → `vm_34` (directory switch) → `vm_13` (seeds DEV branch authorisation; expect 85 + 10 P2B checks) + `vm_28` → Vercel prod deploy → check gate incl. `/traced/k/` → `vm_31` metrics.
+- **Blocked on the owner:** (1) Oracle sign-in; (2) the approved source files for Milestone 2 parts 2–4 (Privacy Notice, C1–C4/O1–O3 consent, questionnaire): `Traced_Customer_Consent_Pack_…_LBM-TRC-CON-001_v1.0.pdf`, its editable Word source (K11, exact Arabic), and the booklet `Booklet-Traced-Print-File_CV_E-A_merged.pdf`. They were attached in the other account's chat and are not in the repository (must stay out of the public repo).
+- **Next:** deploy 2B + directory; then consent model extension + questionnaire infrastructure (with clearly marked synthetic content until the source files arrive).
+
 **30 Nov (Packages 1 + 2A DEPLOYED to the restricted pilot; owner-authorised):**
 - **Rollback checkpoints recorded first:** backend `traced-api:3e5c26e`, website `dpl_HsiwsisDarGoeF8HEbHh7zmzTMgu`. Pilot backup `db/preview/traced_preview-20261130T072042Z.dump.gpg` (34 entries).
 - **Build + migrate (pilot only):** `vm_02 <vault> f330b42 traced_preview` applied **0014, 0015** in order (2nd run 0 applied, checksums verified; roles re-applied). `traced_preview` 0001–0015; production `traced` 0001–0011 (untouched, re-checked with `vm_27`).

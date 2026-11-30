@@ -1,5 +1,8 @@
 # TRACED: Changelog
 
+## 2026-11-30: Package 2B (kit inventory) and Wareed directory preview (built, not deployed)
+- Migrations 0016 (kit dispatches, label prints, kit.receive) and 0017 (preferred branch). Admin kit inventory, labels, allocation, dispatch, partner receipt, kit scan; customer Wareed directory preview behind PILOT_BRANCH_DIRECTORY. Tests 361/361.
+
 ## 2026-11-30: Packages 1 + 2A deployed to the pilot
 - Backend `traced-api:f330b42`, migrations 0014–0015 on `traced_preview` only, website `dpl_HFjnXT7zMBFx79cLCt6o4GosVWFH`, ClamAV running (egress network + config fixes in vm_29; vm_33 diagnostics), 83 Wareed branches imported inactive. Journeys 85/85 + 21/21; backup/restore passed; ClamAV ~964 MB RAM, 25 MB scan 2.6 s.
 
