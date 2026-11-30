@@ -335,7 +335,7 @@ describe('laboratory age and gender (Phase 9 D12)', () => {
       await lab.c.get(`/lab/history?sampleId=${encodeURIComponent(sample.sampleId)}`),
     ];
     const restricted = [mark, '558887766', reg.contact_email, reg.dob, reg.dob.slice(0, 7), 'Guardian', 'firstName', 'lastName', 'fullName', 'email', 'phone',
-      'dateOfBirth', 'birthYear', 'birthMonth', 'nationalId', 'iqama', 'passport', 'address', 'guardian', 'questionnaire', 'consent', 'sexAtBirth'];
+      'dateOfBirth', 'birthYear', 'birthMonth', 'nationalId', 'iqama', 'passport', 'address', 'guardian', 'consent', 'sexAtBirth']; // Milestone 4: the questionnaire IS shown to the lab (null for this legacy order); consent never
     for (const r of responses) {
       expect(r.status).toBe(200);
       const body = JSON.stringify(r.body);

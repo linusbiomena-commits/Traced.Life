@@ -1,4 +1,4 @@
-import { api } from '../core/api.js';
+import { api, apiDownload } from '../core/api.js';
 import { h, mount } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { pageUrl } from '../core/paths.js';
@@ -20,7 +20,7 @@ export default async function render({ app }) {
     mount(app, h('div', { class: 'p-medium' }, pageHeading(t('kit.labelsTitle')), alertBox('error', errorMessage(err))));
     return;
   }
-  let size = data.sizes[0];
+  let size = data.sizes.includes('50x30') ? '50x30' : data.sizes[0]; // existing default kept; 45 x 25 is the tube trial size
   const preview = h('div', { class: 'p-slabel-preview p-kitlabels' });
   const draw = () => mount(preview, data.items.map((k) => h('div', { class: `p-slabel p-slabel--${size}`, dir: 'ltr', lang: 'en' },
     h('img', { class: 'p-slabel__qr', src: `/api/v1/admin/kits/${k.id}/qr.svg`, alt: t('kit.qrAlt', { id: k.kitId }) }),
@@ -30,13 +30,27 @@ export default async function render({ app }) {
       h('p', { class: 'p-slabel__brand' }, 'TRACED MENA')))));
   draw();
   const anyPrinted = () => data.items.some((k) => k.prints > 0);
-  const sizeSelect = h('select', { class: 'p-select', id: 'kit-label-size' }, data.sizes.map((s) => h('option', { value: s }, t('label.size', { size: s.replace('x', ' × ') }))));
+  const sizeSelect = h('select', { class: 'p-select', id: 'kit-label-size' }, data.sizes.map((s) => h('option', { value: s, selected: s === size || undefined }, t('label.size', { size: s.replace('x', ' × ') }) + (s === '45x25' ? ` · ${t('m4.label.trial')}` : ''))));
   sizeSelect.addEventListener('change', () => { size = sizeSelect.value; draw(); });
   const reason = h('textarea', { class: 'p-textarea', rows: 2, maxlength: 500, id: 'kit-reprint-reason' });
   const reasonField = h('div', { class: 'p-field', hidden: !anyPrinted() },
     h('label', { class: 'p-label', for: 'kit-reprint-reason' }, t('label.reprintReason')), h('p', { class: 'p-hint' }, t('kit.reprintHint')), reason);
   const status = h('div', { 'aria-live': 'polite' });
   const printBtn = h('button', { type: 'button', class: 'p-btn p-btn--dark' }, anyPrinted() ? t('label.reprint') : t('label.print'));
+  // Milestone 4: actual-size PDF (one page per label) for individual or batch download; recorded like a print.
+  const pdfBtn = h('button', { type: 'button', class: 'p-btn p-btn--ghost' }, data.items.length === 1 ? t('m4.label.pdfOne') : t('m4.label.pdfBatch', { n: data.items.length }));
+  pdfBtn.addEventListener('click', async () => {
+    mount(status);
+    if (anyPrinted() && reason.value.trim().length < 5) { mount(status, alertBox('error', t('error.REPRINT_REASON_REQUIRED'))); reason.focus(); return; }
+    setBusy(pdfBtn, true);
+    try {
+      await apiDownload('/admin/kits/labels.pdf', { kitIds: data.items.map((k) => k.id), size, ...(anyPrinted() ? { reason: reason.value.trim() } : {}) });
+      for (const k of data.items) k.prints += 1;
+      reasonField.hidden = false;
+      mount(status, alertBox('success', t('kit.printRecorded', { n: data.items.length })));
+    } catch (err) { mount(status, alertBox('error', errorMessage(err))); }
+    finally { setBusy(pdfBtn, false); }
+  });
   printBtn.addEventListener('click', async () => {
     mount(status);
     if (anyPrinted() && reason.value.trim().length < 5) {
@@ -68,7 +82,8 @@ export default async function render({ app }) {
     h('div', { class: 'p-stack' },
       h('section', { class: 'p-card p-stack p-noprint' },
         h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: 'kit-label-size' }, t('label.sizeLabel')), h('p', { class: 'p-hint' }, t('label.sizeHint')), sizeSelect),
-        reasonField, status, h('div', { class: 'p-actions' }, printBtn),
+        reasonField, status, h('div', { class: 'p-actions' }, printBtn, pdfBtn),
+        h('p', { class: 'p-small p-muted' }, t('m4.label.pdfNote')),
         h('p', { class: 'p-small p-muted' }, t('kit.labelsNote'))),
       preview)));
   focusTitle();

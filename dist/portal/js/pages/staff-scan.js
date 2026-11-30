@@ -171,6 +171,7 @@ export default async function render({ app }) {
       try {
         const res = await api('POST', `/staff/collection-sessions/${v.collectionSessionId}/collect`, {
           instructionsId: ins.id, checklist: checks.filter((c) => c.input.checked).map((c) => c.item.id),
+          ...(area.value ? { collectionArea: area.value } : {}),
         });
         doneStage(res.collection);
       } catch (err) {
@@ -180,12 +181,16 @@ export default async function render({ app }) {
       }
     });
 
+    // Milestone 4: area of collection (Part C §1, staff field), recorded at collection.
+    const area = h('select', { class: 'p-input', id: 'collection-area' }, h('option', { value: '' }, t('m4.area.choose')),
+      h('option', { value: 'back_of_head' }, t('m4.area.back_of_head')), h('option', { value: 'other' }, t('m4.area.other')));
     const insCard = h('section', { class: 'p-card', 'aria-labelledby': 'ins-title' },
       h('div', { class: 'p-row p-row--between' }, h('h2', { class: 'p-h3', id: 'ins-title' }, t('scan.instructions')),
         ins.provisional ? h('span', { class: 'p-badge p-badge--warning' }, t('scan.notApproved')) : null),
       h('p', { class: 'p-muted p-small p-mt-s' }, ins.title, ' · ', t('scan.version', { v: ins.version })),
       h('ol', { class: 'p-steps-list p-mt-m' }, ins.steps.map((s) => h('li', {}, s))),
       h('fieldset', { class: 'p-mt-m' }, h('legend', {}, t('check.title')), h('div', { class: 'p-stack' }, checks.map((c) => c.row))),
+      h('div', { class: 'p-field p-mt-m' }, h('label', { class: 'p-label', for: 'collection-area' }, t('m4.area.label')), area),
       h('div', { class: 'p-mt-m' }, confirm, gate));
 
     mount(stage, status, details, orderCard(v), idCard, insCard, h('div', { class: 'p-actions' }, h('button', { type: 'button', class: 'p-btn p-btn--ghost', onclick: () => scanStage() }, t('scan.again'))));
@@ -201,60 +206,83 @@ export default async function render({ app }) {
     const reload = async (notice) => {
       try { resultStage(await api('GET', `/staff/collection-sessions/${sid}`), notice); } catch (err) { mount(status, alertBox('error', errorMessage(err))); }
     };
-    const yesNo = (b) => (b ? t('common.yes') : t('common.no'));
+    const post = async (btn, path, payload, ok) => {
+      setBusy(btn, true);
+      try { const res = await api('POST', `/staff/collection-sessions/${sid}/${path}`, payload); await reload(ok ? alertBox(ok(res)[0], ok(res)[1]) : undefined); }
+      catch (err) { setBusy(btn, false); mount(status, alertBox('error', errorMessage(err))); }
+    };
+    const badge = (ok, text) => h('span', { class: `p-badge${ok === true ? '' : ok === false ? ' p-badge--warning' : ' p-badge--muted'}` }, text);
+    const ind = (k) => t(`m4.ind.${k}`);
     api('GET', `/staff/collection-sessions/${sid}/order`).then(({ order: o }) => {
-      const code = h('input', { class: 'p-input', id: nextId('kit'), autocomplete: 'off', dir: 'ltr', 'aria-describedby': `${sid}-kit-lead` });
-      const reason = h('input', { class: 'p-input', id: nextId('kitreason'), maxlength: 500, hidden: true, 'aria-label': t('staffkit.replaceReason'), placeholder: t('staffkit.replaceReason') });
+      const i = o.indicators;
+      const rows = [
+        [t('m4.mandatory'), i.mandatoryConsent.status === 'not_applicable' ? ind('not_applicable')
+          : `${i.mandatoryConsent.given}/${i.mandatoryConsent.total} ${ind(i.mandatoryConsent.status)}`, i.mandatoryConsent.status === 'completed' || i.mandatoryConsent.status === 'not_applicable'],
+        [t('m4.requiredQ'), ind(i.requiredQuestionnaire), i.requiredQuestionnaire !== 'incomplete'],
+        [t('m4.optionalQ'), i.optionalQuestionnaire === 'skipped' ? t('m4.skippedOk') : ind(i.optionalQuestionnaire), true],
+        [t('m4.guardianAuth'), ind(i.guardianAuthorization), true],
+        [t('m4.guardianVer'), ind(i.guardianVerification), i.guardianVerification === 'verified' || i.guardianVerification === 'not_applicable'],
+        [t('m4.identity'), ind(i.identityVerification || 'pending'), i.identityVerification === 'verified'],
+        [t('m4.kit'), ind(i.kitAssociation), i.kitAssociation === 'valid'],
+        [t('m4.paymentElig'), o.payment.eligible ? t('staffkit.eligible') : t('m4.blocked'), o.payment.eligible],
+        [t('pay.status'), t(`pay.s.${o.payment.status}`), null],
+        [t('m4.collectionElig'), o.collection.eligible ? t('staffkit.eligible') : t('m4.blocked'), o.collection.eligible],
+      ];
+      const code = h('input', { class: 'p-input', id: nextId('kit'), autocomplete: 'off', dir: 'ltr' });
+      const reason = h('input', { class: 'p-input', maxlength: 500, hidden: true, 'aria-label': t('staffkit.replaceReason'), placeholder: t('staffkit.replaceReason') });
       const linkBtn = h('button', { type: 'button', class: 'p-btn p-btn--dark' }, t('staffkit.link'));
       linkBtn.addEventListener('click', async () => {
-        if (!code.value.trim()) { code.focus(); return; }
+        if (!code.value.trim()) return code.focus();
         setBusy(linkBtn, true);
         try {
           const res = await api('POST', `/staff/collection-sessions/${sid}/kit`, { code: code.value.trim(), ...(reason.value.trim() ? { replaceReason: reason.value.trim() } : {}) });
           await reload(alertBox('success', t('staffkit.linked', { kit: res.kitId, order: res.orderId })));
-        } catch (err) {
-          setBusy(linkBtn, false);
-          if (err.code === 'ORDER_HAS_KIT') reason.hidden = false;
-          mount(status, alertBox('error', errorMessage(err)));
-        }
+        } catch (err) { setBusy(linkBtn, false); if (err.code === 'ORDER_HAS_KIT') reason.hidden = false; mount(status, alertBox('error', errorMessage(err))); }
       });
-      const ref = h('input', { class: 'p-input', id: nextId('pref'), autocomplete: 'off', dir: 'ltr', value: o.partnerRef || '' });
+      const ref = h('input', { class: 'p-input', id: nextId('pref'), autocomplete: 'off', dir: 'ltr', value: o.identifiers.partnerRef || '' });
       const refBtn = h('button', { type: 'button', class: 'p-btn p-btn--ghost' }, t('common.save'));
-      refBtn.addEventListener('click', async () => {
-        setBusy(refBtn, true);
-        try {
-          await api('POST', `/staff/collection-sessions/${sid}/partner-ref`, { externalRef: ref.value.trim(), ...(o.partnerRef && o.partnerRef !== ref.value.trim() ? { correctionReason: 'corrected at the branch' } : {}) });
-          await reload();
-        } catch (err) { setBusy(refBtn, false); mount(status, alertBox('error', errorMessage(err))); }
-      });
-      const c = o.consent;
-      const q = o.questionnaire?.sample?.answers;
+      refBtn.addEventListener('click', () => post(refBtn, 'partner-ref', { externalRef: ref.value.trim(), ...(o.identifiers.partnerRef && o.identifiers.partnerRef !== ref.value.trim() ? { correctionReason: 'corrected at the branch' } : {}) }));
+      // Identity (patient) and guardian blind match: staff type what the original document shows; the server answers only matched / not matched.
+      const docSel = () => h('select', { class: 'p-input', 'aria-label': t('m4.docType') }, ['national_id', 'iqama', 'passport', 'gcc_id', 'family_card', 'birth_certificate'].map((d) => h('option', { value: d }, t(`m4.doc.${d}`))));
+      const chk = (label) => { const id = nextId('c'); const input = h('input', { type: 'checkbox', id }); return { input, wrap: h('label', { class: 'p-check', for: id }, input, h('span', {}, label)) }; };
+      const pDoc = docSel(); const pPhoto = chk(t('m4.photoMatches'));
+      const pFirst = h('input', { class: 'p-input', placeholder: t('reg.firstName'), 'aria-label': t('reg.firstName'), autocomplete: 'off' });
+      const pLast = h('input', { class: 'p-input', placeholder: t('reg.lastName'), 'aria-label': t('reg.lastName'), autocomplete: 'off' });
+      const pMonth = h('input', { class: 'p-input', type: 'number', min: 1, max: 12, placeholder: t('reg.birthMonth'), 'aria-label': t('reg.birthMonth'), dir: 'ltr' });
+      const pYear = h('input', { class: 'p-input', type: 'number', min: 1900, max: 2100, placeholder: t('reg.birthYear'), 'aria-label': t('reg.birthYear'), dir: 'ltr' });
+      const pBtn = h('button', { type: 'button', class: 'p-btn p-btn--dark' }, t('m4.checkIdentity'));
+      const verdict = (res) => (res.status === 'verified' ? ['success', t('m4.matched')] : ['error', t('m4.notMatched', { n: res.attemptsLeft })]);
+      pBtn.addEventListener('click', () => post(pBtn, 'identity/check', { subject: 'patient', documentType: pDoc.value, photoMatches: pPhoto.input.checked,
+        firstName: pFirst.value, lastName: pLast.value, birthMonth: Number(pMonth.value) || undefined, birthYear: Number(pYear.value) || undefined }, verdict));
+      const gDoc = docSel(); const gPhoto = chk(t('m4.photoMatches')); const gRel = chk(t('m4.relationshipConfirmed'));
+      const gName = h('input', { class: 'p-input', placeholder: t('m4.guardianName'), 'aria-label': t('m4.guardianName'), autocomplete: 'off' });
+      const gBtn = h('button', { type: 'button', class: 'p-btn p-btn--dark' }, t('m4.checkGuardian'));
+      gBtn.addEventListener('click', () => post(gBtn, 'identity/check', { subject: 'guardian', documentType: gDoc.value, photoMatches: gPhoto.input.checked, relationshipConfirmed: gRel.input.checked, fullName: gName.value }, verdict));
+      const payRef = h('input', { class: 'p-input', maxlength: 60, dir: 'ltr', placeholder: t('pay.reference'), 'aria-label': t('pay.reference') });
+      const payBtn = h('button', { type: 'button', class: 'p-btn p-btn--ghost' }, t('pay.markPaid'));
+      payBtn.addEventListener('click', () => post(payBtn, 'payment', { status: 'paid', ...(payRef.value.trim() ? { reference: payRef.value.trim() } : {}) }, () => ['success', t('pay.saved')]));
+      const open = v.sampleStatus === 'awaiting_sample_collection';
       mount(body,
         h('dl', { class: 'p-dl' },
-          h('dt', {}, t('orders.orderId')), h('dd', { class: 'p-ltr' }, o.orderId),
-          h('dt', {}, t('dash.customerId')), h('dd', { class: 'p-ltr' }, o.customerId || '–'),
-          h('dt', {}, t('orders.method')), h('dd', {}, t(`orders.method.${o.collectionMethod}`)),
-          h('dt', {}, t('staffkit.title')), h('dd', { class: 'p-ltr' }, o.kitId || '–'),
-          h('dt', {}, t('staffkit.payment')), h('dd', {}, o.checks.paymentEligible ? t('staffkit.eligible') : t('staffkit.notEligible'))),
-        h('h3', { class: 'p-h3 p-mt-m' }, t('staffkit.consent')),
-        c ? h('dl', { class: 'p-dl' },
-          h('dt', {}, t('staffkit.mandatory')), h('dd', {}, `${c.mandatoryGiven}/${c.mandatoryTotal}`),
-          h('dt', {}, t('staffkit.optional')), h('dd', {}, ['O1', 'O2', 'O3'].map((k) => `${k} ${yesNo(c.optional[k])}`).join(' · ')),
-          h('dt', {}, t('staffkit.guardian')), h('dd', {}, c.guardian.required ? `${c.guardian.relationship || ''}${c.guardian.childAgreement ? ` · ${t('staffkit.childAgreement')}: ${c.guardian.childAgreement}` : ''}` : t('staffkit.guardianNone')))
-          : h('p', { class: 'p-muted' }, t('staffkit.legacy')),
-        c && o.questionnaire?.sampleAccess ? [h('h3', { class: 'p-h3 p-mt-m' }, t('staffkit.sample')), q ? h('dl', { class: 'p-dl' },
-          h('dt', {}, t('staffkit.postal')), h('dd', { class: 'p-ltr' }, q.postalCode),
-          h('dt', {}, t('staffkit.treatments')), h('dd', {}, q.hairTreatments4w.answer === 'yes' ? q.hairTreatments4w.kinds.join(', ') : t('common.no')),
-          h('dt', {}, t('staffkit.products48')), h('dd', {}, yesNo(q.hairProducts48h === 'yes'))) : h('p', { class: 'p-muted' }, t('error.QUESTIONNAIRE_INCOMPLETE'))] : null,
-        h('p', { class: 'p-muted p-small p-mt-s' }, t('staffkit.readOnly')),
-        v.sampleStatus === 'awaiting_sample_collection' ? h('div', { class: 'p-review-section' },
-          h('h3', { class: 'p-h3' }, t('staffkit.title')),
-          h('p', { class: 'p-muted p-small', id: `${sid}-kit-lead` }, t('staffkit.lead')),
-          h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: code.id }, t('staffkit.code')), code), reason,
-          h('div', { class: 'p-actions' }, linkBtn)) : null,
-        h('div', { class: 'p-review-section' },
-          h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: ref.id }, t('staffkit.partnerRef')), ref),
-          h('div', { class: 'p-actions' }, refBtn)));
+          h('dt', {}, t('orders.orderId')), h('dd', { class: 'p-ltr' }, o.identifiers.orderId),
+          h('dt', {}, t('dash.customerId')), h('dd', { class: 'p-ltr' }, o.identifiers.customerId || '–'),
+          h('dt', {}, t('staffkit.title')), h('dd', { class: 'p-ltr' }, o.identifiers.kitId || '–'),
+          h('dt', {}, t('staffkit.partnerRef')), h('dd', { class: 'p-ltr' }, o.identifiers.partnerRef || '–'),
+          h('dt', {}, t('m4.lisId')), h('dd', { class: 'p-ltr' }, o.identifiers.lisId || '–'),
+          h('dt', {}, t('m4.initials')), h('dd', {}, o.patient.initials),
+          h('dt', {}, t('orders.method')), h('dd', {}, t(`orders.method.${o.collectionMethod}`))),
+        h('h3', { class: 'p-h3 p-mt-m' }, t('m4.verification')),
+        h('dl', { class: 'p-dl p-mt-s' }, rows.map(([k, val, ok]) => [h('dt', {}, k), h('dd', {}, badge(ok, val))])),
+        o.collection.blockedReasons.length ? alertBox('warning', t('m4.blockedTitle'), o.collection.blockedReasons.map((p) => t(`error.${p}`)).join(' ')) : null,
+        h('p', { class: 'p-muted p-small p-mt-s' }, t('m4.indicatorsOnly')),
+        open ? h('div', { class: 'p-review-section' }, h('h3', { class: 'p-h3' }, t('staffkit.title')), h('p', { class: 'p-muted p-small' }, t('staffkit.lead')),
+          h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: code.id }, t('staffkit.code')), code), reason, h('div', { class: 'p-actions' }, linkBtn)) : null,
+        h('div', { class: 'p-review-section' }, h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: ref.id }, t('staffkit.partnerRef')), ref), h('div', { class: 'p-actions' }, refBtn)),
+        open && i.identityVerification !== 'verified' ? h('div', { class: 'p-review-section' }, h('h3', { class: 'p-h3' }, t('m4.identityTitle')), h('p', { class: 'p-muted p-small' }, t('m4.identityLead')),
+          h('div', { class: 'p-actions' }, pDoc, pFirst, pLast, pMonth, pYear), pPhoto.wrap, h('div', { class: 'p-actions' }, pBtn)) : null,
+        open && i.guardianVerification !== 'verified' && i.guardianVerification !== 'not_applicable' ? h('div', { class: 'p-review-section' }, h('h3', { class: 'p-h3' }, t('m4.guardianTitle')),
+          h('p', { class: 'p-muted p-small' }, t('m4.guardianLead')), h('div', { class: 'p-actions' }, gDoc, gName), gRel.wrap, gPhoto.wrap, h('div', { class: 'p-actions' }, gBtn)) : null,
+        open && o.payment.status === 'unpaid' ? h('div', { class: 'p-review-section' }, h('h3', { class: 'p-h3' }, t('pay.title')), h('div', { class: 'p-actions' }, payRef, payBtn)) : null);
     }).catch((err) => mount(body, alertBox('error', errorMessage(err))));
     return h('section', { class: 'p-card', 'aria-labelledby': `${sid}-order-title` },
       h('h2', { class: 'p-h3', id: `${sid}-order-title` }, t('staffkit.order')), status, body);

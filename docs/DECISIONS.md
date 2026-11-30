@@ -54,6 +54,10 @@ Last updated: 2026-11-26 (Phase 5 approved and implemented). Only **Approved** i
 ## Proposed / awaiting approval
 | # | Item | Notes |
 |---|---|---|
+| M4-1 | FINAL visibility: collection staff indicators only; laboratory questionnaire without consent; admins by permission; home-visit coordinator role for contact data | Owner instruction 30 Nov 2026; implemented in API (0020 removes `questionnaire.read_sample` from collection staff, grants lab both questionnaire permissions) |
+| M4-2 | Expanded laboratory questionnaire (incl. lifestyle answers) for overseas laboratory | Synthetic pilot only; real patients need DPO + legal + clinical approval (approved pack keeps lifestyle in KSA) |
+| M4-3 | Home self-collection (adults only) and customer-declared collection | Pilot only; legal/clinical approval (K3) |
+| M4-4 | 45 × 25 mm tube label | Not physically validated (owner trial on 1.7 mL tube) |
 | M2-4 | Pilot keeps birth month + year (no day) vs the approved pack asking day/month/year | Owner confirmed for the pilot 30 Nov; formal approval needed before production |
 | M2-5 | Pack placeholders: effective date, [90] days, Part D privacy email | Open; not invented |
 | M2-1 | Consent pack r1-1: "Sex at birth" → "Gender"/"الجنس" in the pack and questionnaire | Owner requested; needs DPO + Medical Director confirmation (lab reference group). `docs/phase-9/consent-pack-r1.md` |

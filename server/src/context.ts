@@ -51,7 +51,7 @@ export function actorFrom(c: AppContext) {
   };
 }
 
-const ROLE_ORDER: RoleKey[] = ['super_admin', 'admin', 'auditor', 'lab_operator', 'collection_staff', 'customer'];
+const ROLE_ORDER: RoleKey[] = ['super_admin', 'admin', 'auditor', 'lab_operator', 'collection_staff', 'home_visit_coordinator', 'customer'];
 
 export function primaryRole(roles: readonly RoleKey[]): RoleKey | null {
   return ROLE_ORDER.find((r) => roles.includes(r)) ?? null;

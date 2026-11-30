@@ -10,6 +10,7 @@ import { allocateSampleCode, recordInitialCustody } from '../custody/custody.ser
 import { issueSampleQr } from '../custody/sample-qr.ts';
 import { CHECK_ERRORS, orderChecks, type OrderChecks } from '../consents/pack.ts';
 import { consumeKitForSample } from '../identifiers/kit-link.ts';
+import { guardianVerification } from '../operations/operations.service.ts';
 
 // Sample collection by staff. PRIVACY: everything returned to staff is produced by the
 // allowlist functions in this file (age, gender and operational data only).
@@ -77,7 +78,7 @@ async function latestVerification(db: Queryable, sessionId: string, patientId: s
   const { rows } = await db.query<{ id: string; status: 'pending' | 'verified' | 'failed'; method: string; current: boolean }>(
     `SELECT v.id, v.status, v.method, (v.patient_version_at = p.updated_at) AS current
        FROM identity_verifications v JOIN patients p ON p.id = v.patient_id
-      WHERE v.collection_session_id = $1 AND v.patient_id = $2
+      WHERE v.collection_session_id = $1 AND v.patient_id = $2 AND v.subject = 'patient'
       ORDER BY v.id DESC LIMIT 1`,
     [sessionId, patientId],
   );
@@ -246,14 +247,14 @@ export async function recordDevVerification(deps: Deps, staff: SessionInfo, sess
  * session and unchanged patient, and the complete checklist of the current instructions.
  */
 export async function confirmCollection(
-  deps: Deps, staff: SessionInfo, sessionId: string, input: { instructionsId: string; checklist: string[] }, meta: AuditMeta,
+  deps: Deps, staff: SessionInfo, sessionId: string, input: { instructionsId: string; checklist: string[]; collectionArea?: 'back_of_head' | 'other' }, meta: AuditMeta,
 ): Promise<{ trackingId: string; status: 'sample_collected'; collectedAt: string; branch: BranchView; sample: { id: string; sampleId: string } }> {
   try {
     return await withTx(deps.db, async (tx) => {
       const s0 = await ownSession(tx, staff.userId, sessionId);
       // 1) registration row first (same lock order as QR replacement and corrections)
-      const reg = (await tx.query<{ id: string; tracking_id: string; status: string; patient_id: string; branch_id: string }>(
-        'SELECT id, tracking_id, status, patient_id, branch_id FROM registrations WHERE id = $1 FOR UPDATE', [s0.registration_id])).rows[0]!;
+      const reg = (await tx.query<{ id: string; tracking_id: string; status: string; patient_id: string; branch_id: string; collection_method: string }>(
+        'SELECT id, tracking_id, status, patient_id, branch_id, collection_method FROM registrations WHERE id = $1 FOR UPDATE', [s0.registration_id])).rows[0]!;
       // 2) patient row, so a concurrent correction can't slip in after the verification check
       await tx.query('SELECT 1 FROM patients WHERE id = $1 FOR UPDATE', [reg.patient_id]);
       const s = await ownSession(tx, staff.userId, sessionId, true);
@@ -288,6 +289,14 @@ export async function confirmCollection(
       // Phase 9 Milestone 2: consent pack orders need every required consent in force and the sample information.
       const checks = await orderChecks(tx, reg.id);
       if (!checks.canCollect) throw new AppError(409, checks.problems[0]!, CHECK_ERRORS[checks.problems[0]!], { problems: checks.problems });
+      // Milestone 4: a home self-collection kit is never collected by staff (its sample is customer-declared).
+      if (reg.collection_method === 'home_kit') throw new AppError(409, 'COLLECTION_METHOD_HOME_KIT', 'This order is a home self-collection kit: receive the returned kit instead.');
+      if (checks.consentPack) {
+        // Guardian identity and the staff-entered area of collection are validated at collection (no circular requirement).
+        const g = await guardianVerification(tx, s.id, reg.id);
+        if (g === 'pending' || g === 'failed') throw new AppError(409, 'GUARDIAN_NOT_VERIFIED', 'Verify the parent or legal guardian before collecting the sample.');
+        if (!input.collectionArea) throw new AppError(422, 'COLLECTION_AREA_REQUIRED', 'Record the area of collection.');
+      }
 
       const instructions = (await currentInstructions(tx, deps.config)).find((i) => i.id === input.instructionsId);
       if (!instructions) throw new AppError(409, 'INSTRUCTIONS_OUTDATED', 'The collection instructions have changed. Please review the current version.');
@@ -301,13 +310,16 @@ export async function confirmCollection(
       // registration lock), its own QR token and its initial custody event, in this transaction.
       const code = await allocateSampleCode(tx, reg.id, reg.tracking_id);
       const sample = await tx.query<{ id: string; collected_at: Date }>(
-        `INSERT INTO samples (registration_id, branch_id, collected_by, collection_session_id, identity_verification_id, instructions_id, checklist, sample_seq, sample_code)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, collected_at`,
-        [reg.id, s.branch_id, staff.userId, s.id, verification.id, instructions.id, JSON.stringify(given), code.seq, code.code],
+        `INSERT INTO samples (registration_id, branch_id, collected_by, collection_session_id, identity_verification_id, instructions_id, checklist, sample_seq, sample_code, collection_area)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id, collected_at`,
+        [reg.id, s.branch_id, staff.userId, s.id, verification.id, instructions.id, JSON.stringify(given), code.seq, code.code, input.collectionArea ?? null],
       );
       const sampleRowId = sample.rows[0]!.id;
       // Package 2C: the order's linked kit goes with this sample and is consumed (never reused).
       await consumeKitForSample(tx, reg.id, sampleRowId, staff.userId, meta.actorRole);
+      if (reg.collection_method === 'wareed_home') {
+        await tx.query(`INSERT INTO home_visit_events (registration_id, status, actor_user_id, actor_role) VALUES ($1, 'completed', $2, 'collection_staff')`, [reg.id, staff.userId]);
+      }
       await issueSampleQr(tx, deps, sampleRowId, staff.userId);
       await recordInitialCustody(tx, { id: sampleRowId, registrationId: reg.id, branchId: s.branch_id }, staff.userId);
       await tx.query(`UPDATE registrations SET status = 'sample_collected' WHERE id = $1`, [reg.id]);

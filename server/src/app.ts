@@ -1,3 +1,4 @@
+import { adminOperationRoutes, meOperationRoutes, staffOperationRoutes } from './modules/operations/operations.routes.ts';
 import { Hono, type Context, type ErrorHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
@@ -90,6 +91,9 @@ export function createApi(deps: Deps): Hono<AppEnv> {
   api.route('/admin', adminIdentifierRoutes(deps));
   api.route('/admin', adminKitRoutes(deps));
   api.route('/staff', staffKitRoutes(deps));
+  api.route('/staff', staffOperationRoutes(deps));
+  api.route('/admin', adminOperationRoutes(deps));
+  api.route('/me', meOperationRoutes(deps));
   api.route('/internal', internalRoutes(deps));
 
   api.onError(errorHandler);

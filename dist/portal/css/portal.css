@@ -339,6 +339,9 @@ html[lang^="ar"] .p-stat__value { font-family: Tahoma, Arial, sans-serif; font-w
 .p-slabel { display: flex; align-items: center; gap: 1.2mm; background: #fff; color: #000; border: 1px dashed var(--color-border); padding: 1.2mm; box-sizing: border-box; font-family: Arial, Helvetica, sans-serif; overflow: hidden; }
 .p-slabel--50x30 { width: 50mm; height: 30mm; page: label-50x30; }
 .p-slabel--50x25 { width: 50mm; height: 25mm; page: label-50x25; }
+/* Milestone 4: 45 x 25 mm longitudinal tube label (trial size, not physically validated). */
+.p-slabel--45x25 { width: 45mm; height: 25mm; page: label-45x25; }
+.p-slabel--45x25 .p-slabel__qr { width: 21mm; height: 21mm; }
 .p-slabel--62x29 { width: 62mm; height: 29mm; page: label-62x29; }
 .p-slabel__qr { width: 19mm; height: 19mm; flex: none; }
 .p-slabel--50x25 .p-slabel__qr { width: 17mm; height: 17mm; }
@@ -355,6 +358,7 @@ html[lang^="ar"] .p-stat__value { font-family: Tahoma, Arial, sans-serif; font-w
 @page label-50x30 { size: 50mm 30mm; margin: 0; }
 @page label-50x25 { size: 50mm 25mm; margin: 0; }
 @page label-62x29 { size: 62mm 29mm; margin: 0; }
+@page label-45x25 { size: 45mm 25mm; margin: 0; }
 @media print {
   body * { visibility: hidden; }
   .p-slabel-preview, .p-slabel-preview * { visibility: visible; }

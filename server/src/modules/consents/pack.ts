@@ -279,7 +279,7 @@ export async function readAnswers(db: Queryable, deps: Pick<Deps, 'config'>, reg
 
 export type OrderChecks = {
   consentPack: boolean;
-  consent: 'complete' | 'withdrawn' | 'not_applicable';
+  consent: 'complete' | 'withdrawn' | 'renewal_required' | 'not_applicable';
   sampleQuestionnaire: 'complete' | 'missing' | 'not_applicable';
   hairProducts48h: boolean;
   /** Package 2C: a kit received at the branch is linked to the order (required before collection for pack orders). */
@@ -287,7 +287,7 @@ export type OrderChecks = {
   /** Package 2C: mandatory consent valid (4/4 in force): the order may be paid. Payment itself is not built. */
   paymentEligible: boolean;
   canCollect: boolean;
-  problems: ('CONSENT_WITHDRAWN' | 'QUESTIONNAIRE_INCOMPLETE' | 'HAIR_PRODUCTS_48H' | 'KIT_NOT_LINKED')[];
+  problems: ('CONSENT_WITHDRAWN' | 'CONSENT_RENEWAL_REQUIRED' | 'QUESTIONNAIRE_INCOMPLETE' | 'HAIR_PRODUCTS_48H' | 'KIT_NOT_LINKED')[];
 };
 
 /**
@@ -295,8 +295,10 @@ export type OrderChecks = {
  * documents) are not affected. Uses only clear-text flags: no answers are decrypted here.
  */
 export async function orderChecks(db: Queryable, registrationId: string): Promise<OrderChecks> {
-  const r = (await db.query<{ oc: string | null; withdrawn: boolean; sample_complete: boolean | null; blocks: boolean | null; kit: boolean }>(
+  const r = (await db.query<{ oc: string | null; withdrawn: boolean; sample_complete: boolean | null; blocks: boolean | null; kit: boolean; retired: boolean | null }>(
     `SELECT oc.id AS oc,
+            -- Milestone 4: a consent signed on a retired pack revision must be renewed before payment or collection.
+            (SELECT v.status = 'retired' FROM consent_pack_versions v WHERE v.id = oc.pack_version_id) AS retired,
             EXISTS (SELECT 1 FROM kit_assignments ka WHERE ka.registration_id = reg.id AND ka.released_at IS NULL) AS kit,
             EXISTS (SELECT 1 FROM consent_choice_events e WHERE e.order_consent_id = oc.id AND e.item LIKE 'C%' AND NOT e.value) AS withdrawn,
             q.complete AS sample_complete, q.blocks_collection AS blocks
@@ -310,17 +312,19 @@ export async function orderChecks(db: Queryable, registrationId: string): Promis
   }
   const problems: OrderChecks['problems'] = [];
   if (r.withdrawn) problems.push('CONSENT_WITHDRAWN');
+  else if (r.retired) problems.push('CONSENT_RENEWAL_REQUIRED');
   if (!r.sample_complete) problems.push('QUESTIONNAIRE_INCOMPLETE');
   if (r.blocks) problems.push('HAIR_PRODUCTS_48H');
   if (!r.kit) problems.push('KIT_NOT_LINKED');
   return {
-    consentPack: true, consent: r.withdrawn ? 'withdrawn' : 'complete', sampleQuestionnaire: r.sample_complete ? 'complete' : 'missing',
-    hairProducts48h: Boolean(r.blocks), kitLinked: r.kit, paymentEligible: !r.withdrawn, canCollect: problems.length === 0, problems,
+    consentPack: true, consent: r.withdrawn ? 'withdrawn' : r.retired ? 'renewal_required' : 'complete', sampleQuestionnaire: r.sample_complete ? 'complete' : 'missing',
+    hairProducts48h: Boolean(r.blocks), kitLinked: r.kit, paymentEligible: !r.withdrawn && !r.retired, canCollect: problems.length === 0, problems,
   };
 }
 
 export const CHECK_ERRORS: Record<OrderChecks['problems'][number], string> = {
   CONSENT_WITHDRAWN: 'A required consent for this order was withdrawn. The sample cannot be collected.',
+  CONSENT_RENEWAL_REQUIRED: 'The consent for this order must be renewed on the current consent form before payment or collection.',
   QUESTIONNAIRE_INCOMPLETE: 'The required sample information (questionnaire section 1) must be completed before collection.',
   HAIR_PRODUCTS_48H: 'Hair oils, sprays or other products were used in the last 48 hours. The sample cannot be taken; please return after 48 hours.',
   KIT_NOT_LINKED: 'Scan and link a kit received at this branch before collecting the sample.',

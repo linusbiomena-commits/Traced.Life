@@ -91,3 +91,7 @@ These come on top of K1–K12:
   - LIS ID alignment: −2 h, reusing Package 1.
 
 **New remaining total: about 260–320 h** (was 214–264 h). The increase is the kit inventory, partner organisation and the expanded role views.
+
+
+## Milestone 4 update (30 Nov 2026)
+The permanent Kit QR (or typed Kit ID) now identifies the sample in every custody and laboratory scan (`identified_by` kit_qr / kit_id_entry); historical sample labels still work. Home self-collection kits are assigned to the order by LinusBio MENA and consumed when the returned sample is received. A sample's destination laboratory is set once at dispatch and limits which laboratory operators can see it. See `docs/phase-9/milestone-4.md`.

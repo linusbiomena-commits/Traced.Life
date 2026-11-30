@@ -4,6 +4,7 @@
 
 **Where:**
 - Phase 9 Stage C/D design: `docs/phase-9/stage-c-d-design.md`; Wareed directory `docs/phase-9/wareed-branch-directory.csv`.
+- Phase 9 Milestone 2–4: consent pack draft r1 `docs/phase-9/consent-pack-r1.md`, orders + kit linking `docs/phase-9/package-2c.md`, collection workflows + FINAL role-permission matrix `docs/phase-9/milestone-4.md`.
 - Phase 9 source documents: consent pack LBM-TRC-CON-001 v1.0, sample report (LBM-TRC-RPT-COV v1.0), US booklet LBL-027-V0; assessment `docs/phase-9-impact-assessment.md`. Public landing is Arabic-only (`/ar/traced/`).
 - Pilot API version and per-database migration status: `docs/deploy/phase-8f-report.md` §1.
 - Phase 8E launch blockers: `docs/deploy/phase-8e-launch-blockers.md`; consent loading guide: `docs/deploy/consent-publishing.md`.
@@ -18,7 +19,7 @@
 |---|---|
 | `dist/` | Static site (byte-exact) plus generated portal shells under `traced/{account,staff,admin,lab,c,s}` and `ar/traced/...`; portal JS/CSS in `dist/portal/` |
 | `server/src/` | Hono app: `modules/{auth,accounts,rbac,audit,registrations,consents,tracking,qr,collection,custody,mail,admin,dev}`, `middleware/`, `db/`, `cli/` |
-| `server/migrations/` | `0001`–`0015` (checksummed; never edit applied ones). Pilot `traced_preview` 0001–0013 applied, production `traced` 0001–0011 |
+| `server/migrations/` | `0001`–`0020` (checksummed; never edit applied ones). Pilot `traced_preview` 0001–0019 applied (0020 pending deploy), production `traced` 0001–0011 |
 | `server/test/` | Vitest suites (real embedded PostgreSQL) and `e2e/` Playwright specs |
 | `scripts/` | Portal page generator and account-link patcher |
 | `docs/` | Phase reports, architecture, identity verification, device testing, audit hardening, handover files |

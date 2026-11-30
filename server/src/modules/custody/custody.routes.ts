@@ -1,3 +1,4 @@
+import { assertLabAccess } from '../operations/lab-view.ts';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { actorFrom, type AppContext, type AppEnv, type Deps } from '../../context.ts';
@@ -32,6 +33,10 @@ const actionBody = z.strictObject({
   reasonCategory: z.enum(REJECTION_REASONS).optional(),
   remarks: z.string().trim().max(1000).optional(),
   reportDeliveryConfirmed: z.boolean().optional(),
+  // Milestone 4 (manual shipment record; no courier integration).
+  laboratoryId: uuid.optional(),
+  shipmentReference: z.string().trim().max(120).optional(),
+  custodyNote: z.string().trim().max(1000).optional(),
 });
 const scanBody = z.strictObject({ code: z.string().trim().min(1).max(300) });
 
@@ -139,7 +144,10 @@ export function labRoutes(deps: Deps) {
       `SELECT sm.id, sm.sample_code, sm.status, sm.status_changed_at, r.tracking_id, b.code, b.name_en, b.name_ar, b.city_en, b.city_ar,
               (SELECT e.handover FROM custody_events e WHERE e.sample_id = sm.id AND e.to_status = 'dispatched' ORDER BY e.id DESC LIMIT 1) AS dispatch
          FROM samples sm JOIN registrations r ON r.id = sm.registration_id JOIN collection_branches b ON b.id = sm.branch_id
-        WHERE sm.status = ANY($1::text[]) ORDER BY sm.status_changed_at LIMIT 200`, [statuses])).rows.map((x) => ({
+        WHERE sm.status = ANY($1::text[])
+          -- Milestone 4: samples routed to a laboratory appear only for that laboratory's operators.
+          AND (sm.laboratory_id IS NULL OR EXISTS (SELECT 1 FROM staff_lab_assignments a WHERE a.user_id = $2 AND a.laboratory_id = sm.laboratory_id AND a.revoked_at IS NULL))
+        ORDER BY sm.status_changed_at LIMIT 200`, [statuses, c.get('session')!.userId])).rows.map((x) => ({
       id: x.id, sampleId: x.sample_code, trackingId: x.tracking_id, status: x.status, statusChangedAt: iso(x.status_changed_at),
       branch: { code: x.code, nameEn: x.name_en, nameAr: x.name_ar, cityEn: x.city_en, cityAr: x.city_ar },
       dispatch: x.dispatch ? { courier: x.dispatch.courier ?? null, shipmentTrackingNumber: x.dispatch.shipmentTrackingNumber ?? null } : null,
@@ -158,16 +166,19 @@ export function labRoutes(deps: Deps) {
     const { code } = await parseBody(c, scanBody);
     await enforceRateLimit(db, { key: `sample_scan:user:${c.get('session')!.userId}`, limit: 120, windowSeconds: 60 });
     const { sample, identifiedBy } = await resolveSample(db, deps, code);
-    await audit(db, { ...actorFrom(c), action: 'sample.scanned', outcome: 'success', targetType: 'sample', targetId: sample.id, metadata: { identifiedBy, side: 'laboratory' } });
-    return c.json({ sample: await labSampleView(db, sample) });
+    await assertLabAccess(db, c.get('session')!.userId, sample); // another laboratory's sample looks unknown
+    await audit(db, { ...actorFrom(c), action: 'sample.scanned', outcome: 'success', targetType: 'sample', targetId: sample.id,
+      fieldsAccessed: ['patient.initials', 'patient.age', 'patient.gender', 'questionnaire.sample', 'questionnaire.lifestyle'], metadata: { identifiedBy, side: 'laboratory' } });
+    return c.json({ sample: await labSampleView(db, sample, deps) });
   });
 
   r.post('/samples/action', lab, async (c) => {
     const body = await parseBody(c, actionBody);
     await enforceRateLimit(db, { key: `custody_action:user:${c.get('session')!.userId}`, limit: 300, windowSeconds: 3600 });
+    await assertLabAccess(db, c.get('session')!.userId, (await resolveSample(db, deps, body.code)).sample);
     const result = await recordCustodyAction(deps, c.get('session')!, 'laboratory', body as never, actorFrom(c));
     const { sample } = await resolveSample(db, deps, body.code);
-    return c.json({ ...result, sample: await labSampleView(db, sample) });
+    return c.json({ ...result, sample: await labSampleView(db, sample, deps) });
   });
 
   /** Samples this laboratory has handled (operational data only). */

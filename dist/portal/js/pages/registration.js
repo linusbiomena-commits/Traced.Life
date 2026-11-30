@@ -229,6 +229,7 @@ export default async function render({ app, session }) {
           [t('reg.branch'), r.branch.pilotPreview ? h('span', {}, h('span', { dir: 'rtl', lang: 'ar' }, r.branch.nameAr), ' · ', t('reg.dir.previewBadge')) : branchName(r.branch)],
           addr ? ['', addr] : null,
         ]), r.branchChangedAt && !r.collection ? alertBox('info', null, t('detail.branchChanged', { date: formatDateTime(r.branchChangedAt) })) : null),
+        progressCardEl,
         pack ? questionnaireCardEl : null,
         pack ? consentCardEl : null,
         r.consents.length ? section('consents-title', t('detail.consents'), h('ul', { class: 'p-list' }, r.consents.map((c) => h('li', { class: 'p-item' },
@@ -239,6 +240,7 @@ export default async function render({ app, session }) {
   }
 
   // Built once and kept across redraws (they load and save on their own).
+  const progressCardEl = progressCard(r.id);
   const questionnaireCardEl = pack ? questionnaireCard(r.id, pack) : null;
   const consentCardEl = pack ? await consentCard(r.id, pack) : null;
   draw(r);
@@ -257,4 +259,62 @@ export default async function render({ app, session }) {
   }, 20_000);
   window.addEventListener('pagehide', () => clearInterval(poll));
   void session;
+}
+
+// Phase 9 Milestone 4: order progress (consent, questionnaires, payment, home visit / home kit, collection, shipment,
+// laboratory, report availability) and the home-kit steps the customer takes. No internal custody notes or staff data.
+function progressCard(regId) {
+  const body = h('div', {}, h('p', { class: 'p-muted' }, t('app.loading')));
+  const status = h('div', { 'aria-live': 'polite' });
+  const v = (k, val) => [h('dt', {}, t(k)), h('dd', {}, val)];
+  async function load() {
+    try {
+      const { progress: p } = await api('GET', `/me/registrations/${regId}/progress`);
+      const hk = p.homeKit;
+      const step = async (btn, payload) => {
+        setBusy(btn, true);
+        try { await api('POST', `/me/registrations/${regId}/home-kit`, payload); await load(); }
+        catch (err) { setBusy(btn, false); mount(status, alertBox('error', errorMessage(err))); }
+      };
+      let kitActions = null;
+      if (hk && ['kit_dispatched', 'kit_received_by_customer'].includes(hk.status)) {
+        const recv = hk.status === 'kit_dispatched' ? h('button', { type: 'button', class: 'p-btn p-btn--ghost' }, t('m4.c.kitReceived')) : null;
+        recv?.addEventListener('click', () => step(recv, { action: 'received' }));
+        const at = h('input', { class: 'p-input', type: 'datetime-local', 'aria-label': t('m4.c.declaredAt') });
+        const id = `decl-${regId}`;
+        const ok = h('input', { type: 'checkbox', id });
+        const decl = h('button', { type: 'button', class: 'p-btn p-btn--dark' }, t('m4.c.declare'));
+        decl.addEventListener('click', () => (ok.checked && at.value ? step(decl, { action: 'declare_collection', declaredAt: new Date(at.value).toISOString(), confirm: true }) : mount(status, alertBox('error', t('m4.c.declareNeeds')))));
+        kitActions = h('div', { class: 'p-review-section' }, recv ? h('div', { class: 'p-actions' }, recv) : null,
+          h('h3', { class: 'p-h3' }, t('m4.c.declareTitle')), h('p', { class: 'p-small p-muted' }, t('m4.c.declareLead')),
+          h('div', { class: 'p-field' }, h('label', { class: 'p-label' }, t('m4.c.declaredAt'), at)),
+          h('label', { class: 'p-check', for: id }, ok, h('span', {}, t('m4.c.declareConfirm'))), h('div', { class: 'p-actions' }, decl));
+      } else if (hk && hk.status === 'awaiting_sample_return') {
+        const courier = h('select', { class: 'p-input', 'aria-label': t('hk.courier') }, ['wareed', 'dhl', 'aramex'].map((c) => h('option', { value: c }, t(`hk.courier.${c}`))));
+        const tn = h('input', { class: 'p-input', dir: 'ltr', placeholder: t('hk.tracking'), 'aria-label': t('hk.tracking') });
+        const save = h('button', { type: 'button', class: 'p-btn p-btn--dark' }, t('m4.c.saveReturn'));
+        save.addEventListener('click', () => step(save, { action: 'return', courier: courier.value, ...(tn.value.trim() ? { trackingNumber: tn.value.trim() } : {}) }));
+        kitActions = h('div', { class: 'p-review-section' }, h('h3', { class: 'p-h3' }, t('m4.c.returnTitle')), h('div', { class: 'p-actions' }, courier, tn, save),
+          h('p', { class: 'p-small p-muted' }, t('hk.shippingSoon')));
+      }
+      mount(body, h('dl', { class: 'p-dl' },
+        v('orders.method', t(`orders.method.${p.collectionMethod}`) + (p.homeKitHandover ? ` · ${t(`orders.handover.${p.homeKitHandover}`)}` : '')),
+        v('m4.c.consent', t(`m4.ind.${p.consent === 'complete' ? 'completed' : p.consent}`)),
+        v('m4.requiredQ', t(`m4.ind.${p.requiredQuestionnaire}`)),
+        v('m4.optionalQ', p.optionalQuestionnaire === 'skipped' ? t('m4.skippedOk') : t(`m4.ind.${p.optionalQuestionnaire}`)),
+        v('pay.status', t(`pay.s.${p.payment}`)),
+        p.homeVisit ? v('hv.title', `${t(`hv.status.${p.homeVisit.status}`)}${p.homeVisit.appointmentAt ? ` · ${formatDateTime(p.homeVisit.appointmentAt)}` : ''}`) : null,
+        hk ? v('hk.title', t(`hk.s.${hk.status}`)) : null,
+        hk?.kitId ? v('m4.kitId', h('span', { class: 'p-ltr' }, hk.kitId)) : null,
+        hk?.outbound ? v('hk.outbound', `${t(`hk.courier.${hk.outbound.courier}`)} · ${hk.outbound.trackingNumber}`) : null,
+        hk?.return ? v('hk.return', `${t(`hk.courier.${hk.return.courier}`)}${hk.return.trackingNumber ? ` · ${hk.return.trackingNumber}` : ''}`) : null,
+        v('m4.c.collection', p.collection ? `${formatDateTime(p.collection.at)}${p.collection.mode === 'customer_declared' ? ` · ${t('m4.c.declaredMode')}` : ''}` : t('m4.c.notYet')),
+        v('m4.c.shipment', p.shipment ? formatDateTime(p.shipment.dispatchedAt) : t('m4.c.notYet')),
+        v('m4.c.lab', p.laboratory ? `${t(`admin.sampleStatus.${p.laboratory.status}`)} · ${formatDateTime(p.laboratory.receivedAt)}` : t('m4.c.notYet')),
+        v('m4.c.report', p.reportAvailable ? t('m4.c.reportYes') : t('m4.c.reportNo'))), kitActions,
+        h('p', { class: 'p-small p-mt-s' }, h('a', { href: pageUrl('data-rights', { order: regId }) }, t('m4.c.partD'))));
+    } catch (err) { mount(body, alertBox('error', errorMessage(err))); }
+  }
+  load();
+  return h('section', { class: 'p-card', 'aria-labelledby': `progress-${regId}` }, h('h2', { class: 'p-h2', id: `progress-${regId}` }, t('m4.c.progress')), status, body);
 }

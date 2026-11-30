@@ -1,5 +1,8 @@
 # TRACED: Changelog
 
+## 2026-11-30: Milestone 4 (local)
+- Final role permissions (staff indicators only, lab questionnaire without consent, coordinator role), three collection workflows, B4 blind-match identity + guardian verification, payment status, home visits, home kits, permanent Kit QR in custody and lab, destination laboratory, digital Part D, customer order progress, 45 × 25 mm label PDF. Migration 0020. Tests 391/391.
+
 ## 2026-11-30: Package 2C customer orders + partner kit linking (pilot)
 - Migration 0019 (collection method, kit.link); My Orders, saved patients, order confirmation email with Customer ID/Order ID/date/status/Track link; partner kit QR linking with read-only consent/questionnaire status, kit consumed at collection, recollection needs a new kit; public privacy pages no longer redirect to the US PDF and carry an "under review" notice. Backend `traced-api:fec91bf`, website `dpl_FXZ4HANUVDZhBMVtEhQUYai1QSsc`; journeys 112/112 + 21/21.
 

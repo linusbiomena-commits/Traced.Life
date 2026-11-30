@@ -1,0 +1,83 @@
+// Phase 9 Milestone 4: laboratory alignment (owner rules of 30 Nov 2026, superseding earlier ones).
+//   * The laboratory scans the same permanent Kit QR (or a historical sample label) and sees identifiers, patient
+//     initials, age, gender, the questionnaire QUESTIONS and ANSWERS (section A required, section B Q1–Q10) and
+//     operational data. Restricted synthetic pilot only.
+//   * NO consent information of any kind (no status, count, choices, documents, signatures, guardian data), no full
+//     name, no birth date/month/year (age only), no contact data, no ID numbers. Explicit allowlist below.
+//   * A sample dispatched to a laboratory is visible only to operators assigned to that laboratory.
+import type { Deps } from '../../context.ts';
+import type { Queryable } from '../../db/pool.ts';
+import { AppError } from '../../lib/errors.ts';
+import { QUESTIONNAIRE, type T } from '../../content/consent-pack/lbm-trc-con-001-v1.0-r1.ts';
+import { readAnswers, type LifestyleAnswers, type SampleAnswers } from '../consents/pack.ts';
+import { patientInitials } from '../identifiers/identifiers.service.ts';
+
+type Item = { key: string; question: T; answer: T | null; state: 'answered' | 'unanswered' | 'skipped' | 'not_applicable' | 'restricted' | 'pending' };
+const plain = (s: string): T => ({ en: s, ar: s });
+const S1 = QUESTIONNAIRE.section1;
+const q1 = (key: string) => S1.items.find((i) => i.key === key)!.text;
+
+/** The laboratory may act on a sample only if it is not yet routed to a laboratory, or routed to one of theirs. */
+export async function assertLabAccess(db: Queryable, userId: string, sample: { id: string }) {
+  const r = (await db.query<{ laboratory_id: string | null; ok: boolean }>(
+    `SELECT s.laboratory_id, EXISTS (SELECT 1 FROM staff_lab_assignments a WHERE a.user_id = $2 AND a.laboratory_id = s.laboratory_id AND a.revoked_at IS NULL) AS ok
+       FROM samples s WHERE s.id = $1`, [sample.id, userId])).rows[0];
+  // Another laboratory's sample looks exactly like an unknown label: nothing about it is revealed.
+  if (!r || (r.laboratory_id && !r.ok)) throw new AppError(404, 'SAMPLE_NOT_RECOGNISED', 'This is not a recognised TRACED sample label.');
+}
+
+/** Identifiers + initials + questionnaire for one sample. Consent is never read here. */
+export async function labQuestionnaireView(deps: Deps, sampleId: string) {
+  const db = deps.db;
+  const r = (await db.query<{ registration_id: string; tracking_id: string; customer_code: string | null; first_name: string; last_name: string; gender: string;
+    collected_at: Date; collection_area: string | null; collection_mode: string; kit_code: string | null; partner_ref: string | null; pack: boolean }>(
+    `SELECT s.registration_id, r.tracking_id, u.customer_code, p.first_name, p.last_name, p.gender, s.collected_at, s.collection_area, s.collection_mode, k.kit_code,
+            (SELECT o.external_ref FROM order_partner_refs o WHERE o.registration_id = r.id AND o.superseded_at IS NULL LIMIT 1) AS partner_ref,
+            EXISTS (SELECT 1 FROM questionnaire_answers qa WHERE qa.registration_id = r.id) OR EXISTS (SELECT 1 FROM order_consents oc WHERE oc.registration_id = r.id) AS pack
+       FROM samples s JOIN registrations r ON r.id = s.registration_id JOIN users u ON u.id = r.account_user_id JOIN patients p ON p.id = r.patient_id
+       LEFT JOIN kits k ON k.id = s.kit_ref WHERE s.id = $1`, [sampleId])).rows[0]!;
+  const ids = { kitId: r.kit_code, customerId: r.customer_code, orderId: r.tracking_id, partnerRef: r.partner_ref };
+  if (!r.pack) return { identifiers: ids, patientInitials: patientInitials(r.first_name, r.last_name), questionnaire: null };
+
+  const answers = await readAnswers(db, deps, r.registration_id, ['sample', 'lifestyle']);
+  const s = answers.sample?.answers as SampleAnswers | undefined;
+  const opt = (key: string, value: string | undefined): T | null => {
+    const item = [...S1.items, ...QUESTIONNAIRE.section2.items].find((i) => i.key === key);
+    const o = item && 'options' in item ? item.options.find((x) => x.value === value) : undefined;
+    return o ? o.text : null;
+  };
+  const treatments = (): T | null => {
+    if (!s) return null;
+    const t = s.hairTreatments4w;
+    if (t.answer === 'no') return S1.treatmentOptions.no;
+    const kinds = t.kinds.map((k) => S1.treatmentOptions.kinds.find((x) => x.value === k)!.text);
+    return { en: `${S1.treatmentOptions.yes.en} ${kinds.map((k) => k.en).join(', ')}`, ar: `${S1.treatmentOptions.yes.ar} ${kinds.map((k) => k.ar).join('، ')}` };
+  };
+  const genderText: Record<string, T> = { male: { en: 'Male', ar: 'ذكر' }, female: { en: 'Female', ar: 'أنثى' } };
+  const collectedOn = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(r.collected_at);
+  const sectionA: Item[] = [
+    { key: 'kit_id', question: q1('kit_id'), answer: r.kit_code ? plain(r.kit_code) : null, state: r.kit_code ? 'answered' : 'not_applicable' },
+    { key: 'gender', question: q1('gender'), answer: genderText[r.gender] ?? null, state: genderText[r.gender] ? 'answered' : 'unanswered' },
+    // Birth information is restricted for the laboratory: the age is shown in the sample view instead.
+    { key: 'date_of_birth', question: q1('date_of_birth'), answer: null, state: 'restricted' },
+    { key: 'collection_date', question: q1('collection_date'), answer: plain(collectedOn), state: 'answered' },
+    { key: 'postal_code', question: q1('postal_code'), answer: s ? plain(s.postalCode) : null, state: s ? 'answered' : 'unanswered' },
+    { key: 'hair_treatments_4w', question: q1('hair_treatments_4w'), answer: treatments(), state: s ? 'answered' : 'unanswered' },
+    { key: 'hair_products_48h', question: q1('hair_products_48h'), answer: s ? opt('hair_products_48h', s.hairProducts48h) : null, state: s ? 'answered' : 'unanswered' },
+    { key: 'collection_area', question: q1('collection_area'), answer: opt('collection_area', r.collection_area ?? undefined),
+      state: r.collection_area ? 'answered' : r.collection_mode === 'customer_declared' ? 'not_applicable' : 'unanswered' },
+  ];
+  const life = answers.lifestyle?.answers as LifestyleAnswers | undefined;
+  const sectionB: Item[] = QUESTIONNAIRE.section2.items.map((it) => {
+    const v = life?.[it.key as keyof LifestyleAnswers];
+    return { key: it.key, question: it.text, answer: v ? opt(it.key, v) : null, state: !life ? 'skipped' : v ? 'answered' : 'unanswered' };
+  });
+  return {
+    identifiers: ids, patientInitials: patientInitials(r.first_name, r.last_name),
+    questionnaire: {
+      packVersion: '1.0-r1', collectionMode: r.collection_mode, // customer_declared = home self-collection, not staff-verified
+      sectionA: { title: S1.title, items: sectionA },
+      sectionB: { title: QUESTIONNAIRE.section2.title, status: !life ? 'skipped' : answers.lifestyle!.complete ? 'completed' : 'partial', items: sectionB },
+    },
+  };
+}

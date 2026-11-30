@@ -63,6 +63,11 @@ export const PAGES = [
   { id: 'admin-kit-labels', dir: 'admin/kit-labels', title: { en: 'Kit labels', ar: 'ملصقات المجموعات' } },
   { id: 'staff-kits', dir: 'staff/kits', title: { en: 'Kits', ar: 'المجموعات' } },
   { id: 'kit-info', dir: 'k', title: { en: 'TRACED kit label', ar: 'ملصق مجموعة TRACED' } },
+  // Phase 9 Milestone 4
+  { id: 'staff-home-visits', dir: 'staff/home-visits', title: { en: 'Home visits', ar: 'الزيارات المنزلية' } },
+  { id: 'admin-home-kits', dir: 'admin/home-kits', title: { en: 'Home kits', ar: 'عدّات الجمع المنزلي' } },
+  { id: 'admin-data-rights', dir: 'admin/data-rights', title: { en: 'Data-rights requests', ar: 'طلبات الحقوق المتعلقة بالبيانات' } },
+  { id: 'data-rights', dir: 'account/data-rights', title: { en: 'Withdraw consent or request your data', ar: 'سحب الموافقة أو طلب بياناتك' } },
 ];
 
 const TEXT = {

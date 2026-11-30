@@ -43,7 +43,7 @@ function draw(app, { staff: s, activity, canManage, grantableRoles }, branches, 
         return after(t('admin.staffd.saved'));
       },
     }));
-    if (s.roles.includes('collection_staff') && branches.length) {
+    if ((s.roles.includes('collection_staff') || s.roles.includes('home_visit_coordinator')) && branches.length) {
       const assigned = new Set(s.branches.map((b) => b.id));
       const boxes = branches.filter((b) => b.active || assigned.has(b.id)).map((b) => ({ id: b.id, ...checkbox(branchText(b), assigned.has(b.id)) }));
       actions.push(actionForm({

@@ -1,3 +1,4 @@
+import { kitLabelsPdf } from './label-pdf.ts';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { actorFrom, type AppContext, type AppEnv, type Deps } from '../../context.ts';
@@ -65,6 +66,22 @@ export function adminKitRoutes(deps: Deps) {
       `SELECT k.id, k.kit_code, k.status, (SELECT count(*)::int FROM kit_label_prints lp WHERE lp.kit_id = k.id) AS prints
          FROM kits k WHERE ($1::uuid IS NOT NULL AND k.batch_id = $1) OR k.id = ANY($2::uuid[]) ORDER BY k.kit_seq LIMIT 1000`, [q.batchId ?? null, ids]);
     return c.json({ sizes: KIT_LABEL_SIZES, items: rows.map((x) => ({ id: x.id, kitId: x.kit_code, status: x.status, prints: x.prints })) });
+  });
+
+  // Milestone 4: actual-size label PDF (one page per label) for individual or batch download. A download is a print:
+  // it is recorded, and a reprint needs a reason. The QR is the kit's own permanent QR.
+  r.post('/kits/labels.pdf', manage, async (c) => {
+    const body = await parseBody(c, z.strictObject({ kitIds, size: z.enum(KIT_LABEL_SIZES), reason: z.string().trim().max(500).optional() }));
+    await limit(c, 'label', 200);
+    await recordKitLabelPrints(deps, c.get('session')!, body.kitIds, body.size, body.reason, actorFrom(c));
+    const { rows } = await db.query<{ id: string; kit_code: string }>('SELECT id, kit_code FROM kits WHERE id = ANY($1::uuid[]) ORDER BY kit_seq', [body.kitIds]);
+    const labels = [];
+    for (const k of rows) labels.push({ kitId: k.kit_code, qrText: kitQrUrl(deps.config.appOrigin, (await kitToken(db, deps, k.id))!) });
+    const pdf = kitLabelsPdf(labels, body.size);
+    c.header('Content-Type', 'application/pdf');
+    c.header('Cache-Control', 'no-store, private');
+    c.header('Content-Disposition', `attachment; filename="TRACED-kit-labels-${body.size}-${rows.length === 1 ? rows[0]!.kit_code : `${rows.length}-kits`}.pdf"`);
+    return c.body(new Uint8Array(pdf));
   });
 
   r.post('/kits/label-print', manage, async (c) => {

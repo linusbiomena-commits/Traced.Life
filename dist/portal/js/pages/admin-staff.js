@@ -10,7 +10,7 @@ import { adminPage, branchText, card, checkbox, control, input, ltr, qs, roleLab
 // grant are offered (admins: collection staff and lab operators; super admins: all staff roles).
 export default async function render({ app, session }) {
   const q = input({ type: 'search', maxlength: 200 });
-  const role = select([['', t('admin.filter.any')], ...['collection_staff', 'lab_operator', 'admin', 'auditor', 'super_admin'].map((r) => [r, roleLabel(r)])], '');
+  const role = select([['', t('admin.filter.any')], ...['collection_staff', 'home_visit_coordinator', 'lab_operator', 'admin', 'auditor', 'super_admin'].map((r) => [r, roleLabel(r)])], '');
   const status = select([['', t('admin.filter.any')], ['active', t('admin.status.active')], ['pending', t('admin.staff.pending')], ['suspended', t('admin.status.suspended')], ['deactivated', t('admin.status.deactivated')]], '');
   const list = h('div', {}, loading());
   let branches = [];
@@ -71,7 +71,7 @@ export default async function render({ app, session }) {
       try {
         const res = await api('POST', '/admin/staff', {
           email: email.value.trim(), fullName: name.value.trim(), roles, locale: locale.value,
-          branchIds: roles.includes('collection_staff') ? branchBoxes.filter((b) => b.box.checked).map((b) => b.id) : [],
+          branchIds: roles.includes('collection_staff') || roles.includes('home_visit_coordinator') ? branchBoxes.filter((b) => b.box.checked).map((b) => b.id) : [],
         });
         mount(status2, alertBox('success', t('admin.staff.invited', { email: res.staff.email })));
         mount(notice, alertBox('success', t('admin.staff.invited', { email: res.staff.email })));

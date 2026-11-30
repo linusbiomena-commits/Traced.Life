@@ -13,6 +13,9 @@ import { latestReportSummary } from '../reports/reports.service.ts';
 import { activeLisId } from '../identifiers/identifiers.service.ts';
 import { parseSampleCode, sampleTokenHmac } from './sample-qr.ts';
 import { releaseKitForRecollection } from '../identifiers/kit-link.ts';
+import { parseKitCode, resolveKit } from '../identifiers/kits.ts';
+import { consentState } from '../consents/pack.ts';
+import { labQuestionnaireView } from '../operations/lab-view.ts';
 
 // Chain of custody for physical samples (Phase 6).
 //
@@ -59,6 +62,9 @@ export type ActionInput = {
   idempotencyKey: string;
   courier?: string;
   shipmentTrackingNumber?: string;
+  laboratoryId?: string; // Milestone 4: destination laboratory, set once at dispatch
+  shipmentReference?: string;
+  custodyNote?: string;
   condition?: 'intact' | 'damaged';
   reasonCategory?: RejectionReason;
   remarks?: string;
@@ -78,7 +84,15 @@ const SAMPLE_SELECT = `
     JOIN collection_branches b ON b.id = s.branch_id`;
 
 /** Resolves scanned/typed text to a sample. Unknown, malformed and revoked codes look the same. */
-export async function resolveSample(db: Queryable, deps: Deps, code: string): Promise<{ sample: SampleRow; identifiedBy: 'sample_qr' | 'sample_id_entry' }> {
+export async function resolveSample(db: Queryable, deps: Deps, code: string): Promise<{ sample: SampleRow; identifiedBy: 'sample_qr' | 'sample_id_entry' | 'kit_qr' | 'kit_id_entry' }> {
+  // Milestone 4: the permanent Kit QR (or typed Kit ID) is the single physical tracking QR. It resolves to the kit's
+  // latest sample; historical sample labels keep working.
+  if (parseKitCode(code)) {
+    const kit = await resolveKit(db, deps, code);
+    const row = kit ? (await db.query<SampleRow>(`${SAMPLE_SELECT} WHERE s.kit_ref = $1`, [kit.id])).rows[0] : undefined;
+    if (!row) throw new AppError(404, 'SAMPLE_NOT_RECOGNISED', 'This is not a recognised TRACED sample label.');
+    return { sample: row, identifiedBy: kit!.identifiedBy === 'token' ? 'kit_qr' : 'kit_id_entry' };
+  }
   const parsed = parseSampleCode(code);
   if (!parsed) throw new AppError(404, 'SAMPLE_NOT_RECOGNISED', 'This is not a recognised TRACED sample label.');
   const { rows } = parsed.kind === 'token'
@@ -158,9 +172,12 @@ const labAge = (dob: string) => {
  * only (the registration form's Gender value, same key as the staff view). Never a name, any birth date/month/year, ID numbers, contacts, address, guardian data,
  * questionnaires or consent responses. Keys are fixed by LAB_SAMPLE_KEYS (tested).
  */
-export async function labSampleView(db: Queryable, s: SampleRow) {
+export async function labSampleView(db: Queryable, s: SampleRow, deps?: Deps) {
   const f = await custodyFacts(db, s.id);
+  // Milestone 4: identifiers, initials and the questionnaire (questions + answers), never consent information.
+  const q = deps ? await labQuestionnaireView(deps, s.id) : null;
   return {
+    ...(q ? { identifiers: q.identifiers, patientInitials: q.patientInitials, questionnaire: q.questionnaire } : {}),
     ...core(s), patientAge: labAge(s.dob), patientGender: s.gender === 'male' || s.gender === 'female' ? s.gender : null,
     dispatch: f.dispatch, receipt: f.receipt, rejection: f.rejection, steps: f.steps, allowedActions: allowedActions('laboratory', s.status),
     report: await latestReportSummary(db, s.id), // Phase 9 Package 1: upload status only (version, status, time)
@@ -169,7 +186,7 @@ export async function labSampleView(db: Queryable, s: SampleRow) {
 }
 
 export const STAFF_SAMPLE_KEYS = ['allowedActions', 'branch', 'collectedAt', 'dispatch', 'id', 'patientAge', 'patientGender', 'sampleId', 'sampleType', 'status', 'statusChangedAt', 'steps', 'trackingId'];
-export const LAB_SAMPLE_KEYS = ['allowedActions', 'branch', 'collectedAt', 'dispatch', 'id', 'lisId', 'patientAge', 'patientGender', 'receipt', 'rejection', 'report', 'sampleId', 'sampleType', 'status', 'statusChangedAt', 'steps', 'trackingId'];
+export const LAB_SAMPLE_KEYS = ['allowedActions', 'branch', 'collectedAt', 'dispatch', 'id', 'identifiers', 'lisId', 'patientAge', 'patientGender', 'patientInitials', 'questionnaire', 'receipt', 'rejection', 'report', 'sampleId', 'sampleType', 'status', 'statusChangedAt', 'steps', 'trackingId'];
 
 function invalid(code: string, message: string) {
   return new AppError(422, code, message);
@@ -190,6 +207,10 @@ export async function recordCustodyAction(deps: Deps, actor: SessionInfo, side: 
     throw invalid('DISPATCH_DETAILS_REQUIRED', 'Enter the courier company and the shipment tracking number.');
   }
   if (input.action === 'receive' && !input.condition) throw invalid('CONDITION_REQUIRED', 'Record the condition of the sample on receipt.');
+  if (input.action === 'dispatch' && input.laboratoryId) {
+    const lab = await deps.db.query('SELECT 1 FROM laboratories WHERE id = $1 AND active', [input.laboratoryId]);
+    if (!lab.rowCount) throw invalid('LABORATORY_INVALID', 'Choose an active destination laboratory.');
+  }
   if (input.action === 'reject') {
     if (!input.reasonCategory) throw invalid('REJECTION_REASON_REQUIRED', 'Choose a rejection reason.');
     if (input.reasonCategory === 'other' && !input.remarks?.trim()) throw invalid('REMARKS_REQUIRED', 'Describe the reason when choosing "Other".');
@@ -216,12 +237,23 @@ export async function recordCustodyAction(deps: Deps, actor: SessionInfo, side: 
         throw new AppError(409, 'TRANSITION_NOT_ALLOWED', 'This action isn’t possible at the sample’s current stage.', { currentStatus: cur.status });
       }
       if (side === 'branch' && !(await assignedTo(tx, actor.userId, cur.branch_id))) throw new AppError(403, 'BRANCH_NOT_AUTHORIZED', 'You are no longer assigned to this branch.');
+      // Milestone 4: after a required consent is withdrawn, no further laboratory processing (Part A §10.2). The lab learns
+      // only that processing is not permitted, never the consent details. Receipt and rejection stay possible.
+      if (side === 'laboratory' && ['start_analysis', 'complete_analysis', 'report_available'].includes(input.action)) {
+        const c = await consentState(tx, found.registration_id);
+        if (c && c.requiredWithdrawn.length) throw new AppError(409, 'PROCESSING_NOT_PERMITTED', 'Further processing of this sample is not permitted. Contact LinusBio MENA.');
+      }
 
       const handover: Record<string, string> = {};
       if (input.action === 'dispatch') {
         handover.courier = input.courier!.trim().slice(0, 120);
         handover.shipmentTrackingNumber = input.shipmentTrackingNumber!.trim().slice(0, 120);
         handover.handedOverBy = 'collection_branch';
+        if (input.shipmentReference?.trim()) handover.shipmentReference = input.shipmentReference.trim().slice(0, 120);
+        if (input.laboratoryId) {
+          await tx.query('UPDATE samples SET laboratory_id = $2 WHERE id = $1 AND laboratory_id IS NULL', [found.id, input.laboratoryId]);
+          handover.destinationLaboratory = (await tx.query<{ code: string }>('SELECT code FROM laboratories WHERE id = $1', [input.laboratoryId])).rows[0]!.code;
+        }
         handover.verification = 'dispatch_record_only'; // documented dispatch; transport custody is not independently verified
       }
       if (input.action === 'receive' || (input.action === 'reject' && (cur.status === 'dispatched' || cur.status === 'in_transit'))) {
@@ -235,7 +267,14 @@ export async function recordCustodyAction(deps: Deps, actor: SessionInfo, side: 
          VALUES ($1, $2, 'transition', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
         [found.id, found.registration_id, cur.status, rule.to, actor.userId, role, side === 'branch' ? 'branch' : 'laboratory',
           side === 'branch' ? cur.branch_id : null, identifiedBy, JSON.stringify(handover), input.condition ?? null,
-          input.action === 'reject' ? input.reasonCategory : null, input.remarks?.trim().slice(0, 1000) || null, input.idempotencyKey, meta.requestId]);
+          input.action === 'reject' ? input.reasonCategory : null, (input.remarks ?? input.custodyNote)?.trim().slice(0, 1000) || null, input.idempotencyKey, meta.requestId]);
+      // Milestone 4: a home self-collection kit is "forwarded to the laboratory" when its sample is dispatched.
+      if (input.action === 'dispatch') {
+        await tx.query(
+          `INSERT INTO home_kit_events (registration_id, status, courier, tracking_number, actor_user_id, actor_role)
+           SELECT r.id, 'forwarded_to_laboratory', NULL, NULL, $2, $3 FROM registrations r WHERE r.id = $1 AND r.collection_method = 'home_kit'`,
+          [found.registration_id, actor.userId, role]);
+      }
       await applyStatus(tx, deps, found.id, found.registration_id, cur.status, rule.to, actor.userId, role, `custody: ${input.action}`);
       await audit(tx, {
         ...meta, action: `custody.${input.action}`, outcome: 'success', targetType: 'sample', targetId: found.id,

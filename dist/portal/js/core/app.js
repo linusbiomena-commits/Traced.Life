@@ -63,6 +63,11 @@ const ACCESS = {
   'admin-kit-labels': 'admin',
   'staff-kits': 'staff',
   'kit-info': 'any',
+  // Phase 9 Milestone 4
+  'staff-home-visits': 'staff',
+  'admin-home-kits': 'admin',
+  'admin-data-rights': 'admin',
+  'data-rights': 'verified',
 };
 
 // Admin navigation: each item appears only for a permission the account holds. The server checks
@@ -73,6 +78,8 @@ export const ADMIN_NAV = [
   ['admin-samples', 'admin.nav.samples', ['registration.read_full']],
   ['admin-lab-reports', 'admin.nav.labReports', ['report.view_status']],
   ['admin-kits', 'admin.nav.kits', ['kit.manage']],
+  ['admin-home-kits', 'admin.nav.homeKits', ['home_kit.manage']],
+  ['admin-data-rights', 'admin.nav.dataRights', ['data_rights.manage']],
   ['admin-staff', 'admin.nav.staff', ['staff.manage', 'admin.manage']],
   ['admin-branches', 'admin.nav.branches', ['branch.manage']],
   ['admin-instructions', 'admin.nav.instructions', ['instructions.draft']],
@@ -108,7 +115,7 @@ export function adminHome(session) {
   return pageUrl(first ? first[0] : 'admin-settings');
 }
 
-const STAFF_PAGES = new Set(['staff-sign-in', 'staff-dashboard', 'staff-scan', 'staff-samples', 'staff-kits', 'staff-label', 'staff-history', 'staff-settings', 'staff-accept-invite']);
+const STAFF_PAGES = new Set(['staff-sign-in', 'staff-dashboard', 'staff-scan', 'staff-samples', 'staff-kits', 'staff-label', 'staff-history', 'staff-settings', 'staff-accept-invite', 'staff-home-visits']);
 const LAB_PAGES = new Set(['lab-sign-in', 'lab-dashboard', 'lab-scan', 'lab-history']);
 
 /** UI routing only; every staff API call is authorised again on the server. */
@@ -199,7 +206,10 @@ function renderHeader(page, session) {
   } else if (STAFF_PAGES.has(page) && isStaff(session)) {
     nav.setAttribute('aria-label', t('staff.nav.main'));
     items.length = 0;
-    for (const [id, key] of [['staff-dashboard', 'staff.nav.dashboard'], ['staff-scan', 'staff.nav.scan'], ['staff-samples', 'staff.nav.samples'], ['staff-kits', 'staff.nav.kits'], ['staff-history', 'staff.nav.history'], ['staff-settings', 'staff.nav.settings']]) {
+    // Milestone 4: items by permission (home-visit coordinators do not collect; collectors see their assigned visits).
+    for (const [id, key, perms] of [['staff-dashboard', 'staff.nav.dashboard', []], ['staff-scan', 'staff.nav.scan', []], ['staff-samples', 'staff.nav.samples', ['custody.record_branch']],
+      ['staff-kits', 'staff.nav.kits', ['kit.receive']], ['staff-home-visits', 'staff.nav.homeVisits', ['home_visit.manage', 'collection.collect']], ['staff-history', 'staff.nav.history', ['collection.collect']], ['staff-settings', 'staff.nav.settings', []]]) {
+      if (!can(session, ...perms)) continue;
       items.push(h('a', { href: pageUrl(id), 'aria-current': page === id ? 'page' : undefined }, t(key)));
     }
     items.push(h('button', { type: 'button', class: 'p-link', onclick: signOut }, t('nav.signOut')));

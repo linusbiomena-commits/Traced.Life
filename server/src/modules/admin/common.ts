@@ -53,8 +53,8 @@ export const has = (s: Authority, p: Permission) => s.permissions.has(p);
 
 /** Roles an actor may grant or manage. `admin.manage` (super admin) covers every staff-side role. */
 export function manageableRoles(s: Authority): RoleKey[] {
-  if (has(s, 'admin.manage')) return ['collection_staff', 'lab_operator', 'admin', 'auditor', 'super_admin'];
-  if (has(s, 'staff.manage')) return ['collection_staff', 'lab_operator'];
+  if (has(s, 'admin.manage')) return ['collection_staff', 'home_visit_coordinator', 'lab_operator', 'admin', 'auditor', 'super_admin'];
+  if (has(s, 'staff.manage')) return ['collection_staff', 'home_visit_coordinator', 'lab_operator'];
   return [];
 }
 

@@ -8,6 +8,27 @@ import { sampleScanner } from './sample-common.js';
 // Phase 9 Package 2B: partner staff confirm receipt of kits LinusBio MENA dispatched to THEIR branch
 // (scan each kit, or tick several). A kit of another branch or partner is simply "not found";
 // scanning a kit that was already received changes nothing.
+// Milestone 4: a home self-collection kit returned at the branch (drop-off or courier delivery). Its sample is recorded as
+// CUSTOMER-DECLARED (no staff collection, no staff identity check) and the kit is consumed.
+function homeKitReturn() {
+  const code = h('input', { class: 'p-input p-ltr', id: 'hk-return-code', autocomplete: 'off', dir: 'ltr' });
+  const msg = h('div', { 'aria-live': 'polite' });
+  const btn = h('button', { type: 'button', class: 'p-btn p-btn--dark' }, t('m4.hkReturn.receive'));
+  btn.addEventListener('click', async () => {
+    const c = kitCodeFrom(code.value);
+    if (!c) return mount(msg, alertBox('error', t('kit.notALabel')));
+    setBusy(btn, true);
+    try {
+      const res = await api('POST', '/staff/home-kits/return', { code: c });
+      code.value = '';
+      mount(msg, alertBox('success', t('m4.hkReturn.done', { order: res.orderId, sample: res.sample.sampleId })));
+    } catch (err) { mount(msg, alertBox('error', errorMessage(err))); }
+    finally { setBusy(btn, false); }
+  });
+  return h('section', { class: 'p-card p-stack' }, h('h2', { class: 'p-h2' }, t('m4.hkReturn.title')), h('p', { class: 'p-muted p-small' }, t('m4.hkReturn.lead')),
+    h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: 'hk-return-code' }, t('staffkit.code')), code), h('div', { class: 'p-actions' }, btn), msg);
+}
+
 export default async function render({ app }) {
   const list = h('div', {}, loading());
   const note = h('div', { 'aria-live': 'polite' });
@@ -58,7 +79,7 @@ export default async function render({ app }) {
   mount(app, h('div', { class: 'p-medium' },
     h('p', { class: 'p-badge p-badge--muted' }, t('staff.portal')),
     h('div', { class: 'p-mt-s' }, pageHeading(t('kit.staffTitle'), t('kit.staffLead'))),
-    h('div', { class: 'p-stack' }, scanner.el, note,
+    h('div', { class: 'p-stack' }, scanner.el, note, homeKitReturn(),
       h('section', { class: 'p-card p-stack' }, h('h2', { class: 'p-h2' }, t('kit.staffListTitle')), list, h('div', { class: 'p-actions' }, receiveBtn)))));
   focusTitle();
   await load();

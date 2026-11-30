@@ -100,11 +100,12 @@ async function main() {
   ok('admin sees seeded synthetic branches', !!ruh, `${branches.length} branches`);
 
   // 2. Admin invites collection staff, laboratory operator and auditor.
-  for (const [who, roles, extra] of [['collector', ['collection_staff'], { branchIds: [ruh.id] }], ['lab', ['lab_operator'], {}], ['auditor', ['auditor'], {}]]) {
+  for (const [who, roles, extra] of [['collector', ['collection_staff'], { branchIds: [ruh.id] }], ['coordinator', ['home_visit_coordinator'], { branchIds: [ruh.id] }], ['lab', ['lab_operator'], {}], ['auditor', ['auditor'], {}]]) {
     const r = await sa.c.post('/admin/staff', { email: email(who), fullName: `Preview ${who}`, roles, ...extra });
     ok(`admin invites ${who}`, r.status === 201 || r.status === 200, `status ${r.status}`);
   }
   const staff = await staffFromInvite(email('collector'), false);
+  const coordinator = await staffFromInvite(email('coordinator'), false); // Milestone 4: home-visit coordination
   const lab = await staffFromInvite(email('lab'), true);
   const auditor = await staffFromInvite(email('auditor'), true);
 
@@ -194,18 +195,27 @@ async function main() {
     const [kA, kB] = await journeyKits(2);
     ok('2C collection refused until a kit is linked', (await staff.c.post(`/staff/collection-sessions/${sid1}/collect`, { instructionsId: instr?.id, checklist: (instr?.checklist ?? []).map((i) => i.id) })).body?.error?.code === 'KIT_NOT_LINKED');
     const ov = (await staff.c.get(`/staff/collection-sessions/${sid1}/order`)).body?.order;
-    ok('2C partner sees read-only order view: Order/Customer ID, consent 4/4, guardian, sample answers, no lifestyle', ov?.orderId === reg.body?.registration?.trackingId
-      && ov?.customerId === customerId && ov?.consent?.mandatoryGiven === 4 && ov?.consent?.mandatoryTotal === 4 && ov?.consent?.guardian?.required === true
-      && ov?.questionnaire?.sample?.answers?.postalCode === '12286' && ov?.checks?.paymentEligible === true && !/Preview Child|lifestyle/.test(JSON.stringify(ov)));
+    ok('M4 collection staff see identifiers + completion indicators only (4/4, questionnaire completed), never answers or choices', ov?.identifiers?.orderId === reg.body?.registration?.trackingId
+      && ov?.identifiers?.customerId === customerId && ov?.indicators?.mandatoryConsent?.given === 4 && ov?.indicators?.mandatoryConsent?.total === 4
+      && ov?.indicators?.requiredQuestionnaire === 'completed' && ov?.indicators?.guardianAuthorization === 'completed' && ov?.payment?.eligible === true
+      && !/Preview Child|12286|"O1"|"O2"|signature|mother/.test(JSON.stringify(ov)));
     ok('2C partner staff cannot change customer consent', (await staff.c.post(`/me/registrations/${regId}/consent/changes`, { item: 'O1', value: true })).status === 403);
     const lk = await staff.c.post(`/staff/collection-sessions/${sid1}/kit`, { code: kA.qr });
     ok('2C kit linked to the order at the branch', lk.status === 200 && lk.body?.orderId === reg.body?.registration?.trackingId, `status ${lk.status} ${lk.body?.error?.code ?? ''}`);
     ok('2C second kit refused without a replacement reason', (await staff.c.post(`/staff/collection-sessions/${sid1}/kit`, { code: kB.qr })).body?.error?.code === 'ORDER_HAS_KIT');
     const lu = (await staff.c.post('/staff/kits/lookup', { code: kA.qr })).body;
-    ok('2C kit scan identifies the order and customer', lu?.kit?.status === 'assigned' && lu?.order?.orderId === reg.body?.registration?.trackingId && lu?.order?.customerId === customerId);
+    ok('2C kit scan identifies the order and customer', lu?.kit?.status === 'assigned' && lu?.order?.identifiers?.orderId === reg.body?.registration?.trackingId && lu?.order?.identifiers?.customerId === customerId);
     globalThis.__kitA = kA; globalThis.__kitB = kB;
+    // Milestone 4: payment status, guardian blind match, area of collection.
+    const pay = await staff.c.post(`/staff/collection-sessions/${sid1}/payment`, { status: 'paid', reference: `POS-${RUN}` });
+    ok('M4 payment recorded as paid (mandatory consent valid)', pay.status === 200 && pay.body?.payment?.status === 'paid', `status ${pay.status}`);
+    ok('M4 collection refused until the guardian is verified', (await staff.c.post(`/staff/collection-sessions/${sid1}/collect`, { instructionsId: instr?.id, checklist: (instr?.checklist ?? []).map((i) => i.id), collectionArea: 'back_of_head' })).body?.error?.code === 'GUARDIAN_NOT_VERIFIED');
+    const gBad = (await staff.c.post(`/staff/collection-sessions/${sid1}/identity/check`, { subject: 'guardian', documentType: 'national_id', photoMatches: true, fullName: 'Someone Else', relationshipConfirmed: true })).body;
+    ok('M4 guardian blind match: a wrong name fails and reveals nothing', gBad?.status === 'failed' && Object.keys(gBad).sort().join() === 'attemptsLeft,status,subject');
+    ok('M4 guardian verified by blind match', (await staff.c.post(`/staff/collection-sessions/${sid1}/identity/check`, { subject: 'guardian', documentType: 'national_id', photoMatches: true, fullName: 'Preview Parent', relationshipConfirmed: true })).body?.status === 'verified');
+    ok('M4 collection refused without the area of collection', (await staff.c.post(`/staff/collection-sessions/${sid1}/collect`, { instructionsId: instr?.id, checklist: (instr?.checklist ?? []).map((i) => i.id) })).body?.error?.code === 'COLLECTION_AREA_REQUIRED');
   }
-  const col = await staff.c.post(`/staff/collection-sessions/${val.body.collectionSessionId}/collect`, { instructionsId: instr?.id, checklist: (instr?.checklist ?? []).map((i) => i.id) });
+  const col = await staff.c.post(`/staff/collection-sessions/${val.body.collectionSessionId}/collect`, { instructionsId: instr?.id, checklist: (instr?.checklist ?? []).map((i) => i.id), ...(pack ? { collectionArea: 'back_of_head' } : {}) });
   ok('sample collected', col.status === 200, `status ${col.status}`);
   if (pack) {
     const ks = (await sa.c.post('/admin/kits/scan', { code: globalThis.__kitA.qr })).body;
@@ -224,9 +234,17 @@ async function main() {
   ok('courier dispatch', (await act(staff.c, 'staff', scode, 'dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: `PREVIEW-${RUN}` })).status === 200);
   // Phase 9 D12: the lab single-sample view carries Patient age + Gender only (exact allowlist, no identity).
   const labScan = await lab.c.post('/lab/samples/scan', { code: scode });
-  const LAB_KEYS = 'allowedActions,branch,collectedAt,dispatch,id,lisId,patientAge,patientGender,receipt,rejection,report,sampleId,sampleType,status,statusChangedAt,steps,trackingId';
+  const LAB_KEYS = 'allowedActions,branch,collectedAt,dispatch,id,identifiers,lisId,patientAge,patientGender,patientInitials,questionnaire,receipt,rejection,report,sampleId,sampleType,status,statusChangedAt,steps,trackingId'; // Milestone 4 final lab allowlist
   ok('D12 lab view keys are exactly the allowlist', labScan.status === 200 && Object.keys(labScan.body?.sample ?? {}).sort().join(',') === LAB_KEYS, Object.keys(labScan.body?.sample ?? {}).sort().join(','));
   ok('D12 lab sees age (whole years) and gender', labScan.body?.sample?.patientAge?.years === 7 && labScan.body?.sample?.months === undefined && labScan.body?.sample?.patientGender === 'female', JSON.stringify({ a: labScan.body?.sample?.patientAge, g: labScan.body?.sample?.patientGender }));
+  if (pack) {
+    const kq = (await lab.c.post('/lab/samples/scan', { code: globalThis.__kitA.qr })).body?.sample;
+    const A = Object.fromEntries((kq?.questionnaire?.sectionA?.items ?? []).map((i) => [i.key, i]));
+    ok('M4 laboratory scans the permanent Kit QR: identifiers, initials, questions + answers (A and B), no consent', kq?.id === labScan.body?.sample?.id
+      && kq?.identifiers?.orderId === reg.body?.registration?.trackingId && kq?.patientInitials === 'PC' && A.postal_code?.answer?.en === '12286'
+      && A.collection_area?.answer?.en === 'Back of head, scalp end marked' && A.date_of_birth?.state === 'restricted' && kq?.questionnaire?.sectionB?.items?.length === 10
+      && !/consent|"C1"|"O1"|signature|guardian|mandatory/i.test(JSON.stringify(kq)));
+  }
   const rcv = await act(lab.c, 'lab', scode, 'receive', 'dispatched', { condition: 'intact' });
   ok('laboratory receipt', rcv.status === 200);
   // Phase 9 Package 2A: the laboratory's own LIS ID (entered, never generated by TRACED).
@@ -237,7 +255,7 @@ async function main() {
   const lisRes = await lab.c.post(`/lab/samples/${labScan.body?.sample?.id}/lis-id`, { lisId: `LB${RUN}`.slice(0, 20) });
   ok('P2A laboratory records its LIS ID', lisRes.status === 200 && lisRes.body?.lisId === `LB${RUN}`.slice(0, 20).toUpperCase(), `status ${lisRes.status}${lisRes.body?.error ? ' ' + lisRes.body.error.code : ''}`);
   const labBodies = [labScan.body, rcv.body, (await lab.c.get('/lab/dashboard')).body, (await lab.c.get('/lab/history')).body].map((b) => JSON.stringify(b).toLowerCase());
-  const restricted = ['preview child', 'preview parent', 'previewchild', '551234567', '@preview.tracedmena.test', dob(7), dob(7).slice(0, 7), 'dateofbirth', 'birthyear', 'birthmonth', 'firstname', 'lastname', 'fullname', 'email', 'phone', 'guardian', 'consent', 'questionnaire', 'address', 'nationalid', 'iqama', 'passport', 'sexatbirth'];
+  const restricted = ['preview child', 'preview parent', 'previewchild', '551234567', '@preview.tracedmena.test', dob(7), dob(7).slice(0, 7), 'dateofbirth', 'birthyear', 'birthmonth', 'firstname', 'lastname', 'fullname', 'email', 'phone', 'guardian', 'consent', 'address', /* Milestone 4: the questionnaire IS authorised for the lab */ 'nationalid', 'iqama', 'passport', 'sexatbirth'];
   ok('D12 no restricted patient data in any lab response (scan, action, dashboard, history)', labBodies.every((b) => restricted.every((r) => !b.includes(r))), restricted.filter((r) => labBodies.some((b) => b.includes(r))).join(','));
   ok('D12 lab lists carry no age or gender', !labBodies[2].includes('patientage') && !labBodies[2].includes('patientgender') && !labBodies[3].includes('patientage') && !labBodies[3].includes('patientgender'));
   ok('analysis started', (await act(lab.c, 'lab', scode, 'start_analysis', 'received_by_laboratory')).status === 200);
@@ -310,8 +328,9 @@ async function main() {
   const c2 = qrText((await cust.get(`/me/registrations/${reg2Id}/qr.png`)).buf);
   const v2 = (await staff.c.post('/staff/qr/validate', { code: c2, branchId: ruh.id })).body;
   const r2 = (await staff.c.post(`/staff/collection-sessions/${v2.collectionSessionId}/identity/dev`, { outcome: 'verified' })).body;
-  if (pack) await staff.c.post(`/staff/collection-sessions/${v2.collectionSessionId}/kit`, { code: globalThis.__kitB.qr });
-  const col2 = await staff.c.post(`/staff/collection-sessions/${v2.collectionSessionId}/collect`, { instructionsId: r2.collectionInstructions.id, checklist: r2.collectionInstructions.checklist.map((i) => i.id) });
+  const guardianOk = (sid) => staff.c.post(`/staff/collection-sessions/${sid}/identity/check`, { subject: 'guardian', documentType: 'national_id', photoMatches: true, fullName: 'Preview Parent', relationshipConfirmed: true });
+  if (pack) { await staff.c.post(`/staff/collection-sessions/${v2.collectionSessionId}/kit`, { code: globalThis.__kitB.qr }); await guardianOk(v2.collectionSessionId); }
+  const col2 = await staff.c.post(`/staff/collection-sessions/${v2.collectionSessionId}/collect`, { instructionsId: r2.collectionInstructions.id, checklist: r2.collectionInstructions.checklist.map((i) => i.id), ...(pack ? { collectionArea: 'other' } : {}) });
   const s2 = col2.body.collection.sample.id; const sc2 = qrText((await staff.c.get(`/staff/samples/${s2}/qr.png`)).buf);
   await act(staff.c, 'staff', sc2, 'package', 'collected'); await act(staff.c, 'staff', sc2, 'ready_for_dispatch', 'packaged');
   await act(staff.c, 'staff', sc2, 'dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: `PREVIEW2-${RUN}` });
@@ -328,9 +347,28 @@ async function main() {
       && (await staff.c.post(`/staff/collection-sessions/${v3.collectionSessionId}/kit`, { code: globalThis.__kitB.qr })).body?.error?.code === 'KIT_CONSUMED');
     const [kC] = await journeyKits(1);
     await staff.c.post(`/staff/collection-sessions/${v3.collectionSessionId}/kit`, { code: kC.qr });
+    await guardianOk(v3.collectionSessionId);
   }
-  const col3 = await staff.c.post(`/staff/collection-sessions/${v3.collectionSessionId}/collect`, { instructionsId: r3.collectionInstructions.id, checklist: r3.collectionInstructions.checklist.map((i) => i.id) });
+  const col3 = await staff.c.post(`/staff/collection-sessions/${v3.collectionSessionId}/collect`, { instructionsId: r3.collectionInstructions.id, checklist: r3.collectionInstructions.checklist.map((i) => i.id), ...(pack ? { collectionArea: 'back_of_head' } : {}) });
   ok('recollected sample gets the -S02 suffix', col3.status === 200 && /-S02$/.test(col3.body?.collection?.sample?.sampleId ?? ''), col3.body?.collection?.sample?.sampleId ?? '');
+
+  if (pack) {
+    // Milestone 4: Wareed home visit — only the coordinator sees minimum contact data; collectors get no contact list.
+    const hv = await cust.post('/me/registrations', { ...regBody('child'), collectionMethod: 'wareed_home' }, { 'idempotency-key': randomUUID() });
+    const hvList = (await coordinator.c.get('/staff/home-visits')).body?.items ?? [];
+    const mine = hvList.find((x) => x.orderId === hv.body?.registration?.trackingId);
+    ok('M4 home visit requested; coordinator sees minimum contact data', mine?.visit?.status === 'requested' && mine?.contact?.mobile === '+966551234567' && !/12286|"O1"/.test(JSON.stringify(mine)));
+    ok('M4 ordinary collection staff cannot list home-visit contacts', (await staff.c.get('/staff/home-visits')).status === 403);
+    const when = new Date(Date.now() + 86_400_000).toISOString();
+    ok('M4 coordinator schedules the visit', (await coordinator.c.post(`/staff/home-visits/${hv.body?.registration?.id}/events`, { status: 'scheduled', appointmentAt: when })).body?.visit?.appointmentAt === when);
+    // Digital Part D: an optional choice is withdrawn at once; the request is queued for the DPO.
+    const dr = await cust.post('/me/data-rights', { registrationId: hv.body?.registration?.id, requesterRole: 'guardian', requests: ['stop_news_offers', 'copy'], replyChannel: 'account_email', signatureName: 'Preview Parent', confirm: true });
+    ok('M4 Part D request: reference issued, news/offers withdrawn at once', dr.status === 201 && /^DRR-SA-\d{5}$/.test(dr.body?.request?.reference ?? '') && dr.body?.request?.status === 'withdrawal_applied', `status ${dr.status}`);
+    ok('M4 Part D request appears in the admin queue', ((await sa.c.get('/admin/data-rights')).body?.items ?? []).some((x) => x.id === dr.body?.request?.id));
+    const pg = (await cust.get(`/me/registrations/${regId}/progress`)).body?.progress;
+    ok('M4 customer order progress (consent, questionnaire, payment, collection, shipment, laboratory)', pg?.consent === 'complete' && pg?.requiredQuestionnaire === 'completed' && pg?.payment === 'paid'
+      && !!pg?.collection?.at && !!pg?.shipment?.dispatchedAt && !!pg?.laboratory?.receivedAt);
+  }
 
   // 8. Admin, auditor, audit integrity, personal-data export, MFA reset.
   ok('admin registrations list', (await sa.c.get('/admin/registrations')).status === 200);

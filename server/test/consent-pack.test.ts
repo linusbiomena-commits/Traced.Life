@@ -35,8 +35,11 @@ async function scanReady(staff: TestClient, cust: TestClient, regId: string) {
   expect(v.qrValid).toBe(true);
   return (await staff.post(`/staff/collection-sessions/${v.collectionSessionId}/identity/dev`, { outcome: 'verified' })).body;
 }
-const collect = (staff: TestClient, v: { collectionSessionId: string; collectionInstructions: { id: string; checklist: { id: string }[] } }) =>
-  staff.post(`/staff/collection-sessions/${v.collectionSessionId}/collect`, { instructionsId: v.collectionInstructions.id, checklist: v.collectionInstructions.checklist.map((i) => i.id) });
+const collect = async (staff: TestClient, v: { collectionSessionId: string; collectionInstructions: { id: string; checklist: { id: string }[] } }) => {
+  // Milestone 4: the guardian is verified at collection (staff blind match) and the area of collection is recorded.
+  await staff.post(`/staff/collection-sessions/${v.collectionSessionId}/identity/check`, { subject: 'guardian', documentType: 'national_id', photoMatches: true, fullName: 'Fatimah Al-Harbi', relationshipConfirmed: true });
+  return staff.post(`/staff/collection-sessions/${v.collectionSessionId}/collect`, { instructionsId: v.collectionInstructions.id, checklist: v.collectionInstructions.checklist.map((i) => i.id), collectionArea: 'back_of_head' });
+};
 
 describe('consent pack content (draft r1 of the approved v1.0)', () => {
   it('is marked as a draft revision with the source checksum and the two recorded changes', () => {

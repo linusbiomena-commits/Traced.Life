@@ -2,6 +2,7 @@ import { h, mount, nextId } from '../core/dom.js';
 import { formatDateTime, lang, t } from '../core/i18n.js';
 import { QrScanner, ScannerError } from '../core/scanner.js';
 import { alertBox, setBusy } from '../core/ui.js';
+import { kitCodeFrom } from './kit-common.js';
 
 // Shared pieces for physical samples (Phase 6): the label scanner (camera, USB or typed sample ID),
 // status badges and the operational step list. The scanned code is kept only in memory for the
@@ -16,7 +17,9 @@ export function sampleCodeFrom(text) {
   if (!value || value.length > 300) return null;
   const token = SAMPLE_TOKEN_RE.exec(value);
   if (token) return token[1];
-  return SAMPLE_ID_RE.test(value) ? value.toUpperCase() : null;
+  if (SAMPLE_ID_RE.test(value)) return value.toUpperCase();
+  // Milestone 4: the permanent Kit QR (or typed Kit ID) identifies the sample everywhere.
+  return kitCodeFrom(value);
 }
 
 export const sampleStatus = (s) => t(`admin.sampleStatus.${s}`);

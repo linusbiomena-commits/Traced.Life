@@ -104,6 +104,7 @@ function draw(app, { registration: r, permissions, activeBranches }) {
     actions.length ? card(t('admin.regd.actions'), actions) : null,
     identifiersCard(r.id),
     consentPackCard(r.id),
+    operationsCard(r.id),
     h('div', { class: 'p-grid' },
       card(t('admin.regd.patient'), dl([
         [t('admin.col.patient'), `${p.firstName} ${p.lastName}`],
@@ -233,4 +234,26 @@ function consentPackCard(registrationId) {
   }
   load();
   return card(t('admin.pack.title'), body);
+}
+
+// Phase 9 Milestone 4: complete operations record (payment, home visit, home kit, identity checks, Part D requests). Audited.
+function operationsCard(registrationId) {
+  const body = h('div', {}, h('p', { class: 'p-muted p-small' }, '…'));
+  api('GET', `/admin/registrations/${encodeURIComponent(registrationId)}/operations`).then((x) => {
+    mount(body,
+      h('h3', { class: 'p-h3' }, t('pay.title')),
+      dl([[t('pay.status'), t(`pay.s.${x.payment.current.status}`)], [t('pay.paidAt'), when(x.payment.current.paidAt)], [t('pay.reference'), ltr(x.payment.current.reference)]]),
+      x.payment.history.length ? table([t('admin.col.time'), t('admin.col.status'), t('pay.reference'), t('admin.regd.by')], x.payment.history.map((p) => [when(p.at), t(`pay.s.${p.status}`), ltr(p.reference), p.by])) : null,
+      x.homeVisit.current ? [h('h3', { class: 'p-h3 p-mt-m' }, t('hv.title')),
+        table([t('admin.col.time'), t('admin.col.status'), t('hv.appointment'), t('hv.assign'), t('hv.note')], x.homeVisit.history.map((v) => [when(v.at), t(`hv.status.${v.status}`), when(v.appointmentAt), v.assignee || '–', v.note || '–']))] : null,
+      x.homeKit ? [h('h3', { class: 'p-h3 p-mt-m' }, t('hk.title')),
+        dl([[t('hk.status'), t(`hk.s.${x.homeKit.status}`)], [t('admin.ids.kit'), ltr(x.homeKit.kitId)], [t('hk.declaredAt'), when(x.homeKit.declaredCollectionAt)]]),
+        h('p', { class: 'p-small p-muted' }, t('hk.declaredNote'))] : null,
+      h('h3', { class: 'p-h3 p-mt-m' }, t('m4.identityTitle')),
+      x.identity.length ? table([t('admin.col.time'), t('m4.subject'), t('admin.regd.method'), t('admin.col.status'), t('m4.docType'), t('admin.regd.performedBy')],
+        x.identity.map((v) => [when(v.at), t(`m4.subj.${v.subject}`), v.method, t(`id.status.${v.status}`), v.documentType ? t(`m4.doc.${v.documentType}`) : '–', v.by || '–'])) : h('p', { class: 'p-muted' }, '–'),
+      x.dataRightsRequests.length ? [h('h3', { class: 'p-h3 p-mt-m' }, t('dr.adminTitle')),
+        table([t('dr.reference'), t('dr.requests'), t('admin.col.status')], x.dataRightsRequests.map((q) => [ltr(q.reference), q.requests.map((r) => t(`dr.req.${r}`)).join(' · '), t(`dr.s.${q.status}`)]))] : null);
+  }).catch((err) => mount(body, alertBox('error', errorMessage(err))));
+  return card(t('m4.opsTitle'), body);
 }

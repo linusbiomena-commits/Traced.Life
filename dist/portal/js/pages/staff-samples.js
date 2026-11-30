@@ -29,12 +29,18 @@ export default async function render({ app }) {
     const confirm = h('input', { type: 'checkbox' });
     const courier = action === 'dispatch' ? h('input', { class: 'p-input', maxlength: 120, autocomplete: 'off' }) : null;
     const tracking = action === 'dispatch' ? h('input', { class: 'p-input p-ltr', maxlength: 120, autocomplete: 'off' }) : null;
+    // Milestone 4: destination laboratory (set once) and an optional manual shipment reference. No courier integration.
+    const labSel = action === 'dispatch' ? h('select', { class: 'p-input' }, h('option', { value: '' }, t('m4.labChoose'))) : null;
+    if (labSel) api('GET', '/staff/laboratories').then(({ items }) => items.forEach((l) => labSel.append(h('option', { value: l.id }, `${l.code} · ${l.name}`)))).catch(() => {});
+    const shipRef = action === 'dispatch' ? h('input', { class: 'p-input p-ltr', maxlength: 120, autocomplete: 'off' }) : null;
     const submit = h('button', { type: 'submit', class: 'p-btn p-btn--dark' }, t(`sample.action.${action}`));
     const form = h('form', { novalidate: true, class: 'p-stack p-details' },
       h('h3', { class: 'p-h3' }, t(`sample.action.${action}`)),
       courier ? h('div', { class: 'p-filter-grid' },
         h('div', { class: 'p-field' }, h('label', { class: 'p-label' }, t('sample.courier'), courier)),
-        h('div', { class: 'p-field' }, h('label', { class: 'p-label' }, t('sample.shipmentTracking'), tracking))) : null,
+        h('div', { class: 'p-field' }, h('label', { class: 'p-label' }, t('sample.shipmentTracking'), tracking)),
+        h('div', { class: 'p-field' }, h('label', { class: 'p-label' }, t('m4.destinationLab'), labSel)),
+        h('div', { class: 'p-field' }, h('label', { class: 'p-label' }, t('m4.shipmentRef'), shipRef))) : null,
       h('label', { class: 'p-check' }, confirm, h('span', {}, t('sample.confirmLabel', { id: sample.sampleId }))),
       h('p', { class: 'p-small p-muted' }, t('sample.packagingNote')),
       status, h('div', { class: 'p-actions' }, submit));
@@ -47,7 +53,7 @@ export default async function render({ app }) {
       try {
         const res = await api('POST', '/staff/samples/action', {
           code, action, expectedStatus: sample.status, idempotencyKey: newKey(),
-          ...(courier ? { courier: courier.value.trim(), shipmentTrackingNumber: tracking.value.trim() } : {}),
+          ...(courier ? { courier: courier.value.trim(), shipmentTrackingNumber: tracking.value.trim(), ...(labSel.value ? { laboratoryId: labSel.value } : {}), ...(shipRef.value.trim() ? { shipmentReference: shipRef.value.trim() } : {}) } : {}),
         });
         show(res.sample, t('sample.done', { status: t(`admin.sampleStatus.${res.status}`) }));
         loadList();

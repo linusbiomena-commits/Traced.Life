@@ -39,8 +39,11 @@ async function session(staff: TestClient, cust: TestClient, regId: string, branc
   expect(v.qrValid, JSON.stringify(v)).toBe(true);
   return (await staff.post(`/staff/collection-sessions/${v.collectionSessionId}/identity/dev`, { outcome: 'verified' })).body;
 }
-const collect = (staff: TestClient, v: { collectionSessionId: string; collectionInstructions: { id: string; checklist: { id: string }[] } }) =>
-  staff.post(`/staff/collection-sessions/${v.collectionSessionId}/collect`, { instructionsId: v.collectionInstructions.id, checklist: v.collectionInstructions.checklist.map((i) => i.id) });
+const collect = async (staff: TestClient, v: { collectionSessionId: string; collectionInstructions: { id: string; checklist: { id: string }[] } }) => {
+  // Milestone 4: the guardian is verified at collection (staff blind match) and the area of collection is recorded.
+  await staff.post(`/staff/collection-sessions/${v.collectionSessionId}/identity/check`, { subject: 'guardian', documentType: 'national_id', photoMatches: true, fullName: 'Fatimah Al-Harbi', relationshipConfirmed: true });
+  return staff.post(`/staff/collection-sessions/${v.collectionSessionId}/collect`, { instructionsId: v.collectionInstructions.id, checklist: v.collectionInstructions.checklist.map((i) => i.id), collectionArea: 'back_of_head' });
+};
 
 describe('customer orders', () => {
   it('records the collection method; enforces the approved home-visit and home-kit rules', async () => {
@@ -93,7 +96,7 @@ describe('customer orders', () => {
     expect(html).toContain('traced-mena-logo.png');
     expect(html).toContain('Track my order');
     expect(html).toContain(registration.customerId);
-    expect(JSON.stringify(d) + html).not.toMatch(/kidney|12286|postal|C1|O1|consent/i);
+    expect(JSON.stringify(d) + html).not.toMatch(/kidney|12286|postal|"C1"|"O1"|consent/i); // quoted: a random UUID can contain "c1"
     const ar = renderTemplate('registration_confirmation', 'ar', { ...d, orderStatus: 'بانتظار جمع العينة' });
     expect(ar.html).toContain('رقم العميل');
     expect(ar.html).toContain('تتبّع طلبي');
@@ -108,17 +111,16 @@ describe('partner kit linking', () => {
     expect(v.orderChecks.problems).toEqual(['QUESTIONNAIRE_INCOMPLETE', 'KIT_NOT_LINKED']);
     expect(v.orderChecks.paymentEligible).toBe(true);
 
-    // Read-only order view: identifiers, 4/4 mandatory consent, optional choices, guardian; sample answers once given.
+    // Read-only order view (Milestone 4 final rule): identifiers and completion INDICATORS only, never choices or answers.
     let o = (await staffRuh.c.get(`/staff/collection-sessions/${v.collectionSessionId}/order`)).body.order;
-    expect(o).toMatchObject({ orderId: registration.trackingId, customerId: registration.customerId, kitId: null, collectionMethod: 'wareed_branch',
-      consent: { mandatoryGiven: 4, mandatoryTotal: 4, optional: { O1: false, O2: true, O3: false }, guardian: { required: true, relationship: 'mother', childAgreement: 'yes' } },
-      questionnaire: { sample: null, sampleAccess: true } });
-    expect(JSON.stringify(o)).not.toMatch(/Layla|Al-Harbi|lifestyle|Q10/);
+    expect(o).toMatchObject({ identifiers: { orderId: registration.trackingId, customerId: registration.customerId, kitId: null }, collectionMethod: 'wareed_branch',
+      indicators: { mandatoryConsent: { status: 'completed', given: 4, total: 4 }, requiredQuestionnaire: 'incomplete', optionalQuestionnaire: 'skipped', guardianAuthorization: 'completed' } });
+    expect(JSON.stringify(o)).not.toMatch(/Layla|Al-Harbi|"O1"|mother|childAgreement/);
     await c.put(`/me/registrations/${registration.id}/questionnaire`, { section: 'sample', answers: SAMPLE });
     await c.put(`/me/registrations/${registration.id}/questionnaire`, { section: 'lifestyle', answers: { Q10: 'kidney' } });
     o = (await staffRuh.c.get(`/staff/collection-sessions/${v.collectionSessionId}/order`)).body.order;
-    expect(o.questionnaire.sample.answers.postalCode).toBe('12286');
-    expect(JSON.stringify(o)).not.toContain('kidney'); // lifestyle never reaches partner staff
+    expect(o.indicators).toMatchObject({ requiredQuestionnaire: 'completed', optionalQuestionnaire: 'partial' });
+    expect(JSON.stringify(o)).not.toMatch(/kidney|12286/); // no answers reach partner staff
     // Partner staff can never sign or change consent.
     expect((await staffRuh.c.post(`/me/registrations/${registration.id}/consent/changes`, { item: 'O1', value: true })).status).toBe(403);
     expect((await staffRuh.c.post(`/admin/registrations/${registration.id}/consent-pack/changes`, { item: 'O1', value: true, channel: 'dpo', reason: 'not allowed here' })).status).toBe(403);
@@ -138,7 +140,7 @@ describe('partner kit linking', () => {
     // Partner ID + lookup by kit identifies the order.
     expect((await staffRuh.c.post(`/staff/collection-sessions/${v.collectionSessionId}/partner-ref`, { externalRef: 'WRD-778899' })).status).toBe(200);
     const look = (await staffRuh.c.post('/staff/kits/lookup', { code: other!.qr })).body;
-    expect(look).toMatchObject({ kit: { kitId: other!.kitId, status: 'assigned' }, order: { orderId: registration.trackingId, customerId: registration.customerId, patientInitials: 'LA' } });
+    expect(look).toMatchObject({ kit: { kitId: other!.kitId, status: 'assigned' }, order: { identifiers: { orderId: registration.trackingId, customerId: registration.customerId, partnerRef: 'WRD-778899' }, patient: { initials: 'LA' } } });
     expect((await staffJed.c.post('/staff/kits/lookup', { code: other!.qr })).body.error.code).toBe('KIT_NOT_RECOGNISED'); // cross-branch
 
     // Collect: kit goes with the sample and is consumed; never reusable.
@@ -163,9 +165,10 @@ describe('partner kit linking', () => {
     expect((await collect(staffRuh.c, v)).body.error.code).toBe('KIT_NOT_LINKED');
     await c.post(`/me/registrations/${registration.id}/consent/changes`, { item: 'C2', value: false, confirm: true });
     const o = (await staffRuh.c.get(`/staff/collection-sessions/${v.collectionSessionId}/order`)).body.order;
-    expect(o.consent.mandatoryGiven).toBe(3);
-    expect(o.checks).toMatchObject({ paymentEligible: false, canCollect: false });
-    expect(o.checks.problems).toContain('CONSENT_WITHDRAWN');
+    expect(o.indicators.mandatoryConsent).toMatchObject({ status: 'withdrawn', given: 3 });
+    expect(o.payment.eligible).toBe(false);
+    expect(o.collection).toMatchObject({ eligible: false });
+    expect(o.collection.blockedReasons).toContain('CONSENT_WITHDRAWN');
   });
 
   it('recollection keeps the consumed kit with the rejected sample and needs a new kit', async () => {

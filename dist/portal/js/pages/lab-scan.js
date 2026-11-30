@@ -1,6 +1,6 @@
 import { api } from '../core/api.js';
 import { h, mount, nextId } from '../core/dom.js';
-import { formatAge, formatDateTime, t } from '../core/i18n.js';
+import { formatAge, formatDateTime, lang, t } from '../core/i18n.js';
 import { alertBox, errorMessage, focusTitle, pageHeading, setBusy } from '../core/ui.js';
 import { branchShort, newKey, sampleBadge, sampleScanner, stepsList } from './sample-common.js';
 import { reportUploadSection } from './lab-report-upload.js';
@@ -115,6 +115,22 @@ export default async function render({ app }) {
     return age.approximate ? `≈ ${text}` : text;
   };
 
+  // Milestone 4: Part C questionnaire, read-only, with the actual question wording (section A required, B optional).
+  function questionnaireView(q) {
+    if (q === undefined) return null;
+    if (!q) return alertBox('info', null, t('m4.lab.noQuestionnaire'));
+    const tr = (o) => (o ? (lang === 'ar' ? o.ar : o.en) : '');
+    const item = (i) => [h('dt', {}, `${/^Q\d/.test(i.key) ? `${i.key}. ` : ''}${tr(i.question)}`),
+      h('dd', {}, i.answer ? tr(i.answer) : h('span', { class: 'p-muted' }, t(`m4.lab.state.${i.state}`)))];
+    return h('section', { class: 'p-review-section', 'aria-label': t('m4.lab.questionnaire') },
+      h('h3', { class: 'p-h3' }, `A · ${tr(q.sectionA.title)}`),
+      q.collectionMode === 'customer_declared' ? alertBox('info', null, t('m4.lab.declared')) : null,
+      h('dl', { class: 'p-dl p-mt-s' }, q.sectionA.items.map(item)),
+      h('h3', { class: 'p-h3 p-mt-m' }, `B · ${tr(q.sectionB.title)}`, ' ', h('span', { class: 'p-badge p-badge--muted' }, t(`m4.lab.lifestyle.${q.sectionB.status}`))),
+      h('dl', { class: 'p-dl p-mt-s' }, q.sectionB.items.map(item)),
+      h('p', { class: 'p-small p-muted p-mt-s' }, t('m4.lab.readOnly')));
+  }
+
   function show(sample, message) {
     const forms = [];
     if (sample.allowedActions.includes('receive')) forms.push(receiveForm(sample));
@@ -124,6 +140,12 @@ export default async function render({ app }) {
       message ? alertBox('success', message) : null,
       h('div', { class: 'p-row p-row--between' }, h('h2', { class: 'p-h2 p-ltr', dir: 'ltr', id: 'lab-sample-title' }, sample.sampleId), sampleBadge(sample.status)),
       h('dl', { class: 'p-dl p-dl--strong' },
+        // Milestone 4: linked identifiers and initials (never a name, birth data, contacts or any consent information).
+        sample.identifiers ? [h('dt', {}, t('m4.kitId')), h('dd', { class: 'p-ltr', dir: 'ltr' }, sample.identifiers.kitId || '—'),
+          h('dt', {}, t('dash.customerId')), h('dd', { class: 'p-ltr', dir: 'ltr' }, sample.identifiers.customerId || '—'),
+          h('dt', {}, t('staffkit.partnerRef')), h('dd', { class: 'p-ltr', dir: 'ltr' }, sample.identifiers.partnerRef || '—'),
+          h('dt', {}, t('m4.lisId')), h('dd', { class: 'p-ltr', dir: 'ltr' }, sample.lisId || '—'),
+          h('dt', {}, t('m4.initials')), h('dd', {}, sample.patientInitials || '—')] : null,
         h('dt', {}, t('staff.trackingId')), h('dd', { class: 'p-ltr', dir: 'ltr' }, sample.trackingId),
         h('dt', {}, t('lab.age')), h('dd', {}, labAge(sample.patientAge)),
         h('dt', {}, t('lab.gender')), h('dd', {}, sample.patientGender ? t(`reg.gender.${sample.patientGender}`) : '—'),
@@ -135,6 +157,7 @@ export default async function render({ app }) {
         sample.rejection ? [h('dt', {}, t('lab.rejected')), h('dd', {}, `${formatDateTime(sample.rejection.at)} · ${t(`sample.reason.${sample.rejection.reasonCategory}`)}`)] : null),
       sample.patientAge?.approximate ? h('p', { class: 'p-small p-muted' }, t('lab.ageApproxNote')) : null,
       h('p', { class: 'p-small p-muted' }, t('lab.noPatientData')),
+      questionnaireView(sample.questionnaire),
       forms.length ? forms : alertBox('info', null, t('lab.noAction')),
       reportUpload && ['analysis_completed', 'report_available'].includes(sample.status) ? reportUploadSection(sample, reportUpload, (message) => api('POST', '/lab/samples/scan', { code }).then((r) => show(r.sample, message))) : null,
       h('details', { class: 'p-details' }, h('summary', {}, t('sample.history')), stepsList(sample.steps))));

@@ -13,8 +13,7 @@ import type { Deps, SessionInfo } from '../../context.ts';
 import { withTx, type Queryable } from '../../db/pool.ts';
 import { AppError, Errors } from '../../lib/errors.ts';
 import { audit } from '../audit/audit.service.ts';
-import { consentState, orderChecks, readAnswers } from '../consents/pack.ts';
-import { patientInitials } from './identifiers.service.ts';
+import { staffOrderIndicators } from '../operations/operations.service.ts';
 import { resolveKit } from './kits.ts';
 
 type AuditMeta = { actorUserId: string | null; actorRole: string | null; ip: string | null; userAgent: string | null; requestId: string };
@@ -94,59 +93,33 @@ export async function linkKitToSession(deps: Deps, actor: SessionInfo, sessionId
   });
 }
 
-/** Partner staff scan a kit: status at their branch and, when linked, the order it belongs to. */
+/**
+ * Partner staff scan a kit: its status at their branch and, when linked, the order's identifiers and completion
+ * INDICATORS (final rule, 30 Nov 2026: never consent choices, signatures or questionnaire answers).
+ */
 export async function lookupKitForStaff(deps: Deps, actor: SessionInfo, code: string, meta: AuditMeta) {
   const k = await resolveKit(deps.db, deps, code);
   if (!k) throw notRecognised();
   const kit = (await deps.db.query<{ id: string; kit_code: string; status: string; branch_id: string | null; code: string | null; name_en: string | null; name_ar: string | null }>(
     `SELECT k.id, k.kit_code, k.status, k.branch_id, b.code, b.name_en, b.name_ar FROM kits k LEFT JOIN collection_branches b ON b.id = k.branch_id WHERE k.id = $1`, [k.id])).rows[0]!;
   if (!kit.branch_id || !(await staffBranches(deps.db, actor.userId)).has(kit.branch_id)) throw notRecognised();
-  const link = (await deps.db.query<{ registration_id: string; tracking_id: string; status: string; customer_code: string | null; first_name: string; last_name: string }>(
-    `SELECT r.id AS registration_id, r.tracking_id, r.status, u.customer_code, p.first_name, p.last_name
-       FROM kit_assignments a JOIN registrations r ON r.id = a.registration_id JOIN users u ON u.id = r.account_user_id JOIN patients p ON p.id = a.patient_id
-      WHERE a.kit_id = $1 ORDER BY a.released_at IS NULL DESC, a.id DESC LIMIT 1`, [kit.id])).rows[0];
+  const link = (await deps.db.query<{ registration_id: string }>(
+    `SELECT a.registration_id FROM kit_assignments a WHERE a.kit_id = $1 ORDER BY a.released_at IS NULL DESC, a.id DESC LIMIT 1`, [kit.id])).rows[0];
   await audit(deps.db, { ...meta, action: 'kit.looked_up', outcome: 'success', targetType: link ? 'registration' : null, targetId: link?.registration_id ?? null, metadata: { kitId: kit.kit_code } });
   return {
     kit: { kitId: kit.kit_code, status: kit.status, branch: { code: kit.code, nameEn: kit.name_en, nameAr: kit.name_ar } },
-    order: link ? {
-      orderId: link.tracking_id, customerId: link.customer_code, status: link.status, patientInitials: patientInitials(link.first_name, link.last_name),
-      checks: await orderChecks(deps.db, link.registration_id),
-    } : null,
+    order: link ? await staffOrderIndicators(deps.db, link.registration_id, null) : null,
   };
 }
 
-/**
- * Read-only order details for the partner staff member's own collection session: identifiers, consent completion
- * (mandatory count, optional choices, guardian), and the sample-information answers when the role may read them.
- * Partner staff can never sign or change consent; lifestyle answers are never shown here.
- */
+/** Read-only order view for the staff member's own collection session: identifiers and completion indicators only. */
 export async function sessionOrderDetails(deps: Deps, actor: SessionInfo, sessionId: string, meta: AuditMeta) {
   const s = await ownOpenSession(deps.db, actor, sessionId, false);
-  const r = (await deps.db.query<{ tracking_id: string; status: string; customer_code: string | null; collection_method: string; first_name: string; last_name: string; partner_ref: string | null }>(
-    `SELECT r.tracking_id, r.status, u.customer_code, r.collection_method, p.first_name, p.last_name,
-            (SELECT o.external_ref FROM order_partner_refs o WHERE o.registration_id = r.id AND o.superseded_at IS NULL LIMIT 1) AS partner_ref
-       FROM registrations r JOIN users u ON u.id = r.account_user_id JOIN patients p ON p.id = r.patient_id WHERE r.id = $1`, [s.registration_id])).rows[0]!;
-  const consent = await consentState(deps.db, s.registration_id);
-  const canReadSample = actor.permissions.has('questionnaire.read_sample');
-  const answers = consent && canReadSample ? (await readAnswers(deps.db, deps, s.registration_id, ['sample'])).sample : null;
-  const kit = await activeKit(deps.db, s.registration_id);
   await audit(deps.db, {
     ...meta, action: 'order.partner_view', outcome: 'success', targetType: 'registration', targetId: s.registration_id,
-    fieldsAccessed: ['order.identifiers', 'consent.status', ...(answers ? ['questionnaire.sample'] : [])],
+    fieldsAccessed: ['order.identifiers', 'patient.initials', 'order.indicators'],
   });
-  const required = ['C1', 'C2', 'C3', 'C4'] as const;
-  return {
-    orderId: r.tracking_id, customerId: r.customer_code, status: r.status, collectionMethod: r.collection_method,
-    patientInitials: patientInitials(r.first_name, r.last_name), partnerRef: r.partner_ref, kitId: kit?.kit_code ?? null,
-    consent: consent ? {
-      packVersion: consent.packVersion, draft: consent.draft, signedAt: consent.signedAt,
-      mandatoryGiven: required.filter((k) => consent.items[k].value).length, mandatoryTotal: required.length,
-      optional: { O1: consent.items.O1.value, O2: consent.items.O2.value, O3: consent.items.O3.value },
-      guardian: { required: consent.signer.role === 'guardian', relationship: consent.signer.guardianRelationship, childAgreement: consent.signer.childAgreement },
-    } : null,
-    questionnaire: consent ? { sample: canReadSample ? answers : undefined, sampleAccess: canReadSample } : null,
-    checks: await orderChecks(deps.db, s.registration_id),
-  };
+  return staffOrderIndicators(deps.db, s.registration_id, sessionId);
 }
 
 /** At collection: the order's kit is attached to the new sample and consumed (never reusable). */

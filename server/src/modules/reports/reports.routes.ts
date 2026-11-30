@@ -1,3 +1,4 @@
+import { assertLabAccess } from '../operations/lab-view.ts';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { actorFrom, type AppContext, type AppEnv, type Deps } from '../../context.ts';
@@ -45,6 +46,8 @@ export function labReportRoutes(deps: Deps) {
     enabled(deps);
     const body = await parseBody(c, uploadBody);
     await enforceRateLimit(deps.db, { key: `report_upload:user:${c.get('session')!.userId}`, limit: 30, windowSeconds: 3600 });
+    // Milestone 4: a sample routed to another laboratory cannot receive this operator's report.
+    if ((await deps.db.query('SELECT 1 FROM samples WHERE id = $1', [body.sampleId])).rowCount) await assertLabAccess(deps.db, c.get('session')!.userId, { id: body.sampleId });
     return c.json(await createUpload(deps, c.get('session')!, body, actorFrom(c)), 201);
   });
 

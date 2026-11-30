@@ -151,6 +151,9 @@ export async function createRegistration(
         [id, owner.userId, patientId, docId, meta.ip, meta.userAgent?.slice(0, 512) ?? null],
       );
     }
+    // Milestone 4: home workflows start in their first status.
+    if (method === 'wareed_home') await tx.query(`INSERT INTO home_visit_events (registration_id, status, actor_user_id, actor_role) VALUES ($1, 'requested', $2, 'customer')`, [id, owner.userId]);
+    if (method === 'home_kit') await tx.query(`INSERT INTO home_kit_events (registration_id, status, actor_user_id, actor_role) VALUES ($1, 'requested', $2, 'customer')`, [id, owner.userId]);
     if (pack) {
       await recordPackConsent(tx, pack, input.consentPack!, {
         registrationId: id, trackingId: tracking.trackingId, userId: owner.userId, patientId, locale: owner.locale, relationship: input.relationship,

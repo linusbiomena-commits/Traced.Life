@@ -69,7 +69,7 @@ export function staffRoutes(deps: Deps) {
     const s = c.get('session')!;
     const id = c.req.param('id');
     if (!uuid.safeParse(id).success) throw new AppError(404, 'NOT_FOUND', 'Not found.');
-    const body = await parseBody(c, z.strictObject({ instructionsId: uuid, checklist: z.array(z.string().regex(/^[a-z_]{1,40}$/)).max(20) }));
+    const body = await parseBody(c, z.strictObject({ instructionsId: uuid, checklist: z.array(z.string().regex(/^[a-z_]{1,40}$/)).max(20), collectionArea: z.enum(['back_of_head', 'other']).optional() }));
     await enforceRateLimit(db, { key: `collect:user:${s.userId}`, limit: 60, windowSeconds: 3600 });
     return c.json({ collection: await confirmCollection(deps, s, id, body, actorFrom(c)) });
   });

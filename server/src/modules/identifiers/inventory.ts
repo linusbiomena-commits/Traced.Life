@@ -19,7 +19,8 @@ const MARKABLE: Record<'damaged' | 'missing' | 'revoked', KitStatus[]> = {
   missing: ['generated', 'allocated', 'dispatched', 'received'],
   revoked: ['generated', 'allocated', 'dispatched', 'received', 'damaged', 'missing'],
 };
-export const KIT_LABEL_SIZES = ['50x30', '50x25', '62x29'] as const;
+// Milestone 4: 45 x 25 mm longitudinal label for the owner's 1.7 mL tube trial (not physically validated).
+export const KIT_LABEL_SIZES = ['45x25', '50x30', '50x25', '62x29'] as const;
 
 type KitRow = { id: string; kit_code: string; status: KitStatus; partner_id: string | null; branch_id: string | null };
 

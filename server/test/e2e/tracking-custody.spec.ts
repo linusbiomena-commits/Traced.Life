@@ -87,7 +87,8 @@ async function collectInBrowser(page: Page, qrText: string) {
   await page.getByLabel('QR code content').fill(qrText);
   await page.getByRole('button', { name: 'Check code' }).click();
   await page.getByRole('button', { name: 'Verified' }).click();
-  for (const box of await page.getByRole('checkbox').all()) await box.check();
+  // Only the collection checklist (Milestone 4 adds identity-check boxes elsewhere on the screen).
+  for (const box of await page.getByRole('group', { name: 'Collection checklist' }).getByRole('checkbox').all()) await box.check();
   await page.getByRole('button', { name: 'Confirm sample collected' }).click();
   await expect(page.getByRole('link', { name: 'Print sample label' })).toBeVisible();
   return (await page.locator('strong.p-ltr').last().textContent())!;

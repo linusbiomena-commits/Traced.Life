@@ -389,3 +389,37 @@ export const QUESTIONNAIRE = {
     ar: 'شكراً لك. إذا شعرت بتوعّك أو بأعراض شديدة في أي وقت، فاطلب الرعاية الطبية، وفي الحالات الطارئة اتصل بالرقم 997.',
   },
 };
+
+// ---------------------------------------------------------------------------------------------
+// PART D — WITHDRAWAL OF CONSENT AND DATA RIGHTS REQUEST FORM (pack page 15; unchanged in r1).
+// The placeholder "[privacy email ●]" is kept exactly as in the source (owner decision M2-5: not invented).
+// ---------------------------------------------------------------------------------------------
+export const PART_D = {
+  title: { en: 'Part D — Withdrawal of consent and data rights request form', ar: 'الجزء (د) — نموذج سحب الموافقة وطلب الحقوق المتعلقة بالبيانات' },
+  intro: {
+    en: 'Use this form to withdraw a consent or to exercise a right under the Personal Data Protection Law. Hand it to any Wareed branch, or send it to our Data Protection Officer at [privacy email ●]. We will reply within thirty (30) days.',
+    ar: 'استخدم هذا النموذج لسحب موافقة أو لممارسة حق من حقوقك بموجب نظام حماية البيانات الشخصية. سلّمه في أي فرع من فروع وريد، أو أرسله إلى مسؤول حماية البيانات لدينا على [البريد الخاص بالخصوصية ●]. وسنرد خلال ثلاثين (30) يوماً.',
+  },
+  fields: {
+    fullName: { en: 'Full name', ar: 'الاسم الكامل' },
+    kitId: { en: 'Kit ID (if known)', ar: 'رقم تعريف العدّة (إن وُجد)' },
+    reply: { en: 'Mobile number or email for our reply', ar: 'رقم الجوال أو البريد الإلكتروني للرد' },
+    iAm: { en: 'I am', ar: 'أنا' },
+    myRequest: { en: 'My request', ar: 'طلبي' },
+    details: { en: 'Details', ar: 'التفاصيل' },
+    signature: { en: 'Signature and date', ar: 'التوقيع والتاريخ' },
+  },
+  roles: [
+    { value: 'customer', text: { en: 'The customer', ar: 'العميل' } },
+    { value: 'guardian', text: { en: 'The parent or legal guardian of the customer', ar: 'والد العميل أو وليّه النظامي' } },
+  ],
+  requests: [
+    { value: 'withdraw_required', text: { en: 'Withdraw all required consents (C1–C4)', ar: 'سحب جميع الموافقات الإلزامية (C1–C4)' } },
+    { value: 'withdraw_o1', text: { en: 'Withdraw O1 research', ar: 'سحب خيار البحث (O1)' } },
+    { value: 'stop_news_offers', text: { en: 'Stop news and offers (O2 / O3)', ar: 'إيقاف الأخبار والعروض (O2 / O3)' } },
+    { value: 'access', text: { en: 'Access my information', ar: 'الوصول إلى معلوماتي' } },
+    { value: 'copy', text: { en: 'Receive a copy', ar: 'الحصول على نسخة' } },
+    { value: 'correct', text: { en: 'Correct my information', ar: 'تصحيح معلوماتي' } },
+    { value: 'destroy', text: { en: 'Destroy my information', ar: 'إتلاف معلوماتي' } },
+  ],
+};

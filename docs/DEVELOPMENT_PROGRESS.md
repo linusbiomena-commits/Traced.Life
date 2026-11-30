@@ -16,6 +16,8 @@ Last updated: 2026-11-28 (Phase 8: restricted pilot live; final UAT passed).
 | 8 | Production infrastructure and deployment | Oracle server + DB (8A/8B) done; **8C restricted preview live**: HTTPS API, Resend, jobs, monitoring, Vercel preview (proxy secret pending); production switch after the release gate | `docs/deploy/phase-8c-report.md`, `oci-hosting-report.md` |
 
 ## Current phase
+**30 Nov (latest):** Milestone 4 built and tested locally (391/391); pilot deploy waits for the Oracle sign-in. **FINAL permission rules (owner, 30 Nov 2026; supersede all earlier ones):** Collection staff = completion indicators only (never consent choices, signatures or questionnaire answers; `questionnaire.read_sample` removed from the role). Laboratory = authorised questionnaire questions and answers (A + B, synthetic pilot), NO consent information, no name/birth data/contacts. Authorised admin = complete records according to permissions. Home-visit coordinator (new role) = the only partner role that sees minimum customer contact data.
+
 **30 Nov (latest):** Package 2C (customer orders, order email, partner kit linking, read-only consent visibility) live in the pilot (`fec91bf`, `dpl_FXZ4HANUVDZhBMVtEhQUYai1QSsc`), verified 112/112 + 21/21. Next: Milestone 4 collection alignment.
 
 **30 Nov (later):** consent pack draft r1 + questionnaire live in the restricted pilot (`952397a`, `dpl_7jsT8e7yPsgTxpHPUcsRNPZ3gP2A`), verified 101/101 + 21/21. Next: Milestone 3.

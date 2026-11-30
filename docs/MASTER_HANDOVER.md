@@ -18,6 +18,8 @@ Customer registration, secure QR and chain-of-custody platform for TRACED (Linus
 | 5 | Trusted-proxy fix; admin portal (MFA, dashboard, audited search/records, transfers, cancellation, corrections, customer lock, QR, staff, branches, instruction drafts/publish, email monitor, audit viewer, operational CSV); migration 0008 | `phase-5-report.md` |
 
 ## 3. Current phase
+**30 Nov (latest):** Milestone 4 built locally (migration 0020). **FINAL permission rules (owner, 30 Nov 2026; supersede all earlier ones):** Collection staff = completion indicators only (never consent choices, signatures or questionnaire answers; `questionnaire.read_sample` removed from the role). Laboratory = authorised questionnaire questions and answers (A + B, synthetic pilot), NO consent information, no name/birth data/contacts. Authorised admin = complete records according to permissions. Home-visit coordinator (new role) = the only partner role that sees minimum customer contact data. See `docs/phase-9/milestone-4.md`.
+
 **30 Nov (latest):** Package 2C live in the pilot (backend `traced-api:fec91bf`, website `dpl_FXZ4HANUVDZhBMVtEhQUYai1QSsc`, pilot DB 0001–0019, production 0001–0011). See `docs/phase-9/package-2c.md`.
 
 **30 Nov (later):** consent pack draft r1 + questionnaire live in the pilot (backend `traced-api:952397a`, website `dpl_7jsT8e7yPsgTxpHPUcsRNPZ3gP2A`, pilot DB 0001–0018, production 0001–0011).
