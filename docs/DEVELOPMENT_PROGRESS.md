@@ -16,6 +16,8 @@ Last updated: 2026-11-28 (Phase 8: restricted pilot live; final UAT passed).
 | 8 | Production infrastructure and deployment | Oracle server + DB (8A/8B) done; **8C restricted preview live**: HTTPS API, Resend, jobs, monitoring, Vercel preview (proxy secret pending); production switch after the release gate | `docs/deploy/phase-8c-report.md`, `oci-hosting-report.md` |
 
 ## Current phase
+**30 Nov:** Package 2B + Wareed directory preview live in the restricted pilot (`16c3d5c`, `dpl_GX4UfQCTzC7uLJQNg6o1kPW9jNjV`), verified 98/98 + 21/21. Next: consent/privacy/questionnaire (source files needed).
+
 **30 Nov:** Package 2B (kit inventory) and the Wareed directory preview built and tested locally (361/361), pushed; deploy waits for the Oracle sign-in. Consent/privacy/questionnaire work waits for the approved source files.
 
 **30 Nov:** Packages 1 + 2A deployed to the restricted pilot (`f330b42`, `dpl_HFjnXT7zMBFx79cLCt6o4GosVWFH`), verified 85/85 + 21/21. Next: Package 2B kit inventory.

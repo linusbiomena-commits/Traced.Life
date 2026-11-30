@@ -126,6 +126,16 @@ async function main() {
     contact: { fullName: 'Preview Parent', phone: '0551234567' }, branchId: ruh.id, consentDocumentIds: consentIds });
   const reg = await cust.post('/me/registrations', regBody('child'), { 'idempotency-key': randomUUID() });
   ok('patient registration created', reg.status === 201, `status ${reg.status}${reg.body?.error ? ' ' + reg.body.error.code : ''}`);
+
+  // Phase 9 Milestone 2: Wareed directory preview in the customer branch choice (pilot only).
+  ok('M2 customer form offers the Wareed directory preview (83 branches), no [DEV] names', form?.branchMode === 'directory_preview' && form?.directory?.length === 83
+    && (form?.branches ?? []).length === 0 && !/\[DEV\]|DEV-/.test(JSON.stringify(form)), `mode ${form?.branchMode}, ${form?.directory?.length} branches`);
+  const westBranch = (form?.directory ?? []).find((b) => b.region === 'Western Region');
+  const dirReg = await cust.post('/me/registrations', { ...regBody('child'), branchId: westBranch?.id }, { 'idempotency-key': randomUUID() });
+  ok('M2 order placed with a Wareed directory branch', dirReg.status === 201, `status ${dirReg.status}${dirReg.body?.error ? ' ' + dirReg.body.error.code : ''}`);
+  const dirView = (await cust.get(`/me/registrations/${dirReg.body?.registration?.id}`)).body?.registration;
+  ok('M2 customer sees the chosen Wareed branch as a pilot preview, never a [DEV] name', dirView?.branch?.pilotPreview === true && dirView?.branch?.nameAr === westBranch?.nameAr
+    && !/\[DEV\]|DEV-/.test(JSON.stringify(dirView)));
   const regId = reg.body?.registration?.id;
   const qr1 = await cust.get(`/me/registrations/${regId}/qr.png`);
   const code1 = qrText(qr1.buf);

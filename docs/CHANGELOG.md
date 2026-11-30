@@ -1,5 +1,8 @@
 # TRACED: Changelog
 
+## 2026-11-30: Package 2B + Wareed directory preview deployed to the pilot
+- Backend `traced-api:16c3d5c`, migrations 0016–0017 on `traced_preview` only, website `dpl_GX4UfQCTzC7uLJQNg6o1kPW9jNjV`, PILOT_BRANCH_DIRECTORY on (83 branches still inactive/unauthorised). Journeys 98/98 + 21/21; resources stable.
+
 ## 2026-11-30: Package 2B (kit inventory) and Wareed directory preview (built, not deployed)
 - Migrations 0016 (kit dispatches, label prints, kit.receive) and 0017 (preferred branch). Admin kit inventory, labels, allocation, dispatch, partner receipt, kit scan; customer Wareed directory preview behind PILOT_BRANCH_DIRECTORY. Tests 361/361.
 

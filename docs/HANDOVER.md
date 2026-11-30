@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-11-30, Package 2B (kit inventory, `0fd1090`) and the Wareed directory preview (`58aeb83`) built, tested and pushed, NOT deployed (Oracle sign-in expired). Live pilot unchanged: backend `traced-api:f330b42`, website `dpl_HFjnXT7zMBFx79cLCt6o4GosVWFH`, pilot DB 0001–0015.
+**Last updated:** 2026-11-30, Package 2B (kit inventory) + Wareed directory preview DEPLOYED to the restricted pilot: backend `traced-api:16c3d5c`, website `dpl_GX4UfQCTzC7uLJQNg6o1kPW9jNjV`, `traced_preview` 0001–0017, production `traced` 0001–0011 (untouched); journeys 98/98 + 21/21.
 
 | Item | State |
 |---|---|
@@ -56,6 +56,17 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**30 Nov (Package 2B + Wareed directory preview DEPLOYED to the restricted pilot; owner-authorised):**
+- **Rollback checkpoints recorded first:** backend `traced-api:f330b42`, website `dpl_HFjnXT7zMBFx79cLCt6o4GosVWFH`. Pilot backup `db/preview/traced_preview-20261130T093627Z.dump.gpg` (47 entries).
+- **Migrations (pilot only):** `vm_02 <vault> 16c3d5c traced_preview` applied **0016, 0017** (re-run 0 applied; roles re-applied). `traced_preview` 0001–0017; production `traced` 0001–0011 (untouched, re-checked in the backup output).
+- **Backend:** `traced-api:16c3d5c` (healthy). `vm_34`: PILOT_BRANCH_DIRECTORY=true; 83 directory branches, 0 active, 0 with a TRACED flag.
+- **Website:** Vercel production `dpl_GX4UfQCTzC7uLJQNg6o1kPW9jNjV`. Gate verified: `/traced/admin/kits/`, `/traced/k/`, `/ar/traced/k/`, `/traced/staff/kits/` → 303 pilot access; portal JS and `/api/v1` → 401 without the pilot cookie; `/ar/traced/` 200.
+- **Live verification:** `vm_13` **98/98** (+10 P2B kit checks: first pilot kits TRC-SA-00001/00002 generated, only synthetic branches allocatable, allocate, dispatch with manual reference, opaque QR, partner receipt + idempotent repeat, lab refused, admin scan with no order linked, DB stats; +3 M2 checks: customer form shows the 83-branch directory preview with no [DEV] names, an order placed with a Western-region Wareed branch, customer view shows the Wareed branch as a pilot preview); `vm_28` **21/21**.
+- **Resources (`vm_31`):** memory used 1.83 GB of 3.9 GB (~2.06 GB available, no swap); disk 9.6 GB / 48 GB (21%); ClamAV ~963 MB idle; 25 MB scan 2.4 s (ClamAV peak 63% CPU, API 37%, PostgreSQL 6%); API health 59 ms → 84 ms average (max 259) during the scan; PostgreSQL 87 → 107 ms (max 181). Acceptable; no change needed.
+- **Not verified in a real browser on www:** the new screens need the pilot password (owner types it). Local browser test covers the kit screens; the directory picker screen is covered by API tests + the live journey.
+- **Rollback:** `vm_23_preview_set_ref.sh f330b42` (0016/0017 additive; the old image ignores them) and remove the PILOT_BRANCH_DIRECTORY line; website `dpl_HFjnXT7zMBFx79cLCt6o4GosVWFH`.
+- **Next:** Milestone 2 parts 2–4 (approved Privacy Notice, C1–C4/O1–O3 consent, digital questionnaires) — needs the consent pack PDF + Word source + booklet paths from the owner; meanwhile build the consent/questionnaire infrastructure with clearly marked synthetic content.
+
 **30 Nov (Package 2B + Milestone 2 part 1 BUILT, tested, pushed; NOT deployed: Oracle session expired at 09:20 UTC):**
 - **Package 2B (`0fd1090`):** migration **0016** (kit_dispatches, kit_label_prints, kit_events.dispatch_id/batch_id, permission kit.receive). `server/src/modules/identifiers/inventory.ts` + `kits.routes.ts`: allocation only to active, TRACED-authorised branches of an active partner; per-branch dispatch with manual shipment ref; partner receipt only at the staff member's own branches; idempotent repeats; damaged/missing/revoked with reason (never back); return-to-stock before dispatch; label prints with reprint reasons; DB stats; paged search (Kit ID or linked Customer/Order/Partner/LIS ID); audited admin kit record/scan. Pages: admin `kits`, `kit`, `kit-scan`, `kit-labels`; staff `kits`; public `/traced/k/` (gate + public build cover /k/). Seed: [DEV] branches authorised for pilot tests.
 - **Milestone 2 part 1 (`58aeb83`):** migration **0017** (`registrations.preferred_branch_id`). `PILOT_BRANCH_DIRECTORY` (refused in production): customers pick from the 83 Wareed branches (region → city page → branch, Arabic names as published, map links, "pilot preview, not an appointment"); orders route to the region's synthetic test branch; customer views, collected-at branch and the confirmation email show the Wareed branch, never [DEV] names; real branches stay inactive/unauthorised. Pilot switch script `vm_34`.
