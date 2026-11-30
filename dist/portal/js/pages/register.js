@@ -23,7 +23,8 @@ export default async function render({ app, session }) {
     mount(app, h('div', { class: 'p-medium' }, h('h1', { class: 'p-h1' }, t('reg.title')), alertBox('error', errorMessage(err))));
     return;
   }
-  if (!config.branches.length) {
+  const directoryMode = config.branchMode === 'directory_preview' && Array.isArray(config.directory) && config.directory.length > 0;
+  if (!config.branches.length && !directoryMode) {
     mount(app, h('div', { class: 'p-medium' }, h('h1', { class: 'p-h1' }, t('reg.title')), alertBox('info', t('reg.noBranches'))));
     return;
   }
@@ -210,11 +211,11 @@ export default async function render({ app, session }) {
   // ---- Step 4: collection ------------------------------------------------------------------
   function step4() {
     const summary = h('div');
-    const branch = choiceGroup({
+    const branch = directoryMode ? directoryPicker() : choiceGroup({
       legend: t('reg.branch'), name: 'branch', value: state.branchId,
       options: config.branches.map((b) => ({ value: b.id, label: branchName(b), description: lang === 'ar' ? b.addressAr : b.addressEn })),
     });
-    branch.onChange(() => branch.clearError());
+    if (!directoryMode) branch.onChange(() => branch.clearError());
     const { row } = nav();
     const f = form([
       summary,
@@ -230,6 +231,61 @@ export default async function render({ app, session }) {
       show(5);
     });
     shell(stepTitles()[3], f);
+  }
+
+  /**
+   * Phase 9 restricted pilot: Wareed's published branch directory (region → city page → branch), Arabic names
+   * exactly as published, Google Maps links. A clearly marked preview: these branches are not yet authorised
+   * for TRACED and choosing one is not an appointment. Works with validate() like a choiceGroup.
+   */
+  function directoryPicker() {
+    const byRegion = new Map();
+    for (const b of config.directory) {
+      if (!byRegion.has(b.region)) byRegion.set(b.region, new Map());
+      const areas = byRegion.get(b.region);
+      if (!areas.has(b.areaAr)) areas.set(b.areaAr, []);
+      areas.get(b.areaAr).push(b);
+    }
+    const chosen = config.directory.find((b) => b.id === state.branchId) || null;
+    const regionLabel = (r) => { const k = `reg.region.${r}`; const v = t(k); return v === k ? r : v; };
+    const sel = (opts, value) => h('select', { class: 'p-select' }, opts.map(([v, l]) => h('option', { value: v, selected: v === value || undefined }, l)));
+    const regionSel = sel([['', t('reg.dir.chooseRegion')], ...[...byRegion.keys()].map((r) => [r, regionLabel(r)])], chosen?.region || '');
+    const areaSel = sel([['', t('reg.dir.chooseArea')]], '');
+    areaSel.dir = 'rtl';
+    const holder = h('div', { class: 'p-mt-s' });
+    let group = null;
+    const drawBranches = () => {
+      const list = byRegion.get(regionSel.value)?.get(areaSel.value) || [];
+      if (!list.length) { group = null; mount(holder); return; }
+      group = choiceGroup({
+        legend: t('reg.dir.branchLegend'), name: 'branch', value: state.branchId,
+        options: list.map((b) => ({ value: b.id, label: h('span', { dir: 'rtl', lang: 'ar' }, b.nameAr), description: b.mapUrl ? h('a', { href: b.mapUrl, target: '_blank', rel: 'noopener noreferrer' }, t('reg.dir.map')) : null })),
+      });
+      group.onChange(() => group.clearError());
+      mount(holder, group.wrap);
+    };
+    const drawAreas = () => {
+      const areas = [...(byRegion.get(regionSel.value)?.keys() || [])];
+      mount(areaSel, [['', t('reg.dir.chooseArea')], ...areas.map((a) => [a, a])].map(([v, l]) => h('option', { value: v, selected: (chosen && v === chosen.areaAr) || undefined }, l)));
+      if (areas.length === 1) areaSel.value = areas[0];
+      drawBranches();
+    };
+    regionSel.addEventListener('change', drawAreas);
+    areaSel.addEventListener('change', drawBranches);
+    if (chosen) drawAreas();
+    const error = h('p', { class: 'p-error', hidden: true });
+    const wrap = h('div', { class: 'p-stack' },
+      alertBox('info', t('reg.dir.noticeTitle'), t('reg.dir.notice')),
+      h('div', { class: 'p-filter-grid' },
+        h('div', { class: 'p-field' }, h('label', { class: 'p-label' }, t('reg.dir.region'), regionSel)),
+        h('div', { class: 'p-field' }, h('label', { class: 'p-label' }, t('reg.dir.area'), areaSel))),
+      holder, h('p', { class: 'p-hint' }, t('reg.dir.namesNote')), error);
+    return {
+      wrap, input: regionSel, error, label: t('reg.branch'),
+      get value() { return group?.value ?? null; },
+      setError(msg) { if (group) group.setError(msg); else { error.textContent = msg; error.hidden = false; } },
+      clearError() { error.hidden = true; error.textContent = ''; group?.clearError(); },
+    };
   }
 
   // ---- Step 5: consent ----------------------------------------------------------------------
@@ -276,7 +332,8 @@ export default async function render({ app, session }) {
 
   // ---- Review & submit ---------------------------------------------------------------------
   function review() {
-    const branch = config.branches.find((b) => b.id === state.branchId);
+    const dirBranch = directoryMode ? config.directory.find((b) => b.id === state.branchId) : null;
+    const branch = dirBranch ? null : config.branches.find((b) => b.id === state.branchId);
     const rel = { self: t('reg.rel.self'), child: t('reg.rel.child'), authorized_dependent: t('reg.rel.dependent') }[state.relationship];
     const age = ageParts(state.patient.dateOfBirth, config.rules.today);
     const status = h('div', { 'aria-live': 'assertive' });
@@ -304,7 +361,7 @@ export default async function render({ app, session }) {
         [t('reg.product'), t('reg.productValue')],
         [t('reg.sampleType'), t('reg.sampleValue')],
         [t('reg.country'), t('reg.countryValue')],
-        [t('reg.branch'), branch ? branchName(branch) : ''],
+        [t('reg.branch'), dirBranch ? h('span', {}, h('span', { dir: 'rtl', lang: 'ar' }, dirBranch.nameAr), ' · ', t('reg.dir.previewBadge')) : branch ? branchName(branch) : ''],
       ]),
       block(t('reg.step5'), 5, neededDocs().map((d) => [d.title, t('reg.accepted')])));
 

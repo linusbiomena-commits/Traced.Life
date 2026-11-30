@@ -47,9 +47,9 @@ async function buildMessage(deps: Deps, job: Job): Promise<MailMessage> {
   const data: Record<string, string> = job.payload_enc ? JSON.parse(decrypt(deps.config.dataEncryptionKey, job.payload_enc, PAYLOAD_CONTEXT)) : {};
   const msg: MailMessage = { to: job.to_email, template: job.kind, locale: job.locale, data, idempotencyKey: `traced-email/${job.id}` };
   if (job.kind === 'registration_confirmation' || job.kind === 'registration_qr_resend') {
-    const { rows } = await deps.db.query<{ tracking_id: string | null; contact_full_name: string; name_en: string; name_ar: string; city_en: string; city_ar: string; address_en: string; address_ar: string }>(
-      `SELECT r.tracking_id, r.contact_full_name, b.name_en, b.name_ar, b.city_en, b.city_ar, b.address_en, b.address_ar
-         FROM registrations r JOIN collection_branches b ON b.id = r.branch_id WHERE r.id = $1`,
+    const { rows } = await deps.db.query<{ tracking_id: string | null; contact_full_name: string; name_en: string; name_ar: string; city_en: string; city_ar: string; address_en: string; address_ar: string; preview: boolean }>(
+      `SELECT r.tracking_id, r.contact_full_name, b.name_en, b.name_ar, b.city_en, b.city_ar, b.address_en, b.address_ar, (r.preferred_branch_id IS NOT NULL) AS preview
+         FROM registrations r JOIN collection_branches b ON b.id = coalesce(r.preferred_branch_id, r.branch_id) WHERE r.id = $1`,
       [job.registration_id],
     );
     const r = rows[0];
@@ -61,7 +61,9 @@ async function buildMessage(deps: Deps, job: Job): Promise<MailMessage> {
       trackingId: r.tracking_id,
       branchName: ar ? r.name_ar : r.name_en,
       branchCity: ar ? r.city_ar : r.city_en,
-      branchAddress: ar ? r.address_ar : r.address_en,
+      branchAddress: r.preview
+        ? (ar ? 'معاينة المرحلة التجريبية المقيّدة: هذا الفرع غير معتمد بعد لـ TRACED، ولا يعني الاختيار تأكيد موعد.' : 'Restricted pilot preview: this branch is not yet authorised for TRACED; choosing it is not a confirmed appointment.')
+        : (ar ? r.address_ar : r.address_en),
       link: `${buildLink(deps.config.appOrigin, 'registration', job.locale)}?id=${job.registration_id}`,
     };
     msg.attachments = [{ filename: `TRACED-${r.tracking_id.replace('/', '-')}.png`, contentType: 'image/png', content: await renderQrPng(qrUrl(deps.config.appOrigin, job.locale, token), 440), contentId: QR_CID }];

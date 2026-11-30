@@ -194,8 +194,12 @@ export default async function render({ app, session }) {
           dl([
             [t('detail.trackingId'), r.trackingId ? h('span', { class: 'p-ltr' }, r.trackingId) : h('span', { class: 'p-muted' }, t('common.notIssuedYet'))],
             [t('detail.registeredOn'), formatDate(r.createdAt)],
-            [t('reg.branch'), branchName(r.branch)],
+            [t('reg.branch'), r.branch.pilotPreview
+              ? h('span', {}, h('span', { dir: 'rtl', lang: 'ar' }, r.branch.nameAr), ' · ', t('reg.dir.previewBadge'),
+                r.branch.mapUrl ? [' · ', h('a', { href: r.branch.mapUrl, target: '_blank', rel: 'noopener noreferrer' }, t('reg.dir.map'))] : null)
+              : branchName(r.branch)],
           ]),
+          r.branch.pilotPreview ? alertBox('info', null, t('reg.dir.notice')) : null,
           h('h3', { class: 'p-h3 p-mt-m' }, t('detail.history')),
           // Phase 6: simplified sample journey (dates only), falling back to status history.
           r.timeline && r.timeline.length
@@ -215,7 +219,7 @@ export default async function render({ app, session }) {
           [t('reg.product'), t('reg.productValue')],
           [t('reg.sampleType'), t('reg.sampleValue')],
           [t('reg.country'), t('reg.countryValue')],
-          [t('reg.branch'), branchName(r.branch)],
+          [t('reg.branch'), r.branch.pilotPreview ? h('span', {}, h('span', { dir: 'rtl', lang: 'ar' }, r.branch.nameAr), ' · ', t('reg.dir.previewBadge')) : branchName(r.branch)],
           addr ? ['', addr] : null,
         ]), r.branchChangedAt && !r.collection ? alertBox('info', null, t('detail.branchChanged', { date: formatDateTime(r.branchChangedAt) })) : null),
         section('consents-title', t('detail.consents'), h('ul', { class: 'p-list' }, r.consents.map((c) => h('li', { class: 'p-item' },

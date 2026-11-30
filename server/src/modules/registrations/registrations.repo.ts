@@ -30,16 +30,20 @@ type Row = {
   city_ar: string;
   address_en: string;
   address_ar: string;
+  pilot_preview: boolean;
+  map_url: string | null;
 };
 
 const SELECT = `
   SELECT r.id, r.created_at, r.status, r.tracking_id, r.product, r.sample_type, r.collection_country,
          p.relationship, p.first_name, p.last_name, patient_birth_text(p.date_of_birth, p.birth_year, p.birth_month, p.dob_precision) AS date_of_birth, p.gender,
          r.contact_full_name, r.contact_email, r.contact_phone,
-         b.id AS branch_id, b.code AS branch_code, b.name_en, b.name_ar, b.city_en, b.city_ar, b.address_en, b.address_ar
+         b.id AS branch_id, b.code AS branch_code, b.name_en, b.name_ar, b.city_en, b.city_ar, b.address_en, b.address_ar,
+         (r.preferred_branch_id IS NOT NULL) AS pilot_preview, b.map_url
     FROM registrations r
     JOIN patients p ON p.id = r.patient_id
-    JOIN collection_branches b ON b.id = r.branch_id`;
+    -- Phase 9 pilot: customers see the Wareed branch they chose (directory preview), not the synthetic test branch.
+    JOIN collection_branches b ON b.id = coalesce(r.preferred_branch_id, r.branch_id)`;
 
 function age(dob: string) {
   const a = ageParts(dob, riyadhToday());
@@ -54,7 +58,7 @@ function summary(r: Row) {
     status: r.status,
     trackingId: r.tracking_id,
     patient: { firstName: r.first_name, lastName: r.last_name, relationship: r.relationship, gender: r.gender, age: age(r.date_of_birth) },
-    branch: { id: r.branch_id, nameEn: r.name_en, nameAr: r.name_ar, cityEn: r.city_en, cityAr: r.city_ar },
+    branch: { id: r.branch_id, nameEn: r.name_en, nameAr: r.name_ar, cityEn: r.city_en, cityAr: r.city_ar, ...(r.pilot_preview ? { pilotPreview: true, mapUrl: r.map_url } : {}) },
     qrCode: r.tracking_id && (r.status === 'awaiting_sample_collection' || r.status === 'registration_completed')
       ? { available: true, svgUrl: `/api/v1/me/registrations/${r.id}/qr.svg`, pngUrl: `/api/v1/me/registrations/${r.id}/qr.png` }
       : { available: false },
@@ -93,7 +97,9 @@ export async function getOwnRegistration(db: Queryable, userId: string, id: stri
   const active = preCollection; // a QR only authorises collection before the sample is taken
   const sample = await db.query<{ collected_at: Date; name_en: string; name_ar: string; city_en: string; city_ar: string }>(
     `SELECT s.collected_at, b.name_en, b.name_ar, b.city_en, b.city_ar
-       FROM samples s JOIN collection_branches b ON b.id = s.branch_id
+       FROM samples s JOIN registrations rr ON rr.id = s.registration_id
+       -- Phase 9 pilot: the customer sees the Wareed branch they chose, never the synthetic test branch.
+       JOIN collection_branches b ON b.id = coalesce(rr.preferred_branch_id, s.branch_id)
       WHERE s.registration_id = $1 AND s.status <> 'rejected'`, [id]);
   // Phase 5: an administrator may move the registration to another branch before collection.
   const transfer = await db.query<{ created_at: Date }>(

@@ -95,6 +95,8 @@ umask 077
     echo "REPORT_STORAGE_QUOTA_MB=2048"
     echo "REPORT_MIN_FREE_DISK_MB=4096"
     echo "CLAMD_HOST=traced-clamav"
+    # Owner instruction (30 Nov 2026): Wareed directory preview for customers; refused in production.
+    echo "PILOT_BRANCH_DIRECTORY=true"
   fi
   # Chain: browser -> Vercel (adds x-traced-proxy-auth) -> Caddy -> API. Two proxy hops.
   echo "TRUSTED_PROXY_HOPS=2"

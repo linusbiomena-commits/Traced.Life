@@ -20,7 +20,7 @@ export async function registrationBody(c: TestClient, overrides: Record<string, 
     relationship,
     patient: { firstName: 'Layla', lastName: 'Al-Harbi', dateOfBirth: yearsAgo(7, 40), gender: 'female' },
     contact: { fullName: 'Fatimah Al-Harbi', phone: '0551234567' },
-    branchId: f.branches[0]!.id,
+    branchId: (f.branches[0] ?? (f as { directory?: { id: string }[] }).directory?.[0])!.id,
     consentDocumentIds: f.consents.filter((d) => types.includes(d.type)).map((d) => d.id),
     ...overrides,
   };

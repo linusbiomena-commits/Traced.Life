@@ -96,9 +96,19 @@ export function meRoutes(deps: Deps) {
     if (forLocale.length < 4) {
       throw new AppError(503, 'CONSENT_NOT_CONFIGURED', 'Registration is not available yet. Please try again later.');
     }
+    // Phase 9 pilot: the Wareed directory preview replaces the operational (synthetic [DEV]) branch list in the
+    // customer UI. Directory branches stay inactive/unauthorised; the server routes orders to test branches.
+    const directory = deps.config.branchDirectory
+      ? (await db.query<{ id: string; name_ar: string; region: string; area_ar: string; map_url: string | null; ref: string }>(
+        `SELECT b.id, b.name_ar, b.city_en AS region, b.city_ar AS area_ar, b.map_url, b.source_ref AS ref
+           FROM collection_branches b JOIN partners p ON p.id = b.partner_id
+          WHERE b.source_ref IS NOT NULL AND p.code = 'WAREED' ORDER BY b.sort_order, b.source_ref`)).rows
+        .map((b) => ({ id: b.id, nameAr: b.name_ar, region: b.region, areaAr: b.area_ar, mapUrl: b.map_url, ref: b.ref }))
+      : null;
     return c.json({
       product: { code: 'traced', sampleType: 'hair', collectionCountry: 'SA' },
-      branches,
+      branches: directory ? [] : branches,
+      ...(directory ? { branchMode: 'directory_preview', directory } : { branchMode: 'operational' }),
       consents: forLocale.map(({ id, type, version, title, body, status }) => ({ id, type, version, title, body, provisional: status !== 'approved' })),
       profile: { email: s.email, fullName: profile.rows[0]?.full_name ?? null, phone: profile.rows[0]?.phone ?? null },
       rules: {

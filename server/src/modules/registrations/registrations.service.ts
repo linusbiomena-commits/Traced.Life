@@ -27,6 +27,26 @@ export const PRE_COLLECTION_STATUSES = ['registration_completed', 'awaiting_samp
 
 const invalid = (code: string, message: string, details?: Record<string, unknown>) => new AppError(422, code, message, details);
 
+/**
+ * The order's operational branch. Normally the active branch the customer chose. In the restricted pilot with
+ * the Wareed directory preview (PILOT_BRANCH_DIRECTORY), the customer may choose a PUBLISHED Wareed branch: it is
+ * kept as the preferred branch only (still inactive and unauthorised for TRACED, never activated here), and the
+ * order is routed to a synthetic test branch of the same broad region so collection stays testable.
+ */
+async function resolveOrderBranch(tx: Queryable, deps: Deps, branchId: string) {
+  const b = (await tx.query<{ id: string; code: string; active: boolean; source_ref: string | null; city_en: string }>(
+    'SELECT id, code, active, source_ref, city_en FROM collection_branches WHERE id = $1', [branchId])).rows[0];
+  if (b && b.source_ref && deps.config.branchDirectory) {
+    const preferred = b.city_en.startsWith('Western') ? 'DEV-JED-01' : b.city_en.startsWith('Eastern') ? 'DEV-DMM-01' : 'DEV-RUH-01';
+    const op = (await tx.query<{ id: string; code: string }>(
+      `SELECT id, code FROM collection_branches WHERE active AND code LIKE 'DEV-%' ORDER BY (code = $1) DESC, sort_order LIMIT 1`, [preferred])).rows[0];
+    if (!op) throw invalid('INVALID_BRANCH', 'Choose an available collection branch.');
+    return { rows: [op], preferredId: b.id as string | null };
+  }
+  if (!b || !b.active) throw invalid('INVALID_BRANCH', 'Choose an available collection branch.');
+  return { rows: [{ id: b.id, code: b.code }], preferredId: null as string | null };
+}
+
 /** Phase 9: database columns for a birth text ('YYYY-MM-DD' = day precision, 'YYYY-MM' = month precision, no day invented). */
 export function birthColumns(text: string): [string | null, number | null, number | null, 'day' | 'month'] {
   if (isBirthMonth(text)) { const [y, m] = text.split('-').map(Number) as [number, number]; return [null, y, m, 'month']; }
@@ -81,8 +101,7 @@ export async function createRegistration(
       return { id: prior.rows[0].id, replayed: true };
     }
 
-    const branch = await tx.query<{ id: string; code: string }>('SELECT id, code FROM collection_branches WHERE id = $1 AND active', [input.branchId]);
-    if (!branch.rows[0]) throw invalid('INVALID_BRANCH', 'Choose an available collection branch.');
+    const branch = await resolveOrderBranch(tx, deps, input.branchId);
 
     await checkConsents(tx, deps, input);
 
@@ -95,10 +114,10 @@ export async function createRegistration(
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO registrations (account_user_id, patient_id, branch_id, contact_full_name, contact_email, contact_phone,
                                   patient_age_months_at_registration, idempotency_key, request_fingerprint,
-                                  tracking_id, tracking_period, tracking_seq, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'awaiting_sample_collection') RETURNING id`,
-      [owner.userId, patientId, input.branchId, input.contact.fullName, owner.email, input.contact.phone, age.totalMonths,
-        idempotencyKey, print, tracking.trackingId, tracking.period, tracking.seq],
+                                  tracking_id, tracking_period, tracking_seq, status, preferred_branch_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'awaiting_sample_collection', $13) RETURNING id`,
+      [owner.userId, patientId, branch.rows[0]!.id, input.contact.fullName, owner.email, input.contact.phone, age.totalMonths,
+        idempotencyKey, print, tracking.trackingId, tracking.period, tracking.seq, branch.preferredId],
     );
     const id = rows[0]!.id;
 
@@ -131,7 +150,7 @@ export async function createRegistration(
       outcome: 'success',
       targetType: 'registration',
       targetId: id,
-      metadata: { relationship: input.relationship, branch: branch.rows[0].code, consents: input.consentDocumentIds.length, trackingId: tracking.trackingId },
+      metadata: { relationship: input.relationship, branch: branch.rows[0]!.code, consents: input.consentDocumentIds.length, trackingId: tracking.trackingId },
     });
     await audit(tx, { ...meta, action: 'qr.issued', outcome: 'success', targetType: 'registration', targetId: id, metadata: { tokenType: 'customer' } });
     return { id, replayed: false };
