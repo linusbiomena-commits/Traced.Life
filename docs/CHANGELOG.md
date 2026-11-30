@@ -1,5 +1,8 @@
 # TRACED: Changelog
 
+## 2026-11-30: Packages 1 + 2A deployed to the pilot
+- Backend `traced-api:f330b42`, migrations 0014–0015 on `traced_preview` only, website `dpl_HFjnXT7zMBFx79cLCt6o4GosVWFH`, ClamAV running (egress network + config fixes in vm_29; vm_33 diagnostics), 83 Wareed branches imported inactive. Journeys 85/85 + 21/21; backup/restore passed; ClamAV ~964 MB RAM, 25 MB scan 2.6 s.
+
 ## 2026-11-30: Phase 9 Package 2A (identifier foundation; built, not deployed)
 - Migration 0015: Customer ID, partners, laboratories, kits/batches/events (opaque QR), external Partner ID and LIS ID tables, kit assignments, new permissions. Customer ID issued at verification; Order ID = tracking ID; Partner ID / LIS ID APIs; admin identifiers view; Wareed directory importer; "Order ID" wording; Customer ID on the dashboard. Tests 353/353, e2e 32/32.
 

@@ -25,7 +25,9 @@ install -d -m 755 /etc/traced/clamav
 cat > /etc/traced/clamav/clamd.conf <<'EOF'
 Foreground yes
 LogTime yes
-LogFile /dev/stdout
+# The image's start-up script waits for this local socket before it reports ready (no LogFile: the
+# image's /dev/stdout is not writable as a log file).
+LocalSocket /tmp/clamd.sock
 TCPSocket 3310
 TCPAddr 0.0.0.0
 # Uploads are at most 25 MB; allow some headroom for the stream framing.
@@ -50,9 +52,14 @@ Requires=docker.service
 Type=oneshot
 RemainAfterExit=yes
 ExecStartPre=-/usr/bin/docker rm -f traced-clamav
-ExecStart=/usr/bin/docker run -d --name traced-clamav --restart unless-stopped --network traced-db \
+# traced-db is the private, internet-less network shared with PostgreSQL and the API (the API reaches clamd
+# there). Signature updates need outbound HTTPS, so ClamAV ALSO joins its own egress-only network; PostgreSQL
+# and the API never join it, and no port is published. No report content leaves: clamd only downloads signatures.
+ExecStartPre=-/usr/bin/docker network create traced-clamav-egress
+ExecStart=/usr/bin/docker run -d --name traced-clamav --restart unless-stopped --network traced-clamav-egress \
   --memory 1536m --memory-swap 1536m --cpus 0.8 \
   -v /etc/traced/clamav/clamd.conf:/etc/clamav/clamd.conf:ro -v /var/lib/traced/clamav-db:/var/lib/clamav $IMAGE
+ExecStart=/usr/bin/docker network connect traced-db traced-clamav
 ExecStop=/usr/bin/docker rm -f traced-clamav
 [Install]
 WantedBy=multi-user.target

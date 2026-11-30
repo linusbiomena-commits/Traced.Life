@@ -18,6 +18,8 @@ Customer registration, secure QR and chain-of-custody platform for TRACED (Linus
 | 5 | Trusted-proxy fix; admin portal (MFA, dashboard, audited search/records, transfers, cancellation, corrections, customer lock, QR, staff, branches, instruction drafts/publish, email monitor, audit viewer, operational CSV); migration 0008 | `phase-5-report.md` |
 
 ## 3. Current phase
+**30 Nov:** Packages 1 + 2A live in the restricted pilot (backend `traced-api:f330b42`, website `dpl_HFjnXT7zMBFx79cLCt6o4GosVWFH`, pilot DB 0001–0015, production 0001–0011).
+
 **Phase 9 Package 2A (30 Nov):** five-identifier foundation (migration 0015) built and tested locally; not deployed (Oracle sign-in blocked). I1–I8 approved.
 
 **Phase 9 identifiers (30 Nov):** five-identifier architecture and expanded role views assessed (`docs/phase-9/identifier-architecture.md`); decisions I1–I8 pending; Package 1 deploy pending Oracle sign-in.

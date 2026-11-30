@@ -16,6 +16,8 @@ Last updated: 2026-11-28 (Phase 8: restricted pilot live; final UAT passed).
 | 8 | Production infrastructure and deployment | Oracle server + DB (8A/8B) done; **8C restricted preview live**: HTTPS API, Resend, jobs, monitoring, Vercel preview (proxy secret pending); production switch after the release gate | `docs/deploy/phase-8c-report.md`, `oci-hosting-report.md` |
 
 ## Current phase
+**30 Nov:** Packages 1 + 2A deployed to the restricted pilot (`f330b42`, `dpl_HFjnXT7zMBFx79cLCt6o4GosVWFH`), verified 85/85 + 21/21. Next: Package 2B kit inventory.
+
 **Phase 9 Package 2A (30 Nov):** identifier foundation built and tested locally (353/353, e2e 32/32); deploy with Package 1 once the Oracle sign-in works. Next: 2B kit inventory.
 
 **Phase 9 Package 1 (29 Nov):** lab PDF upload + encrypted pilot storage + validation + scan + admin status built and tested locally (345/345, e2e 32/32), pushed `dadec2a`; pilot deploy next.
