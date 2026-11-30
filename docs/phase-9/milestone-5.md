@@ -127,6 +127,14 @@ They cover:
 - Release refusal after a required consent withdrawal. The code path reuses the Milestone 4 `consentState` check, which is tested for laboratory processing.
 - Personalisation and release through the browser forms. Covered by the API tests and the pilot journey only.
 
+## 6a. Pilot deployment (30 Nov)
+
+- Backend `traced-api:462c92a`; migration 0022 on `traced_preview` only; `vm_36` switch on.
+- Website `dpl_HLcmgy2MUYt6XkeK5SU6tmCfBUd2`; gate verified.
+- Journeys: `vm_13` 167/167 on the re-run. The first run was 161/167 because of a journey bug: an authenticator step was reused, and the app correctly refused it. `vm_28` 21/21.
+- Note: a release attempt that is refused for unmet conditions still uses up that authenticator code (replay protection), so the user waits for the next code.
+- Manual live check on www not yet done (needs the owner's pilot password).
+
 ## 7. Open decisions and approvals (unchanged requirements)
 
 **Clinical release policy, needed before any real report:**

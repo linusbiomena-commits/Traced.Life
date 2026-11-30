@@ -1,5 +1,8 @@
 # TRACED: Changelog
 
+## 2026-11-30: Milestone 5 deployed to the pilot
+- Backend `traced-api:462c92a`, migration 0022 on `traced_preview` only, `PILOT_REPORT_RELEASE` on (vm_36), website `dpl_HLcmgy2MUYt6XkeK5SU6tmCfBUd2`. Journeys 167/167 (re-run after a journey fix) + 21/21; resources stable.
+
 ## 2026-11-30: Milestone 5 (local)
 - Migration 0022. LinusBio MENA QA review, physician routing (under 18; laboratory flags; missing flags), local personalisation upload (approved cover template, human-reviewed Arabic summary, clean scan mandatory), authorised release with a fresh code, revocation and replacement.
 - Customer My Reports (EN/AR) and a report-ready email after release only. Partner report viewer/downloader roles; the laboratory 'report available' action is retired under `PILOT_REPORT_RELEASE`.

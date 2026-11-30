@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-11-30 (Account 2), Milestone 5 (report review, physician review, personalisation, authorised release, My Reports, report-ready email, partner viewing) BUILT and tested locally: migration 0022, `npm test` 418/418, e2e 33/33. Pilot deploy waits for the Oracle sign-in. Pilot still `traced-api:67caff3` / `dpl_GKGFnKwDiJ9WRZiVh7bQHXYe2po9`; `traced_preview` 0001–0021 (0022 pending); production 0001–0011 untouched.
+**Last updated:** 2026-11-30 (Account 2), Milestone 5 DEPLOYED to the restricted pilot: backend `traced-api:462c92a` (`PILOT_REPORT_RELEASE` on), website `dpl_HLcmgy2MUYt6XkeK5SU6tmCfBUd2`, `traced_preview` 0001–0022, production 0001–0011 untouched; journeys 167/167 (re-run) + 21/21; `npm test` 418/418, e2e 33/33. Next: Milestone 6.
 
 | Item | State |
 |---|---|
@@ -56,6 +56,20 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**30 Nov (Milestone 5 DEPLOYED to the restricted pilot, Account 2, owner-authorised):**
+- **Backup:** `db/preview/traced_preview-20261130T181239Z.dump.gpg` (59 entries, sha256 ce5474e1…).
+- **Migration:** `vm_02 <vault> 462c92a traced_preview` applied **0022** (re-run applied 0; roles re-applied).
+- **Backend:** `traced-api:462c92a` (rollback `vm_23_preview_set_ref.sh 67caff3`). `vm_36` turned `PILOT_REPORT_RELEASE=true` on.
+- **Website:** `dpl_HLcmgy2MUYt6XkeK5SU6tmCfBUd2` on www (rollback `dpl_GKGFnKwDiJ9WRZiVh7bQHXYe2po9`).
+- **Gate verified:** new pages 303; portal JS and API 401 without the pilot cookie; public landing 200.
+- **Live journeys:**
+  - `vm_13` first run **161/167**: the journey's own "release before review" check used the next authenticator step, so the real release reused a claimed code (correct replay protection, journey bug). Journey fixed (`1e13048`, waits for a fresh step); re-run **167/167** (23 new M5 checks).
+  - `vm_28` **21/21**.
+- **Resources (`vm_31`):** 1.85 GB of 3.9 GB used, disk 22%, API 72 ms.
+- **Databases:** `traced_preview` 0001–0022; production `traced` 0001–0011 untouched.
+- **Not done:** manual live browser check of the new pages on www (needs the owner's pilot password).
+- **Next:** Milestone 6 (final testing, security, production readiness); clinical release policy and consent C4 amendment decisions (`docs/phase-9/milestone-5.md` §7).
+
 **30 Nov (Account 2 checkpoint + Milestone 5 BUILT and tested locally; pilot deploy waits for the owner's Oracle sign-in):**
 - **Account switch** (Account 1 → Account 2, 30 Nov 20:16 Riyadh): checkpoint verified. Branch `feature/traced-portal` at `7be9c2b`, clean, in sync. Migrations 0001–0021 in the repo. Handover docs read. `../Traced Website (manual testing)` is an old detached checkout (`dee1101`), not used.
 - **Milestone 5** (report review, physician review, local personalisation, authorised release, My Reports, report-ready email, partner viewing): details in `docs/phase-9/milestone-5.md`.
