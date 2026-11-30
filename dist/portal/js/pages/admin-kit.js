@@ -7,6 +7,83 @@ import { adminPage, card, control, dl, select, table, textarea } from './admin-c
 import { branchName, kitBadge, kitStatus, ltr, when } from './kit-common.js';
 
 /**
+ * K3 (owner approval 1 Dec 2026): central Kit Details. Everything linked to this permanent Kit ID in one place,
+ * shown according to the administrator's permissions (full names only with registration.read_full, audit entries
+ * only with audit.read). Consent choices, questionnaire answers and report contents are never shown here.
+ */
+function kitDetailsView(d, k) {
+  if (!d) return null;
+  const yes = (v) => (v ? t('admin.yes') : t('admin.no'));
+  const ind = (v) => (v == null ? '–' : t(`kd.ind.${v}`) === `kd.ind.${v}` ? String(v) : t(`kd.ind.${v}`));
+  const overview = card(t('kd.overview'), h('div', { class: 'p-row' },
+    h('img', { src: `/api/v1/admin/kits/${k.id}/qr.png`, alt: t('kd.qrAlt', { kit: k.kitId }), width: 120, height: 120, class: 'p-kd-qr' }),
+    dl([
+      [t('kit.kitId'), ltr(k.kitId)], [t('kd.product'), 'TRACED'], [t('admin.col.status'), kitBadge(k.status)],
+      [t('kd.responsible'), k.branch ? `${k.partner ? k.partner.code + ' · ' : ''}${branchName(k.branch)}` : (k.partner ? k.partner.code : t('kd.lifeSciences'))],
+      [t('kit.created'), when(k.createdAt)], [t('kd.statusChanged'), when(k.statusChangedAt)],
+    ])));
+
+  const orderCards = d.orders.map((o) => card(`${t('kd.order')} ${o.identifiers.orderId}`, h('div', { class: 'p-stack' },
+    o.link && o.link.releasedAt ? alertBox('info', null, t('kd.linkReleased', { at: when(o.link.releasedAt), reason: o.link.releaseReason || '' })) : null,
+    h('h3', { class: 'p-h3' }, t('kd.identifiers')),
+    dl([
+      [t('kit.kitId'), ltr(o.identifiers.kitId)], [t('admin.ids.customerId'), ltr(o.identifiers.customerId)], [t('admin.ids.orderId'), h('a', { href: pageUrl('admin-registration', { id: o.registrationId }), class: 'p-ltr', dir: 'ltr' }, o.identifiers.orderId)],
+      [t('admin.ids.partnerRef'), ltr(o.identifiers.partnerId)], [t('admin.ids.lisId'), ltr(o.identifiers.lisId)],
+      [t('kd.product'), 'TRACED'], [t('admin.col.status'), t(`status.${o.orderStatus}`)], [t('kd.orderedAt'), when(o.orderedAt)],
+      [t('orders.method'), t(`orders.method.${o.collectionMethod}`)], [t('kit.partner'), o.partner ? `${o.partner.code} · ${o.partner.name}` : '–'], [t('admin.col.branch'), `${o.branch.code} · ${o.branch.name}`],
+      o.link ? [t('kit.linkedAt'), `${when(o.link.assignedAt)} · ${o.link.assignedBy || ''}${o.link.replacesEarlierLink ? ` · ${t('kd.replacement')}` : ''}`] : null,
+    ]),
+    h('h3', { class: 'p-h3' }, t('kd.customer')),
+    dl([
+      [t('kd.relationship'), t(`kd.rel.${o.patient.relationship}`)],
+      o.patient.firstName ? [t('detail.name'), `${o.patient.firstName} ${o.patient.lastName}`] : [t('admin.ids.initials'), o.patient.initials],
+      [t('staff.age'), o.patient.age ? String(o.patient.age.years) : '–'], [t('staff.gender'), o.patient.gender ? t(`reg.gender.${o.patient.gender}`) : '–'],
+      o.patient.birth ? [t('kd.birth'), o.patient.birth] : null,
+      o.representative ? [t('kd.representative'), o.representative.restricted ? t('kd.restricted') : `${o.representative.name}${o.representative.mobile ? ` · ${o.representative.mobile}` : ''}`] : null,
+    ]),
+    h('h3', { class: 'p-h3' }, t('kd.status')),
+    dl([
+      [t('m4.mandatory'), o.indicators.mandatoryConsent.total ? `${o.indicators.mandatoryConsent.given}/${o.indicators.mandatoryConsent.total} · ${ind(o.indicators.mandatoryConsent.status)}` : ind(o.indicators.mandatoryConsent.status)],
+      [t('m4.requiredQ'), ind(o.indicators.requiredQuestionnaire)], [t('m4.residenceQ'), ind(o.indicators.residenceSection)], [t('m4.optionalQ'), ind(o.indicators.optionalQuestionnaire)],
+      [t('m4.identity'), o.identityVerification.patient ? `${ind(o.identityVerification.patient.status)} · ${when(o.identityVerification.patient.at)}` : '–'],
+      [t('m4.guardianVer'), o.identityVerification.guardian ? `${ind(o.identityVerification.guardian.status)} · ${when(o.identityVerification.guardian.at)}` : ind(o.indicators.guardianVerification)],
+      [t('pay.status'), t(`pay.s.${o.payment.status}`)], [t('m4.collectionElig'), yes(o.collection.eligible)],
+      o.homeVisit ? [t('hv.appointment'), o.homeVisit.appointmentAt ? when(o.homeVisit.appointmentAt) : t(`hv.status.${o.homeVisit.status}`)] : null,
+    ]))));
+
+  const sampleCards = d.samples.map((s) => card(`${t('label.sampleId')} ${s.sampleId}`, h('div', { class: 'p-stack' },
+    h('h3', { class: 'p-h3' }, t('kd.collection')),
+    dl([
+      [t('label.sampleId'), ltr(s.sampleId)], [t('staff.sampleType'), t('staff.sampleHair')], [t('admin.col.status'), t(`admin.sampleStatus.${s.status}`)],
+      [t('kd.collectedAt'), when(s.collectedAt)], [t('kd.collectedBy'), ltr(s.collectedBy)], [t('admin.col.branch'), `${s.branch.code} · ${s.branch.name}`],
+      [t('kd.mode'), t(`kd.mode.${s.collectionMode}`)], [t('m4.area.label'), s.collectionArea ? t(`m4.area.${s.collectionArea}`) : '–'],
+    ]),
+    h('h3', { class: 'p-h3' }, t('kd.laboratory')),
+    dl([
+      [t('kd.lab'), s.laboratory ? `${s.laboratory.code} · ${s.laboratory.name}` : t('kd.notRouted')], [t('admin.ids.lisId'), ltr(s.lisId)],
+      [t('kd.receivedAt'), s.receipt ? `${when(s.receipt.at)} · ${s.receipt.by || ''}` : '–'], [t('kd.condition'), s.receipt?.condition ? t(`kd.cond.${s.receipt.condition}`) : '–'],
+      s.rejection ? [t('kd.rejected'), `${when(s.rejection.at)} · ${s.rejection.reason || ''}`] : null,
+    ]),
+    h('h3', { class: 'p-h3' }, t('kd.reports')),
+    s.reports.length ? table([t('kd.reportVersion'), t('kd.file'), t('kd.review'), t('kd.uploaded'), t('kd.qa'), t('kd.released'), t('kd.revoked')],
+      s.reports.map((r) => [`v${r.version}`, `${t(`report.status.${r.fileStatus}`)} · ${r.scanStatus}`, r.reviewState ? t(`kd.state.${r.reviewState}`) : '–',
+        `${when(r.uploadedAt)} · ${r.uploadedBy || ''}`, r.qaAt ? `${when(r.qaAt)} · ${r.qaBy || ''}` : '–', r.releasedAt ? `${when(r.releasedAt)} · ${r.releasedBy || ''}` : '–',
+        r.revokedAt || r.fileStatus === 'revoked' ? `${r.revokedAt ? when(r.revokedAt) : ''} ${r.revokeReason || ''}` : '–']), { caption: t('kd.reports') })
+      : h('p', { class: 'p-muted p-small' }, t('kd.noReports')))));
+
+  const timeline = card(t('kd.timeline'), d.timeline.length
+    ? table([t('admin.col.time'), t('kd.kind'), t('kit.event'), t('kd.change'), t('kd.ref'), t('kit.by'), t('admin.col.reason')],
+      d.timeline.map((e) => [when(e.at), t(`kd.kind.${e.kind}`), e.event, `${e.from || '–'} → ${e.to || '–'}`, ltr(e.ref), e.by ? `${e.by}${e.role ? ` (${e.role})` : ''}` : (e.role || '–'), e.reason || '–']), { caption: t('kd.timeline') })
+    : h('p', { class: 'p-muted p-small' }, '–'));
+  const audit = d.audit ? card(t('kd.audit'), d.audit.length
+    ? table([t('admin.col.time'), t('kd.action'), t('kd.outcome'), t('kit.by')], d.audit.map((a) => [when(a.at), a.action, a.outcome, a.by ? `${a.by}${a.role ? ` (${a.role})` : ''}` : (a.role || '–')]), { caption: t('kd.audit') })
+    : h('p', { class: 'p-muted p-small' }, '–')) : card(t('kd.audit'), h('p', { class: 'p-muted p-small' }, t('kd.auditNoPermission')));
+  // With no order, the linked-orders card below already says so (no duplicate notice here).
+  return [overview, ...orderCards, ...sampleCards, timeline, audit,
+    h('p', { class: 'p-muted p-small' }, d.permissions.fullIdentity ? t('kd.fullNote') : t('kd.initialsNote'))];
+}
+
+/**
  * The complete kit record for administrators (kit.manage): inventory, history, label prints and, once the
  * kit is linked to an order, the linked identifiers. Patient details stay on the (audited) order page;
  * here only initials appear. Shared by the kit page and the kit scanner.
@@ -78,6 +155,7 @@ export function kitRecordView(rec, onChanged) {
       h('div', { class: 'p-actions' },
         h('a', { class: 'p-btn p-btn--ghost', href: pageUrl('admin-kit-labels', { ids: k.id }) }, t('kit.printLabel')),
         h('a', { class: 'p-btn p-btn--ghost', href: `/api/v1/admin/kits/${k.id}/qr.png?download=1` }, t('kit.downloadQr')))),
+    ...(rec.details ? kitDetailsView(rec.details, k) : []),
     card(t('kit.ordersTitle'), orders),
     card(t('kit.samplesTitle'), samples, h('p', { class: 'p-small p-muted' }, t('kit.laterPackages'))),
     card(t('kit.historyTitle'), history),

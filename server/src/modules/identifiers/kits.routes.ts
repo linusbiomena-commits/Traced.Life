@@ -1,3 +1,4 @@
+import { kitDetails } from './kit-details.ts';
 import { kitLabelsPdf } from './label-pdf.ts';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -24,6 +25,10 @@ const reason = z.string().trim().min(5).max(500);
 const date = z.iso.date().optional();
 
 /** LinusBio MENA administrators (kit.manage): generation, labels, allocation, dispatch, status, scan. */
+/** K3: what a Kit Details view disclosed (for the audit entry). */
+const kitDetailsFields = (d: { permissions: { fullIdentity: boolean; audit: boolean } }) =>
+  ['kit.record', 'order.identifiers', 'order.indicators', 'sample.custody', 'report.status', ...(d.permissions.fullIdentity ? ['patient.name', 'patient.birth', 'representative.contact'] : ['patient.initials']), ...(d.permissions.audit ? ['audit.entries'] : [])];
+
 export function adminKitRoutes(deps: Deps) {
   const r = new Hono<AppEnv>();
   const { db } = deps;
@@ -123,15 +128,19 @@ export function adminKitRoutes(deps: Deps) {
     const { code } = await parseBody(c, z.strictObject({ code: z.string().trim().min(1).max(300) }));
     await limit(c, 'scan', 600);
     const out = await scanKit(db, deps, code);
-    await audit(db, { ...actorFrom(c), action: 'kit.viewed', outcome: 'success', targetType: 'kit', targetId: out.kit.id, metadata: { identifiedBy: out.kit.identifiedBy } });
-    return c.json(out.record);
+    // K3: the central Kit Details (everything linked to this Kit ID, by permission) comes with the record.
+    const details = await kitDetails(db, c.get('session')!, out.kit.id, out.record.kit.kitId);
+    await audit(db, { ...actorFrom(c), action: 'kit.viewed', outcome: 'success', targetType: 'kit', targetId: out.kit.id, fieldsAccessed: kitDetailsFields(details),
+      metadata: { identifiedBy: out.kit.identifiedBy, kitId: out.record.kit.kitId } });
+    return c.json({ ...out.record, details });
   });
 
   r.get('/kits/:id', manage, async (c) => {
     const id = idParam(c);
     const rec = await kitRecord(db, id);
-    await audit(db, { ...actorFrom(c), action: 'kit.viewed', outcome: 'success', targetType: 'kit', targetId: id });
-    return c.json(rec);
+    const details = await kitDetails(db, c.get('session')!, id, rec.kit.kitId); // K3
+    await audit(db, { ...actorFrom(c), action: 'kit.viewed', outcome: 'success', targetType: 'kit', targetId: id, fieldsAccessed: kitDetailsFields(details), metadata: { kitId: rec.kit.kitId } });
+    return c.json({ ...rec, details });
   });
 
   for (const fmt of ['png', 'svg'] as const) {
