@@ -230,7 +230,8 @@ export async function approveQa(deps: Deps, actor: SessionInfo, reportFileId: st
     await tx.query('SELECT 1 FROM registrations WHERE id = (SELECT registration_id FROM report_files WHERE id = $1) FOR UPDATE', [reportFileId]);
     const ctx = await loadContext(tx, reportFileId, true);
     expectState(ctx, ['under_review']);
-    if (input.confirmKitId.trim().toUpperCase() !== ctx.lab.kit_id) {
+    // The report's Kit ID, the permanent kit code or the sample ID of the same sample (UAT fix, 30 Nov 2026).
+    if (![ctx.lab.kit_id, ctx.sample.kit_code, ctx.sample.sample_code].filter(Boolean).includes(input.confirmKitId.trim().toUpperCase())) {
       await audit(tx, { ...meta, action: 'report.review_kit_mismatch', outcome: 'failure', targetType: 'report', targetId: reportFileId });
       throw new AppError(422, 'KIT_ID_MISMATCH', 'The Kit ID you typed does not match the Kit ID of this report.');
     }

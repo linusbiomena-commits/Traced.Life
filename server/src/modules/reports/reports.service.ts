@@ -84,13 +84,19 @@ async function expireSessions(deps: Deps, store: ReportStore) {
   await store.sweepTmp(2 * 3600 * 1000);
 }
 
-type SampleForUpload = { id: string; registration_id: string; sample_code: string; kit_id: string | null; status: string; collected_day: string };
+type SampleForUpload = { id: string; registration_id: string; sample_code: string; kit_id: string | null; kit_code: string | null; status: string; collected_day: string };
 async function sampleForUpload(db: Queryable, sampleId: string): Promise<SampleForUpload> {
-  const { rows } = await db.query<SampleForUpload>(`SELECT id, registration_id, sample_code, kit_id, status, (collected_at AT TIME ZONE 'Asia/Riyadh')::date::text AS collected_day FROM samples WHERE id = $1`, [sampleId]);
+  const { rows } = await db.query<SampleForUpload>(
+    `SELECT s.id, s.registration_id, s.sample_code, s.kit_id, k.kit_code, s.status, (s.collected_at AT TIME ZONE 'Asia/Riyadh')::date::text AS collected_day
+       FROM samples s LEFT JOIN kits k ON k.id = s.kit_ref WHERE s.id = $1`, [sampleId]);
   if (!rows[0]) throw Errors.notFound();
   return rows[0];
 }
-const effectiveKit = (s: { kit_id: string | null; sample_code: string }) => s.kit_id ?? s.sample_code;
+// UAT fix (30 Nov 2026): the laboratory sees the PERMANENT Kit ID (TRC-SA-00001) on kit-linked samples, so that is the
+// Kit ID the report carries and the one the operator confirms. The sample ID stays accepted (historical samples and
+// samples without a permanent kit), so nothing that worked before is refused.
+const effectiveKit = (s: { kit_id: string | null; kit_code?: string | null; sample_code: string }) => s.kit_id ?? s.kit_code ?? s.sample_code;
+const acceptedKitIds = (s: { kit_id: string | null; kit_code?: string | null; sample_code: string }) => [s.kit_id, s.kit_code, s.sample_code].filter((x): x is string => Boolean(x));
 
 export type UploadInput = {
   sampleId: string; confirmKitId: string; labTestId: string; reportDate: string; physicianReviewRequired: boolean | null; toxicHigh: boolean | null;
@@ -106,7 +112,7 @@ export async function createUpload(deps: Deps, actor: SessionInfo, input: Upload
   if (!UPLOADABLE.includes(s.status)) {
     throw new AppError(409, 'REPORT_NOT_ALLOWED', 'A report can be uploaded only after the analysis is marked complete.', { currentStatus: s.status });
   }
-  if (input.confirmKitId.trim().toUpperCase() !== effectiveKit(s)) {
+  if (!acceptedKitIds(s).includes(input.confirmKitId.trim().toUpperCase())) {
     await audit(deps.db, { ...meta, action: 'report.kit_mismatch', outcome: 'failure', targetType: 'sample', targetId: s.id });
     throw new AppError(422, 'KIT_ID_MISMATCH', 'The Kit ID you typed does not match this sample.');
   }

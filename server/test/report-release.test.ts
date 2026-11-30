@@ -334,6 +334,28 @@ describe('corrections, unsafe files, replacement and revocation', () => {
   });
 });
 
+describe('permanent Kit ID (UAT fix, 30 Nov 2026)', () => {
+  it('the laboratory and QA confirm the permanent Kit ID shown on screen; the sample ID stays accepted', async () => {
+    const o = await analysed(adult('Kits', 'Permanent'));
+    const b = await admin.c.post('/admin/kits/batches', { quantity: 1, note: 'UAT kit-id regression' });
+    const kit = (await t.db.query<{ id: string; kit_code: string }>('SELECT id, kit_code FROM kits WHERE batch_id = $1', [b.body.batchId])).rows[0]!;
+    await t.db.query('UPDATE samples SET kit_ref = $2 WHERE id = $1', [o.sample.id, kit.id]); // test shortcut for a kit-linked sample
+    const file = makePdf();
+    const start = await lab.c.post('/lab/reports/uploads', { sampleId: o.sample.id, confirmKitId: kit.kit_code, labTestId: 'LB000149EXP', reportDate: today(), physicianReviewRequired: false, toxicHigh: false,
+      fileName: 'coded-report.pdf', sizeBytes: file.length, sha256: sha(file) });
+    expect(start.status, JSON.stringify(start.body)).toBe(201);
+    await chunks(lab.c, '/lab/reports/uploads', start.body.uploadId, file, start.body.chunkCount);
+    const rep = (await lab.c.post(`/lab/reports/uploads/${start.body.uploadId}/complete`)).body.report;
+    expect((await t.db.query('SELECT kit_id FROM report_files WHERE id = $1', [rep.id])).rows[0].kit_id).toBe(kit.kit_code);
+    await reviewer.c.post(`/admin/report-review/${rep.id}/start`);
+    expect((await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.sampleId, associationVerified: true })).status).toBe(200);
+    // A Kit ID from another sample is still refused.
+    const o2 = await analysed(adult('Other', 'Sample'));
+    expect((await lab.c.post('/lab/reports/uploads', { sampleId: o2.sample.id, confirmKitId: kit.kit_code, labTestId: 'LB000149EXP', reportDate: today(), physicianReviewRequired: false, toxicHigh: false,
+      fileName: 'coded-report.pdf', sizeBytes: file.length, sha256: sha(file) })).body.error.code).toBe('KIT_ID_MISMATCH');
+  });
+});
+
 describe('who can see what', () => {
   it('laboratory, collection staff and ordinary admins never open reports; partners only for assigned branches, download separately', async () => {
     const o = await analysed(adult('Amal', 'Ghamdi'));
