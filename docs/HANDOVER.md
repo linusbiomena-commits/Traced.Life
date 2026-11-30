@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-11-30, Package 2B (kit inventory) + Wareed directory preview DEPLOYED to the restricted pilot: backend `traced-api:16c3d5c`, website `dpl_GX4UfQCTzC7uLJQNg6o1kPW9jNjV`, `traced_preview` 0001–0017, production `traced` 0001–0011 (untouched); journeys 98/98 + 21/21.
+**Last updated:** 2026-11-30, Milestone 2 consent pack draft r1 + questionnaire DEPLOYED to the restricted pilot: backend `traced-api:952397a`, website `dpl_7jsT8e7yPsgTxpHPUcsRNPZ3gP2A`, `traced_preview` 0001–0018, production `traced` 0001–0011 (untouched); journeys 101/101 + 21/21.
 
 | Item | State |
 |---|---|
@@ -56,6 +56,17 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**30 Nov (Milestone 2 consent pack draft r1 + questionnaire DEPLOYED to the restricted pilot; owner-authorised):**
+- **Rollback checkpoints:** backend `traced-api:16c3d5c`, website `dpl_GX4UfQCTzC7uLJQNg6o1kPW9jNjV`. Pilot backup `db/preview/traced_preview-20261130T110443Z.dump.gpg` (49 entries, sha256 ac4b5b5c…).
+- **Migration (pilot only):** `vm_02 <vault> 952397a traced_preview` applied **0018** (re-run 0 applied; roles re-applied). `traced_preview` 0001–0018; production `traced` 0001–0011 (untouched, re-checked in the backup output).
+- **Backend:** `traced-api:952397a` (healthy). `vm_35`: PILOT_CONSENT_PACK=true (with PILOT_REGISTRATION_PHASE9, PILOT_REPORTS, PILOT_BRANCH_DIRECTORY).
+- **Website:** Vercel production `dpl_7jsT8e7yPsgTxpHPUcsRNPZ3gP2A` (www.tracedmena.life). Gate verified: portal pages 303 to the pilot access page; `/portal/js/pages/consent-pack.js`, `/api/v1/health`, `/api/v1/me/consent-pack` 401 without the pilot cookie; `/ar/traced/` 200.
+- **Live verification:** `vm_13` **101/101** (+3 M2 pack checks: draft 1.0-r1 served with C1–C4, O1–O3, declaration 1/2/4 and Gender wording; signed consent stored with Customer ID, Order ID and evidence hash, collection waiting for section 1; section 1 saved and order eligible). The first run reported 100/101 because the check also scanned the change history, which quotes the old wording; check fixed in `cdfb955`, re-run 101/101. `vm_28` **21/21**.
+- **Resources (`vm_31`):** memory 1.85 GB used of 3.9 GB (~2.05 GB available); API 155 MB, ClamAV 964 MB idle; API health 58 ms, PostgreSQL 87 ms baseline. No change needed.
+- **Not verified in a real browser on www** (needs the pilot password, which the owner types); the same screens were checked by hand on localhost.
+- **Rollback:** `vm_23_preview_set_ref.sh 16c3d5c` + remove the PILOT_CONSENT_PACK line (0018 is additive; the old image ignores it); website `dpl_GX4UfQCTzC7uLJQNg6o1kPW9jNjV`.
+- **Open decisions:** see `docs/phase-9/consent-pack-r1.md` (accuracy interpretation / C3 kept, Gender wording sign-off, public privacy page, placeholders, full date of birth). **Next:** Milestone 3 (My Orders, order confirmation email, partner kit linking, order-level consent checks).
+
 **30 Nov (Milestone 2: consent pack LBM-TRC-CON-001 draft r1 + Part C questionnaire, BUILT and tested locally):**
 - **Source:** owner's PDF v1.0 (sha256 `6e78b0ad…f6df400658`, 15 pages, not in the repo). Exact EN/AR transcription in `server/src/content/consent-pack/lbm-trc-con-001-v1.0-r1.ts`; details, flagged items and Arabic passages to confirm: `docs/phase-9/consent-pack-r1.md`.
 - **Draft r1 changes (proposed, need written confirmation):** r1-1 "Sex at birth" → "Gender"/"الجنس" (DPO + Medical Director); r1-2 Declaration item 3 (accuracy) removed, items keep numbers 1, 2, 4 (legal). **C3 (US transfer) kept**: it is the third required consent but not about accuracy; if the owner meant C3 it will be retired, never renumbered.

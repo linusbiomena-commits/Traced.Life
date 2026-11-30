@@ -1,5 +1,8 @@
 # TRACED: Changelog
 
+## 2026-11-30: Consent pack draft r1 + questionnaire deployed to the pilot
+- Backend `traced-api:952397a`, migration 0018 on `traced_preview` only, website `dpl_7jsT8e7yPsgTxpHPUcsRNPZ3gP2A`, PILOT_CONSENT_PACK on. Journeys 101/101 + 21/21; resources stable.
+
 ## 2026-11-30: Milestone 2 consent pack draft r1 + questionnaire (local)
 - Consent pack LBM-TRC-CON-001 1.0-r1 (DRAFT: Gender wording, declaration item 3 removed; C3 kept) with signed order consents, withdrawal, encrypted Part C questionnaire and collection eligibility; migration 0018; `PILOT_CONSENT_PACK` (pilot only). Tests 375/375.
 
