@@ -343,7 +343,11 @@ async function main() {
   const r2 = (await staff.c.post(`/staff/collection-sessions/${v2.collectionSessionId}/identity/dev`, { outcome: 'verified' })).body;
   const guardianOk = (sid) => staff.c.post(`/staff/collection-sessions/${sid}/identity/check`, { subject: 'guardian', documentType: 'national_id', photoMatches: true, fullName: 'Preview Parent', relationshipConfirmed: true });
   if (pack) { await staff.c.post(`/staff/collection-sessions/${v2.collectionSessionId}/kit`, { code: globalThis.__kitB.qr }); await guardianOk(v2.collectionSessionId); }
-  const col2 = await staff.c.post(`/staff/collection-sessions/${v2.collectionSessionId}/collect`, { instructionsId: r2.collectionInstructions.id, checklist: r2.collectionInstructions.checklist.map((i) => i.id), ...(pack ? { collectionArea: 'other' } : {}) });
+  if (pack) {
+    const noNote = await staff.c.post(`/staff/collection-sessions/${v2.collectionSessionId}/collect`, { instructionsId: r2.collectionInstructions.id, checklist: r2.collectionInstructions.checklist.map((i) => i.id), collectionArea: 'other' });
+    ok('M4c area "Other" needs an explanation', noNote.body?.error?.code === 'COLLECTION_AREA_NOTE_REQUIRED');
+  }
+  const col2 = await staff.c.post(`/staff/collection-sessions/${v2.collectionSessionId}/collect`, { instructionsId: r2.collectionInstructions.id, checklist: r2.collectionInstructions.checklist.map((i) => i.id), ...(pack ? { collectionArea: 'other', collectionAreaNote: 'Nape, scalp end marked (synthetic)' } : {}) });
   const s2 = col2.body.collection.sample.id; const sc2 = qrText((await staff.c.get(`/staff/samples/${s2}/qr.png`)).buf);
   await act(staff.c, 'staff', sc2, 'package', 'collected'); await act(staff.c, 'staff', sc2, 'ready_for_dispatch', 'packaged');
   await act(staff.c, 'staff', sc2, 'dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: `PREVIEW2-${RUN}` });

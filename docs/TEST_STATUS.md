@@ -30,7 +30,7 @@ Last updated: **2026-11-29**, Phase 9 D12 pilot deploy (earlier: 28 Nov final pi
 | Backup/restore drill | `npm run drill:backup` | pass; `docs/backup/drill-results.md` |
 
 ## Latest (2026-11-30, Milestone 4 corrections)
-- typecheck clean; `npm test` **408/408** (new `questionnaire-in-order.test.ts` 17/17); `check:portal` pass; browser EN + AR journeys on localhost (synthetic). Live journeys not yet re-run for this change.
+- typecheck clean; `npm test` **408/408** (new `questionnaire-in-order.test.ts` 17/17); `check:portal` pass; browser EN + AR journeys on localhost (synthetic). Live on the pilot: `vm_13` 133/133, `vm_28` 21/21.
 
 ## Suites
 | File | Area |

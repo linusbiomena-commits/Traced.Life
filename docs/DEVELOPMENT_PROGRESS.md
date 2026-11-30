@@ -53,7 +53,7 @@ Last updated: 2026-11-28 (Phase 8: restricted pilot live; final UAT passed).
 Phase 8: Oracle server and database live (27 Nov). Next: API + HTTPS + Vercel integration once decisions D-A…D-H arrive; launch target 1 Dec 2026.
 
 ## In progress
-- **Milestone 4 corrections** (30 Nov): built + tested locally (questionnaire and residence in the wizard, server-required); pilot deploy pending Oracle sign-in. See `docs/phase-9/milestone-4-corrections.md`.
+- **Milestone 4 corrections** (30 Nov): DEPLOYED to the restricted pilot (`67caff3`, `dpl_GKGFnKwD`; journeys 133/133 + 21/21). Next: Milestone 5. See `docs/phase-9/milestone-4-corrections.md`.
 Nothing in progress.
 
 ## Remaining before production (beyond Phases 5–8)

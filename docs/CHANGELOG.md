@@ -1,5 +1,8 @@
 # TRACED: Changelog
 
+## 2026-11-30: Milestone 4 corrections deployed to the pilot
+- Backend `traced-api:67caff3`, migration 0021 on `traced_preview` only, website `dpl_GKGFnKwDiJ9WRZiVh7bQHXYe2po9`. Journeys 133/133 + 21/21; resources stable.
+
 ## 2026-11-30: Milestone 4 corrections (local)
 - Customer questionnaire (section 1 + current residential location) and optional Q1–Q10 inside the order wizard, required by the server at order creation (QUESTIONNAIRE_REQUIRED); privacy notice first; numbered headings; customer draft banner removed; encrypted server-side order drafts; 48 h staff reassessment; area 'Other' note; lab sees residence country/region/city (district restricted). Pack revision 1.0-r2; migration 0021; geo dataset sa-geo-2026-11-30.1. Tests 408/408.
 
