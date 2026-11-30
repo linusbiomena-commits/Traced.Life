@@ -18,7 +18,7 @@ Customer registration, secure QR and chain-of-custody platform for TRACED (Linus
 | 5 | Trusted-proxy fix; admin portal (MFA, dashboard, audited search/records, transfers, cancellation, corrections, customer lock, QR, staff, branches, instruction drafts/publish, email monitor, audit viewer, operational CSV); migration 0008 | `phase-5-report.md` |
 
 ## 3. Current phase
-**30 Nov (latest, Account 2):** Milestone 6 readiness work. Readiness matrix, approval register, security assessment, runbook and checklists in `docs/milestone-6/`. Not ready for production: approvals and physical tests outstanding.
+**30 Nov (latest, Account 2):** Milestone 6 DEPLOYED (`traced-api:d6c53d0`, `dpl_AYeSV2R2n6191qn19TJGJPs4nncK`; journeys 169/169 + 21/21). Milestone 6 readiness work. Readiness matrix, approval register, security assessment, runbook and checklists in `docs/milestone-6/`. Not ready for production: approvals and physical tests outstanding.
 
 **30 Nov (latest, Account 2):** Milestone 5 DEPLOYED to the pilot (`traced-api:462c92a`, `dpl_HLcmgy2MUYt6XkeK5SU6tmCfBUd2`, pilot DB 0001–0022; journeys 167/167 + 21/21). Earlier the same day: built and tested locally (migration 0022; review → physician → personalisation → release → My Reports/email/partner viewing; pilot switch `PILOT_REPORT_RELEASE`). Pilot deploy pending the Oracle sign-in. `docs/phase-9/milestone-5.md`.
 

@@ -97,16 +97,18 @@ Use synthetic accounts (`@preview.tracedmena.test`, captured mail) on the restri
 - [ ] Print at **Actual size / 100%** (the PDF asks viewers not to scale) on the intended printer; measure 45 × 25 mm with a ruler.
 - [ ] Kit ID readable by eye.
 - [ ] Label wraps a 1.7 mL tube lengthwise without the QR folding over the curve.
-- [ ] Adhesion after handling, cold storage and transport.
+- [ ] Adhesion after handling, cold storage and transport (shipment simulation: bag, box, 48 h, condensation after a fridge-to-room move).
+- [ ] Print and edge quality: no smudging of the QR or Kit ID after rubbing with a gloved finger.
 - [ ] QR scans on the curved tube with a phone (admin kit scan, partner scan, lab scan) and with a USB scanner.
 - [ ] Only after all of the above: decide the label stock and bulk procurement.
 
 ### 3.2 Scanners
 
-- [ ] Android phone (Chrome) and iPhone (Safari): camera scan in the staff and lab portals; camera permission prompt; torch and low light.
+- [ ] Android phone (Chrome) and iPhone (Safari): camera scan in the **admin kit scan**, **collection staff** and **laboratory** portals; camera permission prompt; torch and low light; label on a curved tube.
 - [ ] USB scanner as keyboard input in the manual field (staff, lab, admin kit scan).
 - [ ] Unknown QR, another branch's kit, consumed kit, replacement kit, historical sample label.
-- Automated simulated-camera tests passed 19 of 20 repeated runs. See security assessment R1.
+- Manual entry stays the authorised fallback in every scanner screen.
+- Automated simulated-camera tests passed 19 of 20 repeated runs (one unexplained decode miss; see security assessment R1). Camera reliability is **not** 100%.
 
 ### 3.3 E-mail inbox
 
@@ -120,7 +122,8 @@ Check for each, in EN and AR:
 - [ ] arrives in the inbox (not spam);
 - [ ] logo, sender "TRACED <info@tracedmena.life>", reply-to;
 - [ ] links open the right page;
-- [ ] no medical content, no attachment (except the order QR image).
+- [ ] no medical content, no attachment (except the order QR image);
+- [ ] Gmail "Show original": SPF/DKIM/DMARC results recorded (input to the DMARC proposal in `infrastructure-proposals.md` §5).
 
 ## 4. Production launch checklist (only after separate explicit authorisation)
 

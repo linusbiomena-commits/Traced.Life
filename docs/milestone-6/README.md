@@ -9,6 +9,7 @@
 | [approval-register.md](approval-register.md) | Outstanding legal, clinical, operational and technical approvals (nothing marked approved without evidence) |
 | [security-assessment.md](security-assessment.md) | Security review: what was tested, findings, fixes, open risks |
 | [operations-runbook.md](operations-runbook.md) | Architecture, portals and roles, identifiers, workflows, deployment, rollback, backup and recovery, monitoring, cost and capacity |
+| [infrastructure-proposals.md](infrastructure-proposals.md) | Proposals for pilot backups, audit retention lock, recovery point/PITR, monitoring gaps and DMARC (nothing changed) |
 | [acceptance-checklists.md](acceptance-checklists.md) | UAT checklist, authenticated live-pilot checklist, physical testing checklist (labels, scanners, inbox), production launch checklist |
 
 **Earlier records still valid (not repeated):**

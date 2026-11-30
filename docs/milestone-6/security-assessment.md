@@ -55,4 +55,4 @@ No confirmed vulnerability allowing cross-customer, cross-branch, cross-laborato
 
 **R6 (single server, single region, single availability domain).** There is no high availability. Recovery is by restore. See the runbook.
 
-**R7 (alert delivery).** The alarm e-mail subscription was last recorded as PENDING confirmation; it was not re-verified in this session (Oracle session expired).
+**R7 (alert delivery): resolved.** Re-checked on 30 Nov after the deploy: the 7 alarms are enabled and the e-mail subscription is ACTIVE. Remaining monitoring gaps are listed in `infrastructure-proposals.md` §4.

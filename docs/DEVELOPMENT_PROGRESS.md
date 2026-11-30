@@ -16,7 +16,7 @@ Last updated: 2026-11-28 (Phase 8: restricted pilot live; final UAT passed).
 | 8 | Production infrastructure and deployment | Oracle server + DB (8A/8B) done; **8C restricted preview live**: HTTPS API, Resend, jobs, monitoring, Vercel preview (proxy secret pending); production switch after the release gate | `docs/deploy/phase-8c-report.md`, `oci-hosting-report.md` |
 
 ## Current phase
-**30 Nov (latest, Account 2):** Milestone 6 (final technical milestone) done locally; pilot redeploy of the M6 fixes pending the Oracle sign-in. All remaining production blockers are external approvals, physical tests, production storage and the production switch (`docs/milestone-6/production-readiness.md`).
+**30 Nov (latest, Account 2):** Milestone 6 (final technical milestone) done and DEPLOYED to the restricted pilot (169/169 + 21/21). All remaining production blockers are external approvals, physical tests, production storage and the production switch (`docs/milestone-6/production-readiness.md`).
 
 **30 Nov (latest, Account 2):** Milestone 5 implemented, tested (418/418, e2e 33/33, local browser check) and DEPLOYED to the restricted pilot (journeys 167/167 + 21/21). Next: Milestone 6 (final testing, security, production readiness) after the pilot deploy.
 

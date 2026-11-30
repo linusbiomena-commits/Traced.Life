@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-11-30 (Account 2), Milestone 6 (final testing, security, readiness) done locally: fixes F1/F2, `npm test` 418/418, e2e 33/33, server backup/restore checks passed; readiness matrix and approval register in `docs/milestone-6/`. Pilot still `traced-api:462c92a` / `dpl_HLcmgy2MUYt6XkeK5SU6tmCfBUd2` until the M6 redeploy; `traced_preview` 0001–0022, production 0001–0011 untouched. NOT ready for production (approvals + physical tests).
+**Last updated:** 2026-11-30 (Account 2), Milestone 6 DEPLOYED to the restricted pilot: backend `traced-api:d6c53d0`, website `dpl_AYeSV2R2n6191qn19TJGJPs4nncK`, `traced_preview` 0001–0022, production 0001–0011 untouched; journeys 169/169 + 21/21 (first runs); report-store restore 16/16; `npm test` 418/418, e2e 33/33. NOT production-ready (approvals, physical tests, live manual walk-through).
 
 | Item | State |
 |---|---|
@@ -56,6 +56,21 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**30 Nov (Milestone 6 DEPLOYED to the restricted pilot, Account 2, owner-authorised):**
+- **Backup and migrations:** pilot backup `db/preview/traced_preview-20261130T200014Z.dump.gpg` (sha256 ea763cd4…). `vm_02 <vault> d6c53d0 traced_preview` applied 0 migrations (22 already); roles re-applied.
+- **Backend:** `traced-api:d6c53d0` (rollback `vm_23_preview_set_ref.sh 462c92a`). Pilot switches unchanged (`vm_27`).
+- **Website:** `dpl_AYeSV2R2n6191qn19TJGJPs4nncK` (rollback `dpl_HLcmgy2MUYt6XkeK5SU6tmCfBUd2`).
+- **Live journeys (first runs):**
+  - `vm_13` **169/169**, with new M6 checks: the code from a refused release still works; a consumed code is refused; the physician cannot release.
+  - `vm_28` **21/21**.
+- **Report store (`vm_30`):** 16/16 files (13 laboratory + 3 personalised) restored into an isolated temporary folder and verified.
+- **Monitoring:** 7 alarms enabled; alert e-mail subscription ACTIVE.
+- **Gate:** portal pages 303; JS and API 401; public 200; direct API 403 except `/health`.
+- **Resources (`vm_31`):** 1.84 GB of 3.9 GB, disk 22%, API 60–65 ms.
+- **Databases:** `traced_preview` 0001–0022; production `traced` 0001–0011 untouched.
+- **Proposals awaiting approval:** `docs/milestone-6/infrastructure-proposals.md`.
+- **Next:** owner-guided authenticated walk-through on www (checklist §1), physical label/scanner/inbox tests, approvals.
+
 **30 Nov (Milestone 6: final testing, security, readiness; Account 2; documents in `docs/milestone-6/`):**
 - **Server checks** (Oracle session valid until 22:09):
   - `vm_20`: production `traced` read-only, 0001–0011, audit chain intact, nightly backup timer active.

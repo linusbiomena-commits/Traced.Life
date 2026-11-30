@@ -7,6 +7,7 @@ Last updated: **2026-11-29**, Phase 9 D12 pilot deploy (earlier: 28 Nov final pi
 | Check | Command | Result |
 |---|---|---|
 | TypeScript | `npm run typecheck` | clean |
+| Deployed journeys after Milestone 6 (30 Nov, Account 2) | `vm_13` / `vm_28` / `vm_30` | **169 / 169** and **21 / 21** on `traced-api:d6c53d0` (first runs; 2 new M6 MFA checks plus a physician-cannot-release check); report-store restore **16 / 16** (13 laboratory + 3 personalised) |
 | Milestone 6 (local, 30 Nov, Account 2) | `npm test` / `npm run test:e2e` / repeats / `test:perf` | **418 / 418** first run; browser **33 / 33** first run. Camera spec repeated 6+6+8: two test-isolation bugs found and fixed; camera decode 19/20 (one unexplained miss, R1). Local perf (12k registrations) no non-OK responses. Server: production backup + isolated restore 34/34; report-store restore 12/12 |
 | Deployed journeys after Milestone 5 (30 Nov, Account 2) | `vm_13_e2e.sh` / `vm_28_phase9_journey.sh` | **167 / 167** (re-run; first run 161/167, a journey bug that reused a claimed authenticator step; fixed `1e13048`) and **21 / 21** on `traced-api:462c92a` |
 | Milestone 5 (local, 30 Nov, Account 2) | `npm test` / `npm run test:e2e` | **418 / 418** (41 files; report-release 10, first run 10/10). Full-suite first run 417/418: authz-matrix caught new routes answering 404 before auth (fixed); later run failed only the portal page count 108 → 116 (fixed). Browser **33 / 33** first run. Local throwaway browser check EN/AR (3 UI defects found and fixed). Not yet deployed |
