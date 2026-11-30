@@ -45,7 +45,28 @@ export function kitRecordView(rec, onChanged) {
       mount(out, alertBox('error', errorMessage(err)));
     }
   });
-  const terminal = ['consumed', 'revoked'].includes(k.status);
+  const terminal = ['consumed', 'revoked', 'damaged'].includes(k.status); // K2 (D9): damaged kits are permanently retired
+
+  // K2 (D9): a missing (quarantined) kit is recovered only by an administrator who confirms it is unused and uncompromised.
+  let recover = null;
+  if (k.status === 'missing') {
+    const rReason = textarea({ rows: 2, maxlength: 500 });
+    const box = (label) => { const i = h('input', { type: 'checkbox' }); return { i, el: h('label', { class: 'p-check' }, i, h('span', {}, label)) }; };
+    const unused = box(t('kit.recover.unused'));
+    const intact = box(t('kit.recover.uncompromised'));
+    const rOut = h('div', { 'aria-live': 'polite' });
+    const rBtn = h('button', { type: 'button', class: 'p-btn p-btn--dark' }, t('kit.recover.button'));
+    rBtn.addEventListener('click', async () => {
+      if (!unused.i.checked || !intact.i.checked) { mount(rOut, alertBox('error', t('kit.recover.confirmBoth'))); return; }
+      setBusy(rBtn, true);
+      try {
+        await api('POST', `/admin/kits/${k.id}/recover`, { reason: rReason.value.trim(), confirmUnused: true, confirmUncompromised: true });
+        await onChanged?.(t('kit.recover.done'));
+      } catch (err) { setBusy(rBtn, false); mount(rOut, alertBox('error', errorMessage(err))); }
+    });
+    recover = card(t('kit.recover.title'), h('div', { class: 'p-stack' }, h('p', { class: 'p-small p-muted' }, t('kit.recover.lead')),
+      control(t('admin.col.reason'), rReason, t('kit.reasonHint')), unused.el, intact.el, rOut, h('div', { class: 'p-actions' }, rBtn)));
+  }
 
   return h('div', { class: 'p-stack' },
     card(null, h('div', { class: 'p-row p-row--between' }, h('h2', { class: 'p-h2 p-ltr', dir: 'ltr', id: 'kit-title' }, `KIT ${k.kitId}`), kitBadge(k.status)),
@@ -61,6 +82,7 @@ export function kitRecordView(rec, onChanged) {
     card(t('kit.samplesTitle'), samples, h('p', { class: 'p-small p-muted' }, t('kit.laterPackages'))),
     card(t('kit.historyTitle'), history),
     card(t('kit.printsTitle'), prints),
+    recover,
     terminal ? null : card(t('kit.markTitle'), h('div', { class: 'p-stack' }, control(t('kit.markAs'), status), control(t('admin.col.reason'), reason, t('kit.reasonHint')), out, h('div', { class: 'p-actions' }, btn))));
 }
 

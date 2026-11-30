@@ -377,6 +377,8 @@ export async function recordLabelPrint(deps: Deps, actor: SessionInfo, sampleId:
 // ---- Administration: corrections and recollection -----------------------------------------
 /** Appends a correcting event (never edits history). Sets the sample to the corrected status. */
 export async function correctCustody(deps: Deps, actor: SessionInfo, sampleId: string, input: { eventId: number; toStatus: SampleStatus; reason: string }, meta: AuditMeta) {
+  // K2: "report available" follows only an authorised report release, never a custody correction.
+  if (input.toStatus === 'report_available') throw new AppError(422, 'CORRECTION_NOT_ALLOWED', 'A report becomes available only through an authorised release.');
   return withTx(deps.db, async (tx) => {
     const sample = await loadSample(tx, sampleId);
     if (!sample) throw Errors.notFound();

@@ -17,7 +17,7 @@ export type KitStatus = (typeof KIT_STATUSES)[number];
 const MARKABLE: Record<'damaged' | 'missing' | 'revoked', KitStatus[]> = {
   damaged: ['generated', 'allocated', 'dispatched', 'received'],
   missing: ['generated', 'allocated', 'dispatched', 'received'],
-  revoked: ['generated', 'allocated', 'dispatched', 'received', 'damaged', 'missing'],
+  revoked: ['generated', 'allocated', 'dispatched', 'received', 'missing'], // K2 D9: a damaged kit is already permanently retired
 };
 // Milestone 4: 45 x 25 mm longitudinal label for the owner's 1.7 mL tube trial (not physically validated).
 export const KIT_LABEL_SIZES = ['45x25', '50x30', '50x25', '62x29'] as const;
@@ -137,6 +137,28 @@ export async function markKits(deps: Deps, actor: SessionInfo, kitIds: string[],
       await audit(tx, { ...meta, action: `kit.${status}`, outcome: 'success', metadata: { kits: todo.length, reason } });
     }
     return { changed: todo.length, unchanged: same.length };
+  });
+}
+
+/**
+ * K2 (owner decision D9): recovery of a quarantined ('missing') kit by an authorised administrator, who confirms that it
+ * is unused, uncompromised and safe for its original purpose. The kit returns to the stock status it had before it went
+ * missing (a kit that was linked to an order returns to 'received': the old link stays released). Never for a kit with
+ * a collected sample. Reason, kit event and audit entry are required.
+ */
+export async function recoverKit(deps: Deps, actor: SessionInfo, kitId: string, reason: string, meta: AuditMeta) {
+  return withTx(deps.db, async (tx) => {
+    const [kit] = await lockKits(tx, [kitId]);
+    if (kit!.status !== 'missing') throw conflict('KIT_NOT_QUARANTINED', 'Only a missing (quarantined) kit can be recovered.', [kit!]);
+    const used = await tx.query('SELECT 1 FROM samples WHERE kit_ref = $1 UNION ALL SELECT 1 FROM kit_assignments WHERE kit_id = $1 AND released_at IS NULL', [kit!.id]);
+    if (used.rowCount) throw conflict('KIT_IN_USE', 'This kit is linked to an order or a sample and cannot be recovered.', [kit!]);
+    const before = (await tx.query<{ from_status: string | null }>(
+      `SELECT from_status FROM kit_events WHERE kit_id = $1 AND to_status = 'missing' ORDER BY id DESC LIMIT 1`, [kit!.id])).rows[0]?.from_status;
+    const to = before && ['generated', 'allocated', 'dispatched', 'received'].includes(before) ? before : 'received';
+    await tx.query('UPDATE kits SET status = $2, status_reason = $3, status_changed_at = now() WHERE id = $1', [kit!.id, to, reason]);
+    await events(tx, [{ id: kit!.id, from: 'missing', to }], 'recovered', { partnerId: kit!.partner_id, branchId: kit!.branch_id, reason, actorUserId: actor.userId, actorRole: meta.actorRole });
+    await audit(tx, { ...meta, action: 'kit.recovered', outcome: 'success', metadata: { kitId: kit!.kit_code, to, reason, confirmedUnusedAndUncompromised: true } });
+    return { kitId: kit!.kit_code, status: to };
   });
 }
 

@@ -308,11 +308,19 @@ export async function rescanReport(deps: Deps, reportId: string, meta: AuditMeta
 }
 
 /** Revokes a report (e.g. uploaded against the wrong sample). The file and the audit trail are kept. */
-export async function revokeReport(deps: Deps, actor: SessionInfo, reportId: string, reason: string, meta: AuditMeta) {
-  const r = await loadReport(deps.db, reportId);
-  if (!r) throw Errors.notFound();
-  if (r.status === 'revoked' || r.status === 'superseded') throw new AppError(409, 'REPORT_NOT_ACTIVE', 'This report version is no longer active.');
-  await deps.db.query(`UPDATE report_files SET status = 'revoked', revoked_by = $2, revoke_reason = $3, status_changed_at = now() WHERE id = $1`, [r.id, actor.userId, reason]);
-  await audit(deps.db, { ...meta, action: 'report.revoked', outcome: 'success', targetType: 'report', targetId: r.id, metadata: { reason, version: r.version } });
-  return loadReport(deps.db, r.id);
+/** Withdraws the report's review in the caller's transaction (passed in by the route: review.service imports this module). */
+export type WithdrawReview = (tx: Queryable, deps: Deps, actor: SessionInfo, reportFileId: string, reason: string, requestId: string) => Promise<string | null>;
+export async function revokeReport(deps: Deps, actor: SessionInfo, reportId: string, reason: string, meta: AuditMeta, withdrawReview: WithdrawReview) {
+  // K2 (D7): one locked transaction: the laboratory file AND any (released) review are revoked together.
+  await withTx(deps.db, async (tx) => {
+    const reg = (await tx.query<{ registration_id: string }>('SELECT registration_id FROM report_files WHERE id = $1', [reportId])).rows[0];
+    if (!reg) throw Errors.notFound();
+    await tx.query('SELECT 1 FROM registrations WHERE id = $1 FOR UPDATE', [reg.registration_id]);
+    const r = (await tx.query<{ id: string; status: string; version: number }>('SELECT id, status, version FROM report_files WHERE id = $1 FOR UPDATE', [reportId])).rows[0]!;
+    if (r.status === 'revoked' || r.status === 'superseded') throw new AppError(409, 'REPORT_NOT_ACTIVE', 'This report version is no longer active.');
+    await tx.query(`UPDATE report_files SET status = 'revoked', revoked_by = $2, revoke_reason = $3, status_changed_at = now() WHERE id = $1`, [r.id, actor.userId, reason]);
+    const withdrawn = await withdrawReview(tx, deps, actor, r.id, reason, meta.requestId);
+    await audit(tx, { ...meta, action: 'report.revoked', outcome: 'success', targetType: 'report', targetId: r.id, metadata: { reason, version: r.version, reviewWithdrawnFrom: withdrawn } });
+  });
+  return loadReport(deps.db, reportId);
 }

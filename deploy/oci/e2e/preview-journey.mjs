@@ -344,11 +344,12 @@ async function main() {
   // release → My Reports + one report-ready email; partner viewing at the assigned branch only. Synthetic files only.
   ok('M5 the laboratory can no longer mark a report available', (await act(lab.c, 'lab', scode, 'report_available', 'analysis_completed', { reportDeliveryConfirmed: true })).body?.error?.code === 'REPORT_RELEASED_BY_LINUSBIO');
   ok('M5 customer progress: laboratory report uploaded (not available)', (await cust.get(`/me/registrations/${regId}/progress`)).body?.progress?.report === 'uploaded');
-  for (const [who, roles, extra] of [['reviewer', ['report_reviewer'], {}], ['physician', ['physician_reviewer'], {}], ['partnerview', ['partner_report_viewer'], { branchIds: [ruh.id] }]]) {
+  for (const [who, roles, extra] of [['reviewer', ['report_reviewer'], {}], ['releaser', ['report_reviewer'], {}], ['physician', ['physician_reviewer'], {}], ['partnerview', ['partner_report_viewer'], { branchIds: [ruh.id] }]]) {
     const r = await sa.c.post('/admin/staff', { email: email(who), fullName: `Preview ${who}`, roles, ...extra });
     ok(`M5 super admin invites ${who}`, r.status === 201 || r.status === 200, `status ${r.status}`);
   }
   const reviewer = await staffFromInvite(email('reviewer'), true);
+  const releaser = await staffFromInvite(email('releaser'), true); // K2 (D6): a second authorised user releases
   const physician = await staffFromInvite(email('physician'), true);
   const partnerView = await staffFromInvite(email('partnerview'), true);
   const totpNext = (secret) => new OTPAuth.TOTP({ secret: OTPAuth.Secret.fromBase32(secret), digits: 6, period: 30, algorithm: 'SHA1' }).generate({ timestamp: Date.now() + 30_000 });
@@ -356,8 +357,8 @@ async function main() {
   ok('M5 reviewer queue lists the upload awaiting QA, initials only', !!queue?.items?.find((i) => i.reportFileId === rep?.id) && !/Preview Child|Preview Parent/.test(JSON.stringify(queue)));
   ok('M5 laboratory and ordinary collection staff cannot open the review queue', (await lab.c.get('/admin/report-review')).status === 403 && (await staff.c.get('/admin/report-review')).status === 403);
   // Milestone 6: unmet conditions are checked BEFORE the authenticator code, so this refusal must not use up `releaseCode`.
-  const releaseCode = totpNext(reviewer.secret);
-  const early = await reviewer.c.post(`/admin/report-review/${rep?.id}/release`, { code: releaseCode });
+  const releaseCode = totpNext(releaser.secret);
+  const early = await releaser.c.post(`/admin/report-review/${rep?.id}/release`, { code: releaseCode });
   ok('M5 release refused before review', early.status === 409 && (early.body?.error?.details?.problems ?? []).includes('QA_REVIEW_MISSING'));
   ok('M6 physician (no release permission) cannot release', (await physician.c.post(`/admin/report-review/${rep?.id}/release`, { code: '123456' })).status === 403);
   ok('M5 QA review started', (await reviewer.c.post(`/admin/report-review/${rep?.id}/start`)).body?.state === 'under_review');
@@ -373,10 +374,12 @@ async function main() {
   await reviewer.c.post(`/admin/report-review/uploads/${ps.body?.uploadId}/chunks`, { index: 0, data: finalPdf.toString('base64') });
   const pd = await reviewer.c.post(`/admin/report-review/uploads/${ps.body?.uploadId}/complete`);
   ok('M5 personalised final report stored after a clean virus scan', pd.status === 201 && pd.body?.state === 'ready_for_release', `status ${pd.status} ${pd.body?.error?.code ?? ''}`);
-  ok('M5 release without a fresh authenticator code refused', (await reviewer.c.post(`/admin/report-review/${rep?.id}/release`, { code: '000000' })).body?.error?.code === 'FRESH_CODE_REQUIRED');
-  const rel = await reviewer.c.post(`/admin/report-review/${rep?.id}/release`, { code: releaseCode });
+  const sod = await reviewer.c.post(`/admin/report-review/${rep?.id}/release`, { code: '000000' });
+  ok('K2 separation of duties: the QA approver cannot release the same report', sod.status === 409 && (sod.body?.error?.details?.problems ?? []).includes('SAME_USER_APPROVED'));
+  ok('M5 release without a fresh authenticator code refused', (await releaser.c.post(`/admin/report-review/${rep?.id}/release`, { code: '000000' })).body?.error?.code === 'FRESH_CODE_REQUIRED');
+  const rel = await releaser.c.post(`/admin/report-review/${rep?.id}/release`, { code: releaseCode });
   ok('M6 the code from the refused release still works (not consumed); authorised release', rel.status === 200 && rel.body?.state === 'released', `status ${rel.status} ${JSON.stringify(rel.body?.error ?? '')}`);
-  ok('M6 a consumed code cannot be reused (replay refused, nothing revoked)', (await reviewer.c.post(`/admin/report-review/${rep?.id}/revoke`, { reason: 'Journey replay check only', code: releaseCode })).body?.error?.code === 'FRESH_CODE_REQUIRED');
+  ok('M6 a consumed code cannot be reused (replay refused, nothing revoked)', (await releaser.c.post(`/admin/report-review/${rep?.id}/revoke`, { reason: 'Journey replay check only', code: releaseCode })).body?.error?.code === 'FRESH_CODE_REQUIRED');
   const mine = (await cust.get('/me/reports')).body?.items?.find((i) => i.report);
   ok('M5 My Reports lists the released report with physician review', mine?.stage === 'released' && mine?.report?.physicianReviewed === true);
   const part = await cust.get(`/me/reports/${mine?.report?.id}/file?part=0&purpose=download`);

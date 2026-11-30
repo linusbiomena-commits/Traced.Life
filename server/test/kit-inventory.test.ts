@@ -116,11 +116,22 @@ describe('allocation, dispatch and partner receipt', () => {
     expect((await admin.c.post('/admin/kits/mark', { kitIds: [b], status: 'missing', reason: 'Not found at stock count' })).body.changed).toBe(1);
     expect((await admin.c.post('/admin/kits/mark', { kitIds: [c], status: 'revoked', reason: 'Label misprinted, destroyed' })).body.changed).toBe(1);
     expect((await admin.c.post('/admin/kits/allocate', { kitIds: [a], branchId: branch['DEV-RUH-01'] })).body.error.code).toBe('KIT_NOT_ALLOCATABLE');
-    expect((await admin.c.post('/admin/kits/mark', { kitIds: [a], status: 'revoked', reason: 'Damaged kit destroyed' })).body.changed).toBe(1);
+    // K2 (D9): a damaged kit is permanently retired: no further status change, in the application and in the database.
+    expect((await admin.c.post('/admin/kits/mark', { kitIds: [a], status: 'revoked', reason: 'Damaged kit destroyed' })).body.error.code).toBe('KIT_STATUS_NOT_ALLOWED');
+    await expect(t.db.query(`UPDATE kits SET status = 'received' WHERE id = $1`, [a])).rejects.toThrow(/cannot be reused/);
     expect((await admin.c.post('/admin/kits/mark', { kitIds: [c], status: 'damaged', reason: 'Try to change a revoked kit' })).body.error.code).toBe('KIT_STATUS_NOT_ALLOWED');
     const rec = (await admin.c.get(`/admin/kits/${a}`)).body;
-    expect(rec.history.map((h: { event: string }) => h.event)).toEqual(['generated', 'damaged', 'revoked']);
+    expect(rec.history.map((h: { event: string }) => h.event)).toEqual(['generated', 'damaged']);
     expect((await admin.c.get('/admin/kits?status=missing')).body.items.some((k: { id: string }) => k.id === b)).toBe(true);
+    // A missing kit is quarantined: only an administrator recovers it, with a reason and both confirmations.
+    expect((await admin.c.post(`/admin/kits/${b}/recover`, { reason: 'Found in the branch fridge', confirmUnused: true })).status).toBe(422);
+    expect((await admin.c.post(`/admin/kits/${b}/recover`, { reason: 'Found', confirmUnused: true, confirmUncompromised: true })).status).toBe(422);
+    expect((await staffRuh.c.post(`/admin/kits/${b}/recover`, { reason: 'Found in the branch fridge', confirmUnused: true, confirmUncompromised: true })).status).toBe(403);
+    await expect(t.db.query(`UPDATE kits SET status = 'consumed' WHERE id = $1`, [b])).rejects.toThrow(/missing kit/);
+    expect((await admin.c.post(`/admin/kits/${b}/recover`, { reason: 'Found unopened in the branch store, seal intact', confirmUnused: true, confirmUncompromised: true })).body).toEqual({ kitId: kits[1]!.kitId, status: 'generated' });
+    expect((await admin.c.post(`/admin/kits/${b}/recover`, { reason: 'Found unopened in the branch store, seal intact', confirmUnused: true, confirmUncompromised: true })).body.error.code).toBe('KIT_NOT_QUARANTINED');
+    expect((await admin.c.get(`/admin/kits/${b}`)).body.history.map((h: { event: string }) => h.event)).toEqual(['generated', 'missing', 'recovered']);
+    expect((await t.db.query(`SELECT 1 FROM audit_logs WHERE action = 'kit.recovered'`)).rowCount).toBe(1);
   });
 });
 

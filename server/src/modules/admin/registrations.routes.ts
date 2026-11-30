@@ -1,3 +1,4 @@
+import { releaseOrderKit } from '../identifiers/kit-link.ts';
 import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -338,6 +339,8 @@ export function adminRegistrationRoutes(deps: Deps) {
         'SELECT id, name_en, name_ar, city_en, city_ar, address_en, address_ar FROM collection_branches WHERE id = $1 AND active FOR SHARE', [body.branchId])).rows[0];
       if (!target) throw new AppError(422, 'BRANCH_INACTIVE', 'Choose an active collection branch.');
       await tx.query('UPDATE registrations SET branch_id = $2 WHERE id = $1', [id, body.branchId]);
+      // K2: a kit linked at the old branch stays there (back in its stock); the new branch links its own kit.
+      await releaseOrderKit(tx, id, s.userId, meta.actorRole, `branch transfer: ${body.reason}`);
       await tx.query(
         `INSERT INTO registration_branch_transfers (registration_id, from_branch_id, to_branch_id, reason, transferred_by, actor_role) VALUES ($1, $2, $3, $4, $5, $6)`,
         [id, reg.branch_id, body.branchId, body.reason, s.userId, meta.actorRole]);
@@ -381,9 +384,12 @@ export function adminRegistrationRoutes(deps: Deps) {
         `UPDATE customer_qr_tokens SET status = 'revoked', revoked_at = now(), revoked_by = $2, revoke_reason = 'registration cancelled'
           WHERE registration_id = $1 AND status = 'active'`, [id, s.userId]);
       const sessionsClosed = await closeOpenSessions(tx, id);
+      // K2: the order's unused kit is released (home kits that may be with the customer are quarantined).
+      const method = (await tx.query<{ collection_method: string }>('SELECT collection_method FROM registrations WHERE id = $1', [id])).rows[0]!.collection_method;
+      const kitReleased = await releaseOrderKit(tx, id, s.userId, meta.actorRole, `order cancelled: ${body.reason}`, method === 'home_kit');
       await audit(tx, {
         ...meta, action: 'registration.cancelled', outcome: 'success', targetType: 'registration', targetId: id,
-        metadata: { reason: body.reason, fromStatus: reg.status, qrRevoked: Boolean(qr.rowCount), sessionsClosed },
+        metadata: { reason: body.reason, fromStatus: reg.status, qrRevoked: Boolean(qr.rowCount), sessionsClosed, kitReleased },
       });
     });
     return c.json({ status: 'cancelled', registration: await adminRegistrationDetail(deps, id) });

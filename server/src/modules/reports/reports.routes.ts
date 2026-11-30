@@ -11,7 +11,7 @@ import { verifyFreshTotp } from '../auth/mfa.ts';
 import {
   completeUpload, createUpload, labReportView, loadReport, putChunk, REPORT_STATUSES, reportStore, rescanReport, revokeReport, type ReportRow,
 } from './reports.service.ts';
-import { reviewStates } from './review.service.ts';
+import { reviewStates, withdrawReviewForRevokedReport } from './review.service.ts';
 
 const uuid = z.uuid();
 const idParam = (c: AppContext) => {
@@ -149,7 +149,7 @@ export function adminLabReportRoutes(deps: Deps) {
       await audit(deps.db, { ...actorFrom(c), action: 'report.revoke_denied', outcome: 'denied', targetType: 'report', targetId: id, metadata: { reason: 'fresh_code' } });
       throw new AppError(403, 'FRESH_CODE_REQUIRED', 'Enter a current code from your authenticator app.');
     }
-    const row = await revokeReport(deps, s, id, body.reason, actorFrom(c));
+    const row = await revokeReport(deps, s, id, body.reason, actorFrom(c), withdrawReviewForRevokedReport); // K2 D7: same transaction
     return c.json({ report: row ? labReportView(row) : null });
   });
   return r;

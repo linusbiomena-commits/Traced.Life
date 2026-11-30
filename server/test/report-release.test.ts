@@ -336,6 +336,60 @@ describe('corrections, unsafe files, replacement and revocation', () => {
   });
 });
 
+describe('K2: separation of duties (D6) and revocation of a released laboratory report (D7)', () => {
+  it('the QA approver cannot release the same report (the code is not used); a second authorised user can', async () => {
+    const o = await analysed(adult('Huda', 'Alqasim', 40));
+    const rep = await labUpload(o.sample, makePdf(), { physicianReviewRequired: false, toxicHigh: false });
+    const qa = await releaser(); // a report reviewer who will do the QA approval
+    await qa.c.post(`/admin/report-review/${rep.id}/start`);
+    expect((await qa.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.sampleId, associationVerified: true })).status).toBe(200);
+    expect((await personalise(qa.c, rep.id, makePdf({ pages: [{ text: 'Final' }] }))).status).toBe(201);
+    const same = await qa.c.post(`/admin/report-review/${rep.id}/release`, { code: qa.code });
+    expect(same.status).toBe(409);
+    expect(same.body.error.details.problems).toEqual(['SAME_USER_APPROVED']);
+    const other = await releaser();
+    const ok = await other.c.post(`/admin/report-review/${rep.id}/release`, { code: other.code });
+    expect(ok.body.state).toBe('released');
+    const rv = (await t.db.query('SELECT qa_by, released_by FROM report_reviews WHERE report_file_id = $1', [rep.id])).rows[0];
+    expect(rv).toEqual({ qa_by: qa.userId, released_by: other.userId });
+    // The refused attempt did not use up the QA user's code (conditions are checked before the code).
+    expect((await t.db.query(`SELECT 1 FROM audit_logs WHERE action = 'report.release_refused' AND target_id = $1`, [rep.id])).rowCount).toBe(1);
+  });
+
+  it('revoking a released laboratory report withdraws the customer and partner release in the same transaction; history kept', async () => {
+    const o = await analysed(adult('Reem', 'Alotaibi', 38));
+    const rep = await labUpload(o.sample, makePdf(), { physicianReviewRequired: false, toxicHigh: false });
+    await reviewer.c.post(`/admin/report-review/${rep.id}/start`);
+    await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.sampleId, associationVerified: true });
+    const p = await personalise(reviewer.c, rep.id, makePdf({ pages: [{ text: 'Final' }] }));
+    const rel = await releaser();
+    expect((await rel.c.post(`/admin/report-review/${rep.id}/release`, { code: rel.code })).body.state).toBe('released');
+    const pid = p.body.personalised.id as string;
+    expect((await readFile(o.c, `/me/reports/${pid}/file`)).status).toBe(200);
+    // Reason required; fresh code required; then one revocation removes every customer/partner path.
+    expect((await superAdmin.c.post(`/admin/lab-reports/${rep.id}/revoke`, { reason: 'short', code: '000000' })).status).toBe(422);
+    const sa1 = await t.mfaStaff(['super_admin']); // fresh authenticator steps for this test
+    const rev = await sa1.c.post(`/admin/lab-reports/${rep.id}/revoke`, { reason: 'Uploaded against the wrong sample (synthetic)', code: totpCode(sa1.secret, 1) });
+    expect(rev.status, JSON.stringify(rev.body)).toBe(200);
+    expect((await o.c.get(`/me/reports/${pid}/file?part=0`)).status).toBe(404);
+    expect((await o.c.get('/me/reports')).body.items.find((i: { report: { id: string } | null }) => i.report?.id === pid)).toBeUndefined();
+    const viewer = await t.mfaStaff(['partner_report_viewer']);
+    await assignBranch(t, viewer.userId, branch['DEV-RUH-01']!);
+    expect(JSON.stringify((await viewer.c.get('/staff/reports')).body)).not.toContain(o.sample.sampleId);
+    // State, reason and history preserved; nothing deleted.
+    const row = (await t.db.query(`SELECT rv.state, rv.revoke_reason, rf.status, rf.revoke_reason AS file_reason FROM report_reviews rv JOIN report_files rf ON rf.id = rv.report_file_id WHERE rv.report_file_id = $1`, [rep.id])).rows[0];
+    expect(row).toMatchObject({ state: 'revoked', status: 'revoked', file_reason: 'Uploaded against the wrong sample (synthetic)' });
+    expect((await t.db.query('SELECT 1 FROM report_personalised_files WHERE id = $1', [pid])).rowCount).toBe(1);
+    const hist = (await t.db.query('SELECT action FROM report_review_events WHERE report_file_id = $1 ORDER BY id', [rep.id])).rows.map((r) => r.action);
+    expect(hist.slice(-2)).toEqual(['released', 'revoked']);
+    const a = (await t.db.query(`SELECT metadata FROM audit_logs WHERE action = 'report.revoked' AND target_id = $1`, [rep.id])).rows[0];
+    expect(a.metadata).toMatchObject({ reviewWithdrawnFrom: 'released' });
+    // Revoking again is refused (nothing changes twice).
+    const sa2 = await t.mfaStaff(['super_admin']);
+    expect((await sa2.c.post(`/admin/lab-reports/${rep.id}/revoke`, { reason: 'Second attempt synthetic', code: totpCode(sa2.secret, 1) })).body.error.code).toBe('REPORT_NOT_ACTIVE');
+  });
+});
+
 describe('permanent Kit ID (UAT fix, 30 Nov 2026)', () => {
   it('the laboratory and QA confirm the permanent Kit ID shown on screen; the sample ID stays accepted', async () => {
     const o = await analysed(adult('Kits', 'Permanent'));

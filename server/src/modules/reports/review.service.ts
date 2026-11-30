@@ -389,9 +389,11 @@ async function freshCode(deps: Deps, actor: SessionInfo, code: string, reportFil
 }
 
 /** Every condition of the release rule; returns the list of unmet ones (codes only). */
-export async function releaseProblems(db: Queryable, ctx: Context): Promise<string[]> {
+export async function releaseProblems(db: Queryable, ctx: Context, releaserId?: string): Promise<string[]> {
   const p: string[] = [];
   const r = ctx.review;
+  // K2 (owner decision D6): two different authorised users: the QA approver never releases the same report version.
+  if (releaserId && r?.qa_by && r.qa_by === releaserId) p.push('SAME_USER_APPROVED');
   if (stateOf(ctx) !== 'ready_for_release') p.push('NOT_READY_FOR_RELEASE');
   if (!ctx.current || ctx.lab.status !== 'validated') p.push('LAB_FILE_NOT_VALIDATED');
   if (ctx.lab.scan_status !== 'clean') p.push('LAB_FILE_NOT_SCANNED');
@@ -410,7 +412,7 @@ export async function releaseProblems(db: Queryable, ctx: Context): Promise<stri
 export async function releaseReport(deps: Deps, actor: SessionInfo, reportFileId: string, code: string, meta: AuditMeta) {
   // Milestone 6 (UX, no weakening): unmet conditions are reported BEFORE the authenticator code is checked, so a refused
   // release does not use up the code. The code is still single-use, and every condition is checked again under lock.
-  const pre = await releaseProblems(deps.db, await loadContext(deps.db, reportFileId));
+  const pre = await releaseProblems(deps.db, await loadContext(deps.db, reportFileId), actor.userId);
   if (pre.length) {
     await audit(deps.db, { ...meta, action: 'report.release_refused', outcome: 'failure', targetType: 'report', targetId: reportFileId, metadata: { problems: pre, codeChecked: false } });
     throw conflict('RELEASE_NOT_ALLOWED', 'This report cannot be released yet.', { problems: pre });
@@ -420,7 +422,7 @@ export async function releaseReport(deps: Deps, actor: SessionInfo, reportFileId
     await tx.query('SELECT 1 FROM registrations WHERE id = (SELECT registration_id FROM report_files WHERE id = $1) FOR UPDATE', [reportFileId]);
     await tx.query('SELECT 1 FROM samples WHERE id = (SELECT sample_id FROM report_files WHERE id = $1) FOR UPDATE', [reportFileId]);
     const ctx = await loadContext(tx, reportFileId, true);
-    const problems = await releaseProblems(tx, ctx);
+    const problems = await releaseProblems(tx, ctx, actor.userId);
     if (problems.length) {
       await audit(tx, { ...meta, action: 'report.release_refused', outcome: 'failure', targetType: 'report', targetId: reportFileId, metadata: { problems } });
       throw conflict('RELEASE_NOT_ALLOWED', 'This report cannot be released yet.', { problems });
@@ -477,6 +479,20 @@ export async function revokeReview(deps: Deps, actor: SessionInfo, reportFileId:
     await audit(tx, { ...meta, action: 'report.review_revoked', outcome: 'success', targetType: 'report', targetId: reportFileId, metadata: { from, wasReleased: from === 'released' } });
     return { state: 'revoked' as const };
   });
+}
+
+/**
+ * K2 (owner decision D7): when a laboratory report is revoked, its review (released or not) is revoked in the SAME
+ * transaction, so the customer and partner lose access at once. Files, versions, reasons and history are kept.
+ * Reports are served only through authenticated API parts (no signed or public URLs), so nothing stays reachable.
+ */
+export async function withdrawReviewForRevokedReport(tx: Queryable, deps: Deps, actor: SessionInfo, reportFileId: string, reason: string, requestId: string) {
+  const rv = (await tx.query<{ state: string; version: number }>(
+    `SELECT rv.state, rf.version FROM report_reviews rv JOIN report_files rf ON rf.id = rv.report_file_id WHERE rv.report_file_id = $1 FOR UPDATE OF rv`, [reportFileId])).rows[0];
+  if (!rv || ['revoked', 'replaced'].includes(rv.state)) return null;
+  await tx.query(`UPDATE report_reviews SET state = 'revoked', revoked_by = $2, revoked_at = now(), revoke_reason = $3 WHERE report_file_id = $1`, [reportFileId, actor.userId, reason]);
+  await event(tx, deps, actor, { reportFileId, action: 'revoked', from: rv.state, to: 'revoked', version: rv.version, notes: `laboratory report revoked: ${reason}`, requestId });
+  return rv.state;
 }
 
 // ---- Files in parts (no public URL; Vercel limits proxied responses to 4.5 MB) ------------------------------------

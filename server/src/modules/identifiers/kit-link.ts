@@ -78,9 +78,10 @@ export async function linkKitToSession(deps: Deps, actor: SessionInfo, sessionId
         `INSERT INTO kit_events (kit_id, event_type, from_status, to_status, partner_id, branch_id, actor_user_id, actor_role, reason) VALUES ($1, 'unlinked', 'assigned', 'received', $2, $3, $4, $5, $6)`,
         [current.kit_id, s.partner_id, s.branch_id, actor.userId, meta.actorRole, reason.slice(0, 500)]);
     }
+    // K2: a replacement link records the link it replaced (permanent lineage: old kit, new kit, same order).
     await tx.query(
-      `INSERT INTO kit_assignments (kit_id, registration_id, patient_id, partner_id, branch_id, assigned_by) VALUES ($1, $2, $3, $4, $5, $6)`,
-      [kit.id, reg.id, reg.patient_id, s.partner_id, s.branch_id, actor.userId]);
+      `INSERT INTO kit_assignments (kit_id, registration_id, patient_id, partner_id, branch_id, assigned_by, replaces_assignment_id) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [kit.id, reg.id, reg.patient_id, s.partner_id, s.branch_id, actor.userId, current?.assignment_id ?? null]);
     await tx.query(`UPDATE kits SET status = 'assigned', status_changed_at = now() WHERE id = $1`, [kit.id]);
     await tx.query(
       `INSERT INTO kit_events (kit_id, event_type, from_status, to_status, partner_id, branch_id, actor_user_id, actor_role) VALUES ($1, 'linked', 'received', 'assigned', $2, $3, $4, $5)`,
@@ -132,6 +133,29 @@ export async function consumeKitForSample(tx: Queryable, registrationId: string,
     `INSERT INTO kit_events (kit_id, event_type, from_status, to_status, actor_user_id, actor_role) VALUES ($1, 'consumed', $2, 'consumed', $3, $4)`,
     [kit.kit_id, kit.status, actorUserId, actorRole]);
   return kit.kit_code;
+}
+
+/**
+ * K2 (owner decisions D9, 1 Dec 2026): an order that can no longer use its kit releases it in the same transaction.
+ *  - order cancelled or moved to another branch: the unused kit returns to stock ('received') at its branch;
+ *  - home kit cancelled after it may have left TRACED custody: the kit is QUARANTINED ('missing'); only an
+ *    administrator can recover it after confirming it is unused and uncompromised.
+ * A kit with a collected sample is consumed and never released (it stays with its sample). Returns the Kit ID or null.
+ */
+export async function releaseOrderKit(tx: Queryable, registrationId: string, actorUserId: string, actorRole: string | null, reason: string, quarantine = false) {
+  const cur = await activeKit(tx, registrationId);
+  if (!cur) return null;
+  await tx.query('SELECT 1 FROM kits WHERE id = $1 FOR UPDATE', [cur.kit_id]);
+  const why = reason.trim().slice(0, 500);
+  await tx.query('UPDATE kit_assignments SET released_at = now(), released_by = $2, release_reason = $3 WHERE id = $1', [cur.assignment_id, actorUserId, why]);
+  if (cur.status === 'assigned') {
+    const to = quarantine ? 'missing' : 'received';
+    await tx.query('UPDATE kits SET status = $2, status_reason = $3, status_changed_at = now() WHERE id = $1', [cur.kit_id, to, why]);
+    await tx.query(
+      `INSERT INTO kit_events (kit_id, event_type, from_status, to_status, actor_user_id, actor_role, reason) VALUES ($1, $2, 'assigned', $3, $4, $5, $6)`,
+      [cur.kit_id, quarantine ? 'quarantined' : 'unlinked', to, actorUserId, actorRole, why]);
+  }
+  return cur.kit_code;
 }
 
 /** Recollection: the consumed kit stays with the rejected sample; the order needs a new kit. */

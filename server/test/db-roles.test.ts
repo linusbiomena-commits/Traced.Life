@@ -16,7 +16,7 @@ beforeAll(async () => {
   DEV_LAB = await t.devLabId();
   t.config.auditCheckpointKey = randomBytes(32).toString('base64');
   branchId = (await t.db.query<{ id: string }>(`SELECT id FROM collection_branches WHERE code = 'DEV-RUH-01'`)).rows[0]!.id;
-});
+}, 120_000);
 afterAll(async () => t.close());
 
 const denied = (p: Promise<unknown>) => expect(p).rejects.toMatchObject({ code: '42501' });

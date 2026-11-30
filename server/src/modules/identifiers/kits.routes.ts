@@ -9,7 +9,7 @@ import { requirePermission } from '../../middleware/rbac.ts';
 import { audit } from '../audit/audit.service.ts';
 import { renderQrPng, renderQrSvg } from '../qr/qr.service.ts';
 import {
-  allocateKits, dispatchKits, KIT_LABEL_SIZES, KIT_STATUSES, kitRecord, kitStats, listBatches, listKits, markKits, receiveKits, recordKitLabelPrints, scanKit, staffKits, unallocateKits,
+  allocateKits, dispatchKits, KIT_LABEL_SIZES, KIT_STATUSES, kitRecord, kitStats, listBatches, listKits, markKits, receiveKits, recoverKit, recordKitLabelPrints, scanKit, staffKits, unallocateKits,
 } from './inventory.ts';
 import { generateKits, kitQrUrl, kitToken, resolveKit } from './kits.ts';
 
@@ -109,6 +109,14 @@ export function adminKitRoutes(deps: Deps) {
     const body = await parseBody(c, z.strictObject({ kitIds, status: z.enum(['damaged', 'missing', 'revoked']), reason }));
     await limit(c, 'mark');
     return c.json(await markKits(deps, c.get('session')!, body.kitIds, body.status, body.reason, actorFrom(c)));
+  });
+
+  // K2 (D9): an administrator recovers a quarantined (missing) kit after confirming it is unused and uncompromised.
+  r.post('/kits/:id/recover', manage, async (c) => {
+    const id = c.req.param('id');
+    if (!z.uuid().safeParse(id).success) throw Errors.notFound();
+    const body = await parseBody(c, z.strictObject({ reason: z.string().trim().min(10).max(500), confirmUnused: z.literal(true), confirmUncompromised: z.literal(true) }));
+    return c.json(await recoverKit(deps, c.get('session')!, id, body.reason, actorFrom(c)));
   });
 
   r.post('/kits/scan', manage, async (c) => {

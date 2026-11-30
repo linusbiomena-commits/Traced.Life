@@ -6,6 +6,7 @@
 //   * collection staff: completion INDICATORS only, never individual consent choices, signatures or answers;
 //   * laboratory: questionnaire questions and answers, never consent information (lab-view.ts);
 //   * authorised admins: complete records according to their permissions.
+import { releaseOrderKit } from '../identifiers/kit-link.ts';
 import { customerReportStage } from '../reports/review.service.ts';
 import type pg from 'pg';
 import type { Deps, SessionInfo } from '../../context.ts';
@@ -294,6 +295,11 @@ export async function recordHomeKitAdmin(deps: Deps, actor: SessionInfo, registr
     if (input.status === 'kit_dispatched' && (!input.courier || !input.trackingNumber?.trim())) throw invalid('DISPATCH_DETAILS_REQUIRED', 'Enter the courier and the tracking number.');
     await homeKitEvent(tx, reg.id, input.status, { userId: actor.userId, role: primaryRole(actor.roles) },
       { courier: input.courier ?? null, trackingNumber: input.trackingNumber ?? null, note: input.note ?? null });
+    // K2 (D9): a cancelled home kit releases its kit; once dispatched it may be with the customer, so it is quarantined.
+    if (input.status === 'cancelled') {
+      await releaseOrderKit(tx, reg.id, actor.userId, primaryRole(actor.roles), `home kit cancelled${input.note ? `: ${input.note}` : ''}`,
+        !['requested', 'kit_assigned', 'kit_prepared'].includes(status));
+    }
     await audit(tx, { ...meta, action: `home_kit.${input.status}`, outcome: 'success', targetType: 'registration', targetId: reg.id });
     return homeKitState(tx, reg.id);
   });
