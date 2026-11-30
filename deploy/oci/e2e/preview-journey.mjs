@@ -152,7 +152,7 @@ async function main() {
     const people = (await cust.get('/me/patients')).body?.items ?? [];
     ok('2C saved people listed for choosing the patient', people.some((p) => p.firstName === 'Preview' && p.relationship === 'child'));
     const qa = await answerSample(reg.body?.registration?.id);
-    ok('M2 questionnaire section 1 saved; order eligible for collection', qa.status === 200 && qa.body?.checks?.canCollect === true, `status ${qa.status}`);
+    ok('M2 questionnaire section 1 saved; only the kit link (2C) is still missing before collection', qa.status === 200 && qa.body?.checks?.problems?.join() === 'KIT_NOT_LINKED', `status ${qa.status} ${qa.body?.checks?.problems}`);
   }
 
   // Phase 9 Milestone 2: Wareed directory preview in the customer branch choice (pilot only).
