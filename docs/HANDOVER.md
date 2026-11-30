@@ -56,6 +56,8 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**1 Dec (Account 1): Permanent Kit ID audit (AUDIT ONLY) — `docs/audit/kit-id-traceability-audit.md`.** Verified: `e0ec7be` (Account 2 UAT seed, vm_38, Kit ID fix) was pushed; `0466545` removes a per-request x-forwarded-for rate-limit workaround from the UAT seed and deactivates the seed-only releaser. Pilot still `traced-api:d6c53d0`, traced_preview 0001–0022, production 0001–0011 (vm_27 read-only). `npm test` 419/419. Live UAT seed and pilot deploy are ON HOLD pending owner approval of the audit. Findings: High = lab isolation (unrouted samples, /lab/history, LIS, report metadata), lab-report revoke does not withdraw a released report, staff still see initials, lab sees extra identifiers / initials format; Medium = kit lifecycle on cancel/transfer, DB link freeze (migration 0023 triggers+indexes only), central Kit Details. **Next action:** owner decisions D1–D9 (audit §24), then milestones K1–K4.
+
 **30 Nov (Milestone 6 DEPLOYED to the restricted pilot, Account 2, owner-authorised):**
 - **Backup and migrations:** pilot backup `db/preview/traced_preview-20261130T200014Z.dump.gpg` (sha256 ea763cd4…). `vm_02 <vault> d6c53d0 traced_preview` applied 0 migrations (22 already); roles re-applied.
 - **Backend:** `traced-api:d6c53d0` (rollback `vm_23_preview_set_ref.sh 462c92a`). Pilot switches unchanged (`vm_27`).
