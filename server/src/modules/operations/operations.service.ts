@@ -485,6 +485,8 @@ export async function customerOrderProgress(deps: Deps, registrationId: string) 
     homeVisit: reg.collection_method === 'wareed_home' ? await homeVisitState(db, registrationId).then((v) => v && { status: v.status, appointmentAt: v.appointmentAt }) : null,
     homeKit: reg.collection_method === 'home_kit' ? await homeKitState(db, registrationId).then((k) => k && { status: k.status, kitId: k.kitId, outbound: k.outbound, return: k.return, declaredCollectionAt: k.declaredCollectionAt }) : null,
     collection: sample ? { at: iso(sample.collected_at), mode: sample.collection_mode } : null,
+    // Migration 0025: received at LinusBio MENA for shipment preparation (date only; no logistics internals).
+    preparation: sample ? await db.query<{ occurred_at: Date }>(`SELECT occurred_at FROM custody_events WHERE sample_id = $1 AND to_status = 'received_at_mena' ORDER BY id DESC LIMIT 1`, [sample.id]).then((r) => (r.rows[0] ? { receivedAt: iso(r.rows[0].occurred_at) } : null)) : null,
     shipment: dispatched ? { dispatchedAt: iso(dispatched.occurred_at) } : null,
     laboratory: received ? { receivedAt: iso(received.occurred_at), status: sample!.status } : null,
     reportAvailable: sample?.status === 'report_available',

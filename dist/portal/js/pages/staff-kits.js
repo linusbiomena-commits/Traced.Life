@@ -59,17 +59,26 @@ export default async function render({ app }) {
     }
   });
 
+  // Migration 0025: categories of the branch's kits (unused kits vs. collected samples).
+  const CATS = {
+    incoming: (k) => k.status === 'dispatched', available: (k) => k.status === 'received', linked: (k) => k.status === 'assigned',
+    collected: (k) => ['collected', 'packaged', 'ready_for_dispatch'].includes(k.sampleStatus), sent: (k) => k.sampleStatus === 'dispatched_to_mena',
+  };
+  const cat = h('select', { class: 'p-input', id: 'kit-cat', 'aria-label': t('kit.category') }, h('option', { value: '' }, t('kit.cat.all')),
+    Object.keys(CATS).map((c) => h('option', { value: c }, t(`kit.cat.${c}`))));
+  cat.addEventListener('change', () => load());
   async function load() {
     try {
-      const { items } = await api('GET', '/staff/kits');
+      const all = (await api('GET', '/staff/kits')).items;
+      const items = cat.value ? all.filter(CATS[cat.value]) : all;
       if (!items.length) return mount(list, alertBox('info', null, t('kit.staffNone')));
       mount(list, h('div', { class: 'p-table-wrap' }, h('table', { class: 'p-table' },
         h('caption', { class: 'visually-hidden' }, t('kit.staffListTitle')),
-        h('thead', {}, h('tr', {}, ['', t('kit.kitId'), t('admin.col.status'), t('admin.col.branch'), t('kit.shipmentRef'), t('kit.dispatchedAt')].map((x) => h('th', { scope: 'col' }, x)))),
+        h('thead', {}, h('tr', {}, ['', t('kit.kitId'), t('admin.col.status'), t('kit.sampleStatus'), t('admin.col.branch'), t('kit.shipmentRef'), t('kit.dispatchedAt')].map((x) => h('th', { scope: 'col' }, x)))),
         h('tbody', {}, items.map((k) => {
           const box = k.status === 'dispatched' ? h('input', { type: 'checkbox', 'aria-label': k.kitId }) : null;
           box?.addEventListener('change', () => (box.checked ? selected.add(k.id) : selected.delete(k.id)));
-          return h('tr', {}, h('td', {}, box), h('td', {}, ltr(`KIT ${k.kitId}`)), h('td', {}, kitBadge(k.status)), h('td', {}, branchName(k.branch)), h('td', {}, ltr(k.shipmentRef)), h('td', {}, when(k.dispatchedAt)));
+          return h('tr', {}, h('td', {}, box), h('td', {}, ltr(`KIT ${k.kitId}`)), h('td', {}, kitBadge(k.status)), h('td', {}, k.sampleStatus ? t(`admin.sampleStatus.${k.sampleStatus}`) : '–'), h('td', {}, branchName(k.branch)), h('td', {}, ltr(k.shipmentRef)), h('td', {}, when(k.dispatchedAt)));
         })))));
     } catch (err) {
       mount(list, alertBox('error', errorMessage(err)));
@@ -80,7 +89,8 @@ export default async function render({ app }) {
     h('p', { class: 'p-badge p-badge--muted' }, t('staff.portal')),
     h('div', { class: 'p-mt-s' }, pageHeading(t('kit.staffTitle'), t('kit.staffLead'))),
     h('div', { class: 'p-stack' }, scanner.el, note, homeKitReturn(),
-      h('section', { class: 'p-card p-stack' }, h('h2', { class: 'p-h2' }, t('kit.staffListTitle')), list, h('div', { class: 'p-actions' }, receiveBtn)))));
+      h('section', { class: 'p-card p-stack' }, h('h2', { class: 'p-h2' }, t('kit.staffListTitle')),
+        h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: 'kit-cat' }, t('kit.category')), cat), list, h('div', { class: 'p-actions' }, receiveBtn)))));
   focusTitle();
   await load();
 }

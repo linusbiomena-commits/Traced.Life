@@ -235,7 +235,9 @@ export default async function render({ app, session }) {
         r.consents.length ? section('consents-title', t('detail.consents'), h('ul', { class: 'p-list' }, r.consents.map((c) => h('li', { class: 'p-item' },
           h('div', {}, h('p', { class: 'p-item__title' }, c.title),
             h('p', { class: 'p-item__meta' }, h('span', {}, t('detail.version', { v: c.version })), h('span', {}, t('detail.acceptedOn', { date: formatDate(c.acceptedAt) })))),
-          c.provisional ? h('span', { class: 'p-badge p-badge--warning' }, t('common.provisional')) : h('span', { class: 'p-badge' }, t('reg.accepted')))))) : null),
+          // Owner correction (1 Dec 2026): no orange warning badge for customers. The record keeps its exact version,
+          // approval status, checksum and acceptance time; nothing is relabelled as approved (admins still see it).
+          h('span', { class: 'p-badge p-badge--muted' }, t('reg.accepted')))))) : null),
       back);
   }
 
@@ -309,6 +311,7 @@ function progressCard(regId) {
         hk?.outbound ? v('hk.outbound', `${t(`hk.courier.${hk.outbound.courier}`)} · ${hk.outbound.trackingNumber}`) : null,
         hk?.return ? v('hk.return', `${t(`hk.courier.${hk.return.courier}`)}${hk.return.trackingNumber ? ` · ${hk.return.trackingNumber}` : ''}`) : null,
         v('m4.c.collection', p.collection ? `${formatDateTime(p.collection.at)}${p.collection.mode === 'customer_declared' ? ` · ${t('m4.c.declaredMode')}` : ''}` : t('m4.c.notYet')),
+        p.preparation || p.collection ? v('m4.c.preparation', p.preparation ? formatDateTime(p.preparation.receivedAt) : t('m4.c.notYet')) : null,
         v('m4.c.shipment', p.shipment ? formatDateTime(p.shipment.dispatchedAt) : t('m4.c.notYet')),
         v('m4.c.lab', p.laboratory ? `${t(`admin.sampleStatus.${p.laboratory.status}`)} · ${formatDateTime(p.laboratory.receivedAt)}` : t('m4.c.notYet')),
         // Milestone 5: report stage; "available" only after an authorised release.

@@ -100,7 +100,7 @@ async function main() {
   ok('admin sees seeded synthetic branches', !!ruh, `${branches.length} branches`);
 
   // 2. Admin invites collection staff, laboratory operator and auditor.
-  for (const [who, roles, extra] of [['collector', ['collection_staff'], { branchIds: [ruh.id] }], ['coordinator', ['home_visit_coordinator'], { branchIds: [ruh.id] }], ['lab', ['lab_operator'], {}], ['lab-other', ['lab_operator'], {}], ['auditor', ['auditor'], {}]]) {
+  for (const [who, roles, extra] of [['collector', ['collection_staff'], { branchIds: [ruh.id] }], ['coordinator', ['home_visit_coordinator'], { branchIds: [ruh.id] }], ['lab', ['lab_operator'], {}], ['mena', ['mena_inventory'], {}], ['lab-other', ['lab_operator'], {}], ['auditor', ['auditor'], {}]]) {
     const r = await sa.c.post('/admin/staff', { email: email(who), fullName: `Preview ${who}`, roles, ...extra });
     ok(`admin invites ${who}`, r.status === 201 || r.status === 200, `status ${r.status}`);
   }
@@ -108,6 +108,7 @@ async function main() {
   const coordinator = await staffFromInvite(email('coordinator'), false); // Milestone 4: home-visit coordination
   const lab = await staffFromInvite(email('lab'), true);
   const labOther = await staffFromInvite(email('lab-other'), true); // K1: a laboratory operator NOT assigned to DEV-LAB-01
+  const mena = await staffFromInvite(email('mena'), true); // migration 0025: LinusBio MENA central inventory
   const auditor = await staffFromInvite(email('auditor'), true);
 
   // 3. Customer sign-up, email verification, sign-in.
@@ -254,8 +255,36 @@ async function main() {
   const devLab = labs.find((l) => l.code === 'DEV-LAB-01');
   ok('P2A synthetic laboratory exists', !!devLab);
   ok('P2A laboratory operator assigned to the laboratory', (await sa.c.post(`/admin/laboratories/${devLab?.id}/operators`, { userId: (await sa.c.get('/admin/staff')).body?.items?.find((x) => x.email === lab.addr)?.id })).status === 200);
-  ok('K1 dispatch without a destination laboratory is refused', (await act(staff.c, 'staff', scode, 'dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: `PREVIEW-${RUN}` })).body?.error?.code === 'LABORATORY_REQUIRED');
-  ok('courier dispatch', (await act(staff.c, 'staff', scode, 'dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: `PREVIEW-${RUN}`, laboratoryId: devLab?.id })).status === 200);
+  // Migration 0025: Wareed → LinusBio MENA Central Inventory → courier → laboratory, with the same permanent Kit QR.
+  const menaAct = (code, action, expectedStatus, extra = {}) => mena.c.post('/admin/mena/samples/action', { code, action, expectedStatus, idempotencyKey: randomUUID(), ...extra });
+  const viaMena = async (code, tracking, checks) => {
+    const d = await act(staff.c, 'staff', code, 'dispatch_to_mena', 'ready_for_dispatch', { condition: 'intact', courier: 'Wareed van', shipmentTrackingNumber: `DOM-${tracking}` });
+    if (checks) ok('CI Wareed dispatches to LinusBio MENA (package condition, domestic transport)', d.status === 200 && d.body?.status === 'dispatched_to_mena', `status ${d.status} ${d.body?.error?.code ?? ''}`);
+    if (checks) {
+      ok('CI the laboratory cannot see a kit that is only at/for LinusBio MENA', (await lab.c.post('/lab/samples/scan', { code })).body?.error?.code === 'SAMPLE_NOT_RECOGNISED');
+      ok('CI collection staff cannot confirm MENA receipt', (await staff.c.post('/admin/mena/samples/action', { code, action: 'receive_at_mena', expectedStatus: 'dispatched_to_mena', idempotencyKey: randomUUID(), condition: 'intact' })).status === 403);
+      const q = (await mena.c.get('/admin/mena/samples?view=awaiting_receipt')).body?.items ?? [];
+      ok('CI MENA incoming queue lists the kit with its identifiers', q.some((x) => x.orderId === reg.body?.registration?.trackingId && /^CUS-SA-/.test(x.customerId ?? '') && x.status === 'dispatched_to_mena'));
+      const sc = (await mena.c.post('/admin/mena/scan', { code })).body?.sample;
+      ok('CI MENA Kit QR scan: logistics view only, receipt offered', sc?.allowedActions?.join() === 'receive_at_mena' && !/patientAge|patientGender|initials|questionnaire|Preview Child/.test(JSON.stringify(sc)));
+    }
+    const rec = await menaAct(code, 'receive_at_mena', 'dispatched_to_mena', { condition: 'intact', remarks: 'seal intact' });
+    if (checks) {
+      ok('CI MENA receipt recorded', rec.status === 200 && rec.body?.status === 'received_at_mena', `status ${rec.status} ${rec.body?.error?.code ?? ''}`);
+      ok('CI duplicate MENA receipt refused', (await menaAct(code, 'receive_at_mena', 'dispatched_to_mena', { condition: 'intact' })).body?.error?.code === 'STATUS_CHANGED');
+      ok('CI shipment before acceptance refused', (await mena.c.post('/admin/mena/shipments', { laboratoryId: devLab?.id, courier: 'DHL Express', trackingNumber: `X-${tracking}`, shipmentDate: new Date().toISOString().slice(0, 10), sampleIds: [rec.body?.sample?.id] })).body?.error?.code === 'NOT_READY_FOR_SHIPMENT');
+    }
+    await menaAct(code, 'accept_for_shipment', 'received_at_mena');
+    if (checks) ok('CI collection staff cannot create an international shipment', (await staff.c.post('/admin/mena/shipments', { laboratoryId: devLab?.id, courier: 'DHL', trackingNumber: 'X', shipmentDate: new Date().toISOString().slice(0, 10), sampleIds: [rec.body?.sample?.id] })).status === 403);
+    const sh = await mena.c.post('/admin/mena/shipments', { laboratoryId: devLab?.id, courier: 'DHL Express', trackingNumber: tracking, shipmentDate: new Date().toISOString().slice(0, 10), sampleIds: [rec.body?.sample?.id], notes: 'synthetic pilot journey' });
+    if (checks) ok('CI international shipment prepared (manual courier details)', sh.status === 201 && sh.body?.shipment?.status === 'prepared', `status ${sh.status} ${sh.body?.error?.code ?? ''}`);
+    const dd = await mena.c.post(`/admin/mena/shipments/${sh.body?.shipment?.id}/dispatch`, {});
+    return dd;
+  };
+  ok('CI direct partner-to-laboratory dispatch is refused', (await act(staff.c, 'staff', scode, 'dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: `PREVIEW-${RUN}`, laboratoryId: devLab?.id })).body?.error?.code === 'DIRECT_LAB_DISPATCH_NOT_ALLOWED');
+  ok('CI MENA cannot receive before the partner dispatch', (await menaAct(scode, 'receive_at_mena', 'ready_for_dispatch', { condition: 'intact' })).body?.error?.code === 'TRANSITION_NOT_ALLOWED');
+  const intl = await viaMena(scode, `PREVIEW-${RUN}`, true);
+  ok('courier dispatch (LinusBio MENA → DEV-LAB-01)', intl.status === 200 && intl.body?.shipment?.status === 'dispatched', `status ${intl.status} ${intl.body?.error?.code ?? ''}`);
   // Phase 9 D12: the lab single-sample view carries Patient age + Gender only (exact allowlist, no identity).
   const labScan = await lab.c.post('/lab/samples/scan', { code: scode });
   const LAB_KEYS = 'allowedActions,branch,collectedAt,dispatch,id,identifiers,kitId,lisId,patientAge,patientGender,patientInitials,questionnaire,receipt,rejection,report,sampleType,status,statusChangedAt,steps,trackingId'; // Milestone 4 final lab allowlist
@@ -429,7 +458,7 @@ async function main() {
   const col2 = await staff.c.post(`/staff/collection-sessions/${v2.collectionSessionId}/collect`, { instructionsId: r2.collectionInstructions.id, checklist: r2.collectionInstructions.checklist.map((i) => i.id), ...(pack ? { collectionArea: 'other', collectionAreaNote: 'Nape, scalp end marked (synthetic)' } : {}) });
   const sc2 = globalThis.__kitB.qr; // the permanent kit QR drives custody
   await act(staff.c, 'staff', sc2, 'package', 'collected'); await act(staff.c, 'staff', sc2, 'ready_for_dispatch', 'packaged');
-  await act(staff.c, 'staff', sc2, 'dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: `PREVIEW2-${RUN}`, laboratoryId: devLab?.id });
+  await viaMena(sc2, `PREVIEW2-${RUN}`, false);
   const rej = await act(lab.c, 'lab', sc2, 'reject', 'dispatched', { reasonCategory: 'damaged_packaging', condition: 'damaged', remarks: 'Preview test: tube cracked' });
   ok('laboratory rejection', rej.status === 200 && rej.body?.status === 'rejected');
   ok('recollection refused for laboratory role', (await lab.c.post(`/admin/registrations/${reg2Id}/recollection`, { reason: 'x' })).status === 403);

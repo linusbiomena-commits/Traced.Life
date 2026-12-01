@@ -25,7 +25,9 @@ const q1 = (key: string) => S1.items.find((i) => i.key === key)!.text;
 export async function assertLabAccess(db: Queryable, userId: string, sample: { id: string }) {
   const r = (await db.query<{ ok: boolean }>(
     `SELECT EXISTS (SELECT 1 FROM staff_lab_assignments a WHERE a.user_id = $2 AND a.laboratory_id = s.laboratory_id AND a.revoked_at IS NULL) AS ok
-       FROM samples s WHERE s.id = $1 AND s.laboratory_id IS NOT NULL`, [sample.id, userId])).rows[0];
+       FROM samples s WHERE s.id = $1 AND s.laboratory_id IS NOT NULL
+        -- Migration 0025: a sample becomes visible to its laboratory only after LinusBio MENA's international dispatch.
+        AND s.status NOT IN ('collected', 'packaged', 'ready_for_dispatch', 'dispatched_to_mena', 'received_at_mena', 'on_hold_at_mena', 'ready_for_shipment')`, [sample.id, userId])).rows[0];
   if (!r?.ok) throw new AppError(404, 'SAMPLE_NOT_RECOGNISED', 'This is not a recognised TRACED sample label.');
 }
 

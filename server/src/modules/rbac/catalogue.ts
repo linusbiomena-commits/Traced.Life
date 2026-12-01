@@ -15,6 +15,8 @@ export const ROLES = {
   admin: { requiresMfa: true },
   super_admin: { requiresMfa: true },
   auditor: { requiresMfa: true },
+  // Owner instruction (1 Dec 2026, migration 0025): LinusBio MENA central inventory (receipt, inspection, international shipment).
+  mena_inventory: { requiresMfa: true },
 } as const;
 
 export type RoleKey = keyof typeof ROLES;
@@ -72,6 +74,10 @@ export const PERMISSIONS = [
   'report.read_content',
   'report.partner_view',
   'report.partner_download',
+  // Migration 0025: LinusBio MENA central inventory.
+  'mena.view',
+  'mena.receive',
+  'mena.ship',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -91,14 +97,15 @@ export const ROLE_PERMISSIONS: Record<RoleKey, Permission[]> = {
   physician_reviewer: ['report.physician_review', 'report.read_content', 'report.view_status'],
   partner_report_viewer: ['report.partner_view'],
   partner_report_downloader: ['report.partner_view', 'report.partner_download'],
-  admin: [...ADMIN_COMMON, 'report.view_status', 'report.manage', 'kit.manage', 'org.manage', 'questionnaire.read_sample', 'questionnaire.read_lifestyle', 'consent.withdraw_record', 'payment.record', 'home_visit.manage', 'home_kit.manage', 'data_rights.manage'],
-  super_admin: [...ADMIN_COMMON, 'report.export_pii', 'admin.manage', 'form.approve', 'consent.manage', 'report.view_status', 'report.manage', 'report.correct', 'kit.manage', 'org.manage', 'questionnaire.read_sample', 'questionnaire.read_lifestyle', 'consent.withdraw_record', 'payment.record', 'home_visit.manage', 'home_kit.manage', 'data_rights.manage'],
+  admin: [...ADMIN_COMMON, 'report.view_status', 'report.manage', 'kit.manage', 'org.manage', 'questionnaire.read_sample', 'questionnaire.read_lifestyle', 'consent.withdraw_record', 'payment.record', 'home_visit.manage', 'home_kit.manage', 'data_rights.manage', 'mena.view'],
+  super_admin: [...ADMIN_COMMON, 'report.export_pii', 'admin.manage', 'form.approve', 'consent.manage', 'report.view_status', 'report.manage', 'report.correct', 'kit.manage', 'org.manage', 'questionnaire.read_sample', 'questionnaire.read_lifestyle', 'consent.withdraw_record', 'payment.record', 'home_visit.manage', 'home_kit.manage', 'data_rights.manage', 'mena.view'],
   auditor: ['audit.read', 'stats.read', 'report.export'],
+  mena_inventory: ['mena.view', 'mena.receive', 'mena.ship'],
 };
 
 /** Roles that may only be granted to staff-side accounts (never mixed with `customer`). */
 export const STAFF_SIDE_ROLES: RoleKey[] = ['collection_staff', 'home_visit_coordinator', 'lab_operator', 'report_reviewer', 'physician_reviewer',
-  'partner_report_viewer', 'partner_report_downloader', 'admin', 'super_admin', 'auditor'];
+  'partner_report_viewer', 'partner_report_downloader', 'admin', 'super_admin', 'auditor', 'mena_inventory'];
 /** Partner roles that work at assigned branches (branch assignments allowed). */
 export const BRANCH_ROLES: RoleKey[] = ['collection_staff', 'home_visit_coordinator', 'partner_report_viewer', 'partner_report_downloader'];
 

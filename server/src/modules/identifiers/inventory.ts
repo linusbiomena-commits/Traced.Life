@@ -294,12 +294,17 @@ export async function scanKit(db: Queryable, deps: Deps, code: string) {
 /** Kits at the partner staff member's own branches (dispatched to them or received). Operational data only. */
 export async function staffKits(db: Queryable, userId: string) {
   const { rows } = await db.query(
-    `SELECT k.id, k.kit_code, k.status, k.status_changed_at, b.code AS branch_code, b.name_en, b.name_ar, d.shipment_ref, d.dispatched_at
+    `SELECT k.id, k.kit_code, k.status, k.status_changed_at, b.code AS branch_code, b.name_en, b.name_ar, d.shipment_ref, d.dispatched_at,
+            (SELECT s.status FROM samples s WHERE s.kit_ref = k.id ORDER BY s.collected_at DESC LIMIT 1) AS sample_status
        FROM kits k JOIN collection_branches b ON b.id = k.branch_id
        JOIN staff_branch_assignments a ON a.branch_id = k.branch_id AND a.user_id = $1 AND a.revoked_at IS NULL
        LEFT JOIN LATERAL (SELECT kd.shipment_ref, kd.dispatched_at FROM kit_events e JOIN kit_dispatches kd ON kd.id = e.dispatch_id
                            WHERE e.kit_id = k.id ORDER BY e.id DESC LIMIT 1) d ON true
-      WHERE k.status IN ('dispatched', 'received', 'assigned') ORDER BY k.kit_seq LIMIT 500`, [userId]);
+      -- Migration 0025: also the branch's collected kits until they reach LinusBio MENA (and 30 days after leaving).
+      WHERE k.status IN ('dispatched', 'received', 'assigned')
+         OR (k.status = 'consumed' AND EXISTS (SELECT 1 FROM samples s WHERE s.kit_ref = k.id AND s.legacy_quarantined_at IS NULL
+               AND (s.status IN ('collected', 'packaged', 'ready_for_dispatch') OR (s.status = 'dispatched_to_mena' AND s.status_changed_at > now() - interval '30 days'))))
+      ORDER BY k.kit_seq LIMIT 500`, [userId]);
   return rows.map((r) => ({ id: r.id, kitId: r.kit_code, status: r.status, statusChangedAt: iso(r.status_changed_at), branch: { code: r.branch_code, nameEn: r.name_en, nameAr: r.name_ar },
-    shipmentRef: r.shipment_ref, dispatchedAt: iso(r.dispatched_at) }));
+    shipmentRef: r.shipment_ref, dispatchedAt: iso(r.dispatched_at), sampleStatus: r.sample_status ?? null }));
 }

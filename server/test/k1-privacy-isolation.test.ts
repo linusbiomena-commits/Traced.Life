@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { toLab } from './helpers/mena.ts';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -38,7 +39,7 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(async () => t.close());
 
-const act = (c: TestClient, side: 'staff' | 'lab', code: string, action: string, expectedStatus: string, extra: Record<string, unknown> = {}) =>
+const act0 = (c: TestClient, side: 'staff' | 'lab', code: string, action: string, expectedStatus: string, extra: Record<string, unknown> = {}) =>
   c.post(`/${side}/samples/action`, { code, action, expectedStatus, idempotencyKey: randomUUID(), ...extra });
 
 /** A collected sample at DEV-RUH-01 (synthetic patient "Canaryfirst Canarylast"), optionally dispatched. */
@@ -61,12 +62,18 @@ async function dispatchedTo(labId: string) {
   return c;
 }
 
+// Migration 0025: a staff 'dispatch' means the full route through LinusBio MENA to the given laboratory.
+const act = (c: TestClient, side: string, code: string, action: string, expectedStatus: string, extra: Record<string, unknown> = {}) =>
+  side === 'staff' && action === 'dispatch' ? toLab(t, c, code, extra as never) : act0(c, side as never, code, action, expectedStatus, extra);
+
 describe('K1: dispatch names its destination laboratory', () => {
   it('a dispatch without a laboratory is refused', async () => {
     const c = await collected();
     await act(staff.c, 'staff', c.sample.kitId, 'package', 'collected');
     await act(staff.c, 'staff', c.sample.kitId, 'ready_for_dispatch', 'packaged');
-    expect((await act(staff.c, 'staff', c.sample.kitId, 'dispatch', 'ready_for_dispatch', { courier: 'Aramex', shipmentTrackingNumber: 'K1-2' })).body.error.code).toBe('LABORATORY_REQUIRED');
+    // Migration 0025: the laboratory is chosen by LinusBio MENA at the international shipment, where it is required.
+    expect((await act0(staff.c, 'staff', c.sample.kitId, 'dispatch', 'ready_for_dispatch', { courier: 'Aramex', shipmentTrackingNumber: 'K1-2' })).body.error.code).toBe('DIRECT_LAB_DISPATCH_NOT_ALLOWED');
+    await expect(toLab(t, staff.c, c.sample.kitId, { courier: 'Aramex', shipmentTrackingNumber: 'K1-2' })).rejects.toThrow(/shipment prepared failed: 422/);
   });
 });
 

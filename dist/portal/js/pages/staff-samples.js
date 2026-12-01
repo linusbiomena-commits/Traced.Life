@@ -6,7 +6,7 @@ import { genderLabel } from './staff-common.js';
 import { branchShort, newKey, sampleBadge, sampleScanner, stepsList } from './sample-common.js';
 
 // Branch custody for collection staff: scan the permanent kit label (or type the Kit ID), confirm the sample, then package,
-// mark ready for dispatch and dispatch (courier + shipment tracking number). A scan never changes
+// mark ready for dispatch and dispatch to LinusBio MENA Central Inventory (migration 0025). A scan never changes
 // anything by itself. Patient information shown: age and gender only.
 export default async function render({ app }) {
   const current = h('div');
@@ -26,20 +26,23 @@ export default async function render({ app }) {
   function actionForm(sample, action) {
     const status = h('div', { 'aria-live': 'polite' });
     const confirm = h('input', { type: 'checkbox' });
-    const courier = action === 'dispatch' ? h('input', { class: 'p-input', maxlength: 120, autocomplete: 'off' }) : null;
-    const tracking = action === 'dispatch' ? h('input', { class: 'p-input p-ltr', maxlength: 120, autocomplete: 'off' }) : null;
-    // Milestone 4: destination laboratory (set once) and an optional manual shipment reference. No courier integration.
-    const labSel = action === 'dispatch' ? h('select', { class: 'p-input', required: true, 'aria-required': 'true' }, h('option', { value: '' }, t('m4.labChoose'))) : null;
-    if (labSel) api('GET', '/staff/laboratories').then(({ items }) => items.forEach((l) => labSel.append(h('option', { value: l.id }, `${l.code} · ${l.name}`)))).catch(() => {});
-    const shipRef = action === 'dispatch' ? h('input', { class: 'p-input p-ltr', maxlength: 120, autocomplete: 'off' }) : null;
+    // Migration 0025: samples go to LinusBio MENA Central Inventory (never directly to a laboratory). Package condition is
+    // required; domestic courier / tracking and notes are optional (hand delivery is possible). No courier integration.
+    const toMena = action === 'dispatch_to_mena';
+    const cond = toMena ? h('select', { class: 'p-input', required: true, 'aria-required': 'true' }, h('option', { value: '' }, t('mena.chooseCondition')),
+      h('option', { value: 'intact' }, t('mena.condition.intact')), h('option', { value: 'damaged' }, t('mena.condition.damaged'))) : null;
+    const courier = toMena ? h('input', { class: 'p-input', maxlength: 120, autocomplete: 'off' }) : null;
+    const tracking = toMena ? h('input', { class: 'p-input p-ltr', maxlength: 120, autocomplete: 'off' }) : null;
+    const notes = toMena ? h('input', { class: 'p-input', maxlength: 1000, autocomplete: 'off' }) : null;
     const submit = h('button', { type: 'submit', class: 'p-btn p-btn--dark' }, t(`sample.action.${action}`));
     const form = h('form', { novalidate: true, class: 'p-stack p-details' },
       h('h3', { class: 'p-h3' }, t(`sample.action.${action}`)),
-      courier ? h('div', { class: 'p-filter-grid' },
-        h('div', { class: 'p-field' }, h('label', { class: 'p-label' }, t('sample.courier'), courier)),
-        h('div', { class: 'p-field' }, h('label', { class: 'p-label' }, t('sample.shipmentTracking'), tracking)),
-        h('div', { class: 'p-field' }, h('label', { class: 'p-label' }, t('m4.destinationLab'), labSel)),
-        h('div', { class: 'p-field' }, h('label', { class: 'p-label' }, t('m4.shipmentRef'), shipRef))) : null,
+      toMena ? h('p', { class: 'p-small' }, t('mena.destination'), ' ', h('strong', {}, t('mena.centralInventory'))) : null,
+      toMena ? h('div', { class: 'p-filter-grid' },
+        h('div', { class: 'p-field' }, h('label', { class: 'p-label' }, t('mena.packageCondition'), cond)),
+        h('div', { class: 'p-field' }, h('label', { class: 'p-label' }, t('mena.domesticCourier'), courier)),
+        h('div', { class: 'p-field' }, h('label', { class: 'p-label' }, t('mena.domesticTracking'), tracking)),
+        h('div', { class: 'p-field' }, h('label', { class: 'p-label' }, t('mena.notes'), notes))) : null,
       h('label', { class: 'p-check' }, confirm, h('span', {}, t('sample.confirmLabel', { id: sample.kitId || '–' }))),
       h('p', { class: 'p-small p-muted' }, t('sample.packagingNote')),
       status, h('div', { class: 'p-actions' }, submit));
@@ -47,12 +50,12 @@ export default async function render({ app }) {
       e.preventDefault();
       mount(status);
       if (!confirm.checked) return mount(status, alertBox('error', t('sample.confirmRequired')));
-      if (courier && (!courier.value.trim() || !tracking.value.trim())) return mount(status, alertBox('error', t('error.DISPATCH_DETAILS_REQUIRED')));
+      if (cond && !cond.value) return mount(status, alertBox('error', t('error.CONDITION_REQUIRED')));
       setBusy(submit, true);
       try {
         const res = await api('POST', '/staff/samples/action', {
           code, action, expectedStatus: sample.status, idempotencyKey: newKey(),
-          ...(courier ? { courier: courier.value.trim(), shipmentTrackingNumber: tracking.value.trim(), ...(labSel.value ? { laboratoryId: labSel.value } : {}), ...(shipRef.value.trim() ? { shipmentReference: shipRef.value.trim() } : {}) } : {}),
+          ...(toMena ? { condition: cond.value, ...(courier.value.trim() ? { courier: courier.value.trim() } : {}), ...(tracking.value.trim() ? { shipmentTrackingNumber: tracking.value.trim() } : {}), ...(notes.value.trim() ? { remarks: notes.value.trim() } : {}) } : {}),
         });
         show(res.sample, t('sample.done', { status: t(`admin.sampleStatus.${res.status}`) }));
         loadList();
@@ -76,7 +79,7 @@ export default async function render({ app }) {
         h('dt', {}, t('staff.sampleType')), h('dd', {}, t('staff.sampleHair')),
         h('dt', {}, t('staff.branch')), h('dd', {}, branchShort(sample.branch)),
         h('dt', {}, t('staff.collectedAt')), h('dd', {}, formatDateTime(sample.collectedAt)),
-        sample.dispatch ? [h('dt', {}, t('sample.courier')), h('dd', {}, `${sample.dispatch.courier} · `, h('span', { class: 'p-ltr', dir: 'ltr' }, sample.dispatch.shipmentTrackingNumber))] : null),
+        sample.dispatch ? [h('dt', {}, t(sample.dispatch.to === 'mena' ? 'mena.dispatchedToMena' : 'sample.courier')), h('dd', {}, [sample.dispatch.courier, sample.dispatch.shipmentTrackingNumber].filter(Boolean).join(' · ') || formatDateTime(sample.dispatch.at))] : null),
       sample.allowedActions.length ? sample.allowedActions.map((a) => actionForm(sample, a)) : alertBox('info', null, t('sample.noBranchAction')),
       h('details', { class: 'p-details' }, h('summary', {}, t('sample.history')), stepsList(sample.steps))));
     current.querySelector('h2')?.focus?.();

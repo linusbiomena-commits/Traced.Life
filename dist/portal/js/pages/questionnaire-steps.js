@@ -67,12 +67,13 @@ export function residenceFields(pack, saved) {
   const r0 = saved?.residence ?? {};
   const summary = h('div');
 
-  const country = selectField({ label: tx(R.fields.country), name: 'res-country', search: true });
+  // Owner correction (1 Dec 2026): no separate search inputs for Country and City (the lists remain, with "Other city").
+  const country = selectField({ label: tx(R.fields.country), name: 'res-country' });
   const sorted = geo.countries.filter((c) => c !== 'SA').map((c) => ({ value: c, label: countryName(c), alt: c })).sort((a, b) => a.label.localeCompare(b.label, lang));
   country.set([{ value: 'SA', label: countryName('SA'), alt: 'SA Saudi KSA السعودية', always: true }, ...sorted], r0.country ?? 'SA', t('pack.res.chooseCountry'));
 
   const region = selectField({ label: tx(R.fields.region), name: 'res-region' });
-  const city = selectField({ label: tx(R.fields.city), name: 'res-city', search: true, hint: t('pack.res.cityHint') });
+  const city = selectField({ label: tx(R.fields.city), name: 'res-city', hint: t('pack.res.cityHint') });
   const otherCity = field({ label: t('pack.res.otherCity'), name: 'res-city-other', value: r0.cityId ? '' : (r0.cityText ?? ''), maxlength: 100, autocomplete: 'off' });
   const regionText = field({ label: t('pack.res.regionText'), name: 'res-region-text', value: r0.regionText ?? '', maxlength: 100, required: false, autocomplete: 'address-level1' });
   const cityText = field({ label: tx(R.fields.city), name: 'res-city-text', value: r0.country !== 'SA' ? (r0.cityText ?? '') : '', maxlength: 100, autocomplete: 'address-level2' });

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { toLab } from './helpers/mena.ts';
 import { readFileSync } from 'node:fs';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -39,7 +40,7 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(async () => t.close());
 
-const act = (c: TestClient, side: 'staff' | 'lab', code: string, action: string, expectedStatus: string, extra: Record<string, unknown> = {}) =>
+const act0 = (c: TestClient, side: 'staff' | 'lab', code: string, action: string, expectedStatus: string, extra: Record<string, unknown> = {}) =>
   c.post(`/${side}/samples/action`, { code, action, expectedStatus, idempotencyKey: randomUUID(), ...extra });
 async function sessionFor(cust: { c: TestClient; registration: { id: string } }) {
   const qr = decodeQrPng((await getBinary(t, cust.c, `/me/registrations/${cust.registration.id}/qr.png`)).body)!;
@@ -58,6 +59,10 @@ async function received() {
   for (const [a, s, x] of [['package', 'collected', {}], ['ready_for_dispatch', 'packaged', {}], ['dispatch', 'ready_for_dispatch', { courier: 'Aramex', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'A-1' }]] as const) await act(staffRuh.c, 'staff', code, a, s, x);
   return { cust, sample, code, sid };
 }
+
+// Migration 0025: a staff 'dispatch' means the full route through LinusBio MENA to the given laboratory.
+const act = (c: TestClient, side: string, code: string, action: string, expectedStatus: string, extra: Record<string, unknown> = {}) =>
+  side === 'staff' && action === 'dispatch' ? toLab(t, c, code, extra as never) : act0(c, side as never, code, action, expectedStatus, extra);
 
 describe('Customer ID (I1)', () => {
   it('is issued once at email verification, permanent, sequential, never for staff; several orders keep it', async () => {

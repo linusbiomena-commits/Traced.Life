@@ -387,7 +387,7 @@ export default async function render({ app, session }) {
       input.addEventListener('change', () => api.clearError());
       const textId = `${id}-text`;
       api.wrap = h('div', { class: 'p-consent' },
-        h('div', { class: 'p-row p-row--between' }, h('h2', { class: 'p-h3' }, doc.title), doc.provisional ? h('span', { class: 'p-badge p-badge--warning' }, t('common.provisional')) : null),
+        h('div', { class: 'p-row p-row--between' }, h('h2', { class: 'p-h3' }, doc.title)), // owner correction (1 Dec 2026): no orange provisional badge for customers
         h('div', { class: 'p-consent-text', id: textId, tabindex: '0', role: 'region', 'aria-label': doc.title }, doc.body),
         h('label', { class: 'p-check', for: id }, input, h('span', {}, t('reg.accept', { title: doc.title }))),
         error);

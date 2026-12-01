@@ -17,7 +17,7 @@ import { BRANCH_ROLES, STAFF_SIDE_ROLES, type Permission, type RoleKey } from '.
 import { normaliseName } from '../registrations/rules.ts';
 import { assertCanManageRoles, type Authority, has, idParam, manageableRoles, reasonField, uuid } from './common.ts';
 
-const staffRole = z.enum(['collection_staff', 'home_visit_coordinator', 'lab_operator', 'report_reviewer', 'physician_reviewer', 'partner_report_viewer', 'partner_report_downloader', 'admin', 'auditor', 'super_admin']);
+const staffRole = z.enum(['collection_staff', 'home_visit_coordinator', 'lab_operator', 'report_reviewer', 'physician_reviewer', 'partner_report_viewer', 'partner_report_downloader', 'mena_inventory', 'admin', 'auditor', 'super_admin']);
 const isBranchRole = (r: string) => (BRANCH_ROLES as string[]).includes(r);
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 

@@ -22,7 +22,8 @@ const idParam = (c: AppContext) => {
 };
 const actionBody = z.strictObject({
   code: z.string().trim().min(1).max(300),
-  action: z.enum(Object.keys(ACTIONS) as [CustodyAction, ...CustodyAction[]]),
+  // 'dispatch' (former direct partner-to-laboratory dispatch) is accepted only to answer with an explicit refusal.
+  action: z.enum(['dispatch', ...Object.keys(ACTIONS)] as [string, ...string[]]),
   expectedStatus: z.enum(SAMPLE_STATUSES as [string, ...string[]]),
   idempotencyKey: uuid,
   courier: z.string().trim().max(120).optional(),
@@ -46,7 +47,7 @@ export function staffCustodyRoutes(deps: Deps) {
 
   /** Samples at the staff member's assigned branches that still need branch-side steps. */
   r.get('/samples', branch, async (c) => {
-    const q = check(z.strictObject({ branchId: uuid.optional(), status: z.enum(['collected', 'packaged', 'ready_for_dispatch', 'dispatched']).optional() }), c.req.query());
+    const q = check(z.strictObject({ branchId: uuid.optional(), status: z.enum(['collected', 'packaged', 'ready_for_dispatch', 'dispatched_to_mena']).optional() }), c.req.query());
     const s = c.get('session')!;
     const { rows } = await db.query(
       `SELECT sm.id, sm.status, sm.status_changed_at, sm.collected_at, r.tracking_id, k.kit_code, b.code, b.name_en, b.name_ar, b.city_en, b.city_ar
@@ -54,7 +55,7 @@ export function staffCustodyRoutes(deps: Deps) {
         WHERE sm.branch_id IN (SELECT branch_id FROM staff_branch_assignments WHERE user_id = $1 AND revoked_at IS NULL)
           AND ($2::uuid IS NULL OR sm.branch_id = $2) AND sm.status = ANY($3::text[])
         ORDER BY sm.status_changed_at DESC LIMIT 200`,
-      [s.userId, q.branchId ?? null, q.status ? [q.status] : ['collected', 'packaged', 'ready_for_dispatch', 'dispatched']]);
+      [s.userId, q.branchId ?? null, q.status ? [q.status] : ['collected', 'packaged', 'ready_for_dispatch', 'dispatched_to_mena']]);
     return c.json({
       items: rows.map((x) => ({
         id: x.id, trackingId: x.tracking_id, kitId: x.kit_code, status: x.status, statusChangedAt: iso(x.status_changed_at), collectedAt: iso(x.collected_at),
@@ -105,16 +106,21 @@ export function labRoutes(deps: Deps) {
   /** Expected incoming samples, samples in the laboratory, and today's figures. Operational data only. */
   r.get('/dashboard', lab, async (c) => {
     const list = async (statuses: string[]) => (await db.query(
-      `SELECT sm.id, sm.status, sm.status_changed_at, r.tracking_id, k.kit_code, b.code, b.name_en, b.name_ar, b.city_en, b.city_ar,
-              (SELECT e.handover FROM custody_events e WHERE e.sample_id = sm.id AND e.to_status = 'dispatched' ORDER BY e.id DESC LIMIT 1) AS dispatch
-         FROM samples sm JOIN registrations r ON r.id = sm.registration_id JOIN collection_branches b ON b.id = sm.branch_id LEFT JOIN kits k ON k.id = sm.kit_ref
+      `SELECT sm.id, sm.status, sm.status_changed_at, r.tracking_id, k.kit_code, b.code, b.name_en, b.name_ar, b.city_en, b.city_ar, u.customer_code,
+              (SELECT o.external_ref FROM order_partner_refs o WHERE o.registration_id = r.id AND o.superseded_at IS NULL LIMIT 1) AS partner_ref,
+              (SELECT a.lis_id FROM lab_accessions a WHERE a.sample_id = sm.id AND a.superseded_at IS NULL LIMIT 1) AS lis_id,
+              (SELECT e.handover FROM custody_events e WHERE e.sample_id = sm.id AND e.to_status = 'dispatched' ORDER BY e.id DESC LIMIT 1) AS dispatch,
+              (SELECT e.occurred_at FROM custody_events e WHERE e.sample_id = sm.id AND e.to_status = 'dispatched' ORDER BY e.id DESC LIMIT 1) AS dispatched_at
+         FROM samples sm JOIN registrations r ON r.id = sm.registration_id JOIN users u ON u.id = r.account_user_id JOIN collection_branches b ON b.id = sm.branch_id LEFT JOIN kits k ON k.id = sm.kit_ref
         WHERE sm.status = ANY($1::text[])
           -- K1: only samples routed to one of this operator's laboratories (unrouted samples are never listed).
           AND sm.laboratory_id IN (SELECT a.laboratory_id FROM staff_lab_assignments a WHERE a.user_id = $2 AND a.revoked_at IS NULL)
         ORDER BY sm.status_changed_at LIMIT 200`, [statuses, c.get('session')!.userId])).rows.map((x) => ({
       id: x.id, trackingId: x.tracking_id, kitId: x.kit_code, status: x.status, statusChangedAt: iso(x.status_changed_at),
       branch: { code: x.code, nameEn: x.name_en, nameAr: x.name_ar, cityEn: x.city_en, cityAr: x.city_ar },
-      dispatch: x.dispatch ? { courier: x.dispatch.courier ?? null, shipmentTrackingNumber: x.dispatch.shipmentTrackingNumber ?? null } : null,
+      // Migration 0025: the international shipment by LinusBio MENA (identifiers the laboratory may already see).
+      dispatch: x.dispatch ? { courier: x.dispatch.courier ?? null, shipmentTrackingNumber: x.dispatch.shipmentTrackingNumber ?? null, at: iso(x.dispatched_at) } : null,
+      identifiers: { kitId: x.kit_code, customerId: x.customer_code, orderId: x.tracking_id, partnerId: x.partner_ref ?? null, lisId: x.lis_id ?? null },
     }));
     const today = (await db.query<{ received: string; reports: string }>(
       `SELECT count(*) FILTER (WHERE e.to_status = 'received_by_laboratory') AS received, count(*) FILTER (WHERE e.to_status = 'report_available') AS reports

@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { toLab } from './helpers/mena.ts';
 import { promises as fs } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import os from 'node:os';
@@ -62,7 +63,7 @@ afterAll(async () => {
   await fs.rm(dir, { recursive: true, force: true });
 });
 
-const act = (c: TestClient, side: 'staff' | 'lab', code: string, action: string, expectedStatus: string, extra: Record<string, unknown> = {}) =>
+const act0 = (c: TestClient, side: 'staff' | 'lab', code: string, action: string, expectedStatus: string, extra: Record<string, unknown> = {}) =>
   c.post(`/${side}/samples/action`, { code, action, expectedStatus, idempotencyKey: randomUUID(), ...extra });
 
 /** A synthetic registration taken through collection, dispatch, receipt and analysis. */
@@ -100,6 +101,10 @@ async function upload(c: TestClient, sample: { id: string; kitId: string }, pdf:
   }
   return c.post(`/lab/reports/uploads/${start.body.uploadId}/complete`);
 }
+
+// Migration 0025: a staff 'dispatch' means the full route through LinusBio MENA to the given laboratory.
+const act = (c: TestClient, side: string, code: string, action: string, expectedStatus: string, extra: Record<string, unknown> = {}) =>
+  side === 'staff' && action === 'dispatch' ? toLab(t, c, code, extra as never) : act0(c, side as never, code, action, expectedStatus, extra);
 
 describe('laboratory PDF upload (pilot storage)', () => {
   it('a clean coded PDF is validated, stored encrypted with owner-only permissions, and audited', async () => {

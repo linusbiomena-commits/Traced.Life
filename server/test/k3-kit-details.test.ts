@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { toLab } from './helpers/mena.ts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { receivedKits } from './helpers/kits.ts';
 import { assignBranch, decodeQrPng, getBinary, register, yearsAgo } from './helpers/registration.ts';
@@ -42,7 +43,7 @@ describe('K3: central Kit Details', () => {
       c.post(`/${side}/samples/action`, { code: kit!.qr, action, expectedStatus, idempotencyKey: randomUUID(), ...extra });
     await act(staffRuh.c, 'staff', 'package', 'collected');
     await act(staffRuh.c, 'staff', 'ready_for_dispatch', 'packaged');
-    await act(staffRuh.c, 'staff', 'dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: 'K3-1', laboratoryId: LAB });
+    await toLab(t, staffRuh.c, kit!.qr, { courier: 'SMSA Express', shipmentTrackingNumber: 'K3-1', laboratoryId: LAB });
     await act(lab.c, 'lab', 'receive', 'dispatched', { condition: 'intact' });
     const sampleRowId = (await lab.c.post('/lab/samples/scan', { code: kit!.qr })).body.sample.id;
     await lab.c.post(`/lab/samples/${sampleRowId}/lis-id`, { lisId: 'LBK3000001' });

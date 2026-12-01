@@ -75,7 +75,8 @@ Record each item as Pass, Fail or Not tested, with the date. **Do not mark an it
 
 **Collection staff (`uat-collector`)**
 - [ ] Sample lists show the five identifiers (Kit ID, Customer ID, Order ID, Partner ID, LIS ID; no Sample ID), with **initials, age and gender only**. No full name, date of birth or questionnaire answers appear.
-- [ ] Dispatch cannot be completed without choosing a destination laboratory.
+- [ ] (Migration 0025) Samples → a packaged sample → **Dispatch to LinusBio MENA** (package condition required; courier and reference optional). There is no laboratory choice and no direct laboratory dispatch.
+- [ ] Kits page: the category filter shows incoming, available, linked, collected and *sent to LinusBio MENA* kits for your branch only.
 - [ ] Released reports are not visible (staff reports page refused).
 
 **Coordinator (`uat-coordinator`)**
@@ -108,6 +109,20 @@ Record each item as Pass, Fail or Not tested, with the date. **Do not mark an it
 **Physical checks (owner and site staff)**
 - [ ] Print a 45 × 25 mm label on the real label printer. Check it is readable and scans with the branch USB scanner and a phone camera.
 - [ ] Scan the permanent kit QR at the laboratory upload step.
+
+**LinusBio MENA central inventory (`uat-mena`, MFA; migration 0025 — new account, password via `vm_18`)**
+- [ ] Central inventory: tiles show database counts; *Awaiting MENA receipt* lists the kit dispatched by the collector with Kit ID, Customer ID, Order ID, Partner ID, origin and transport reference — no patient name, initials, age or gender.
+- [ ] Receive samples: scan the Kit QR (camera or USB scanner) or type the Kit ID → **Confirm receipt at LinusBio MENA** (package condition). A second receipt is refused.
+- [ ] Hold (reason required) blocks shipment; **Accept for shipment preparation** resolves it; **Reject** needs a reason and leads to the existing recollection.
+- [ ] International shipments: select one or several kits, laboratory, courier, airway bill, dates, notes → **Prepare shipment** → **Dispatch to Laboratory**. No courier booking or charge is made.
+- [ ] `uat-collector` and `uat-admin` cannot receive at MENA or create shipments.
+
+**Laboratory (`uat-lab`) — after the international dispatch only**
+- [ ] The kit is NOT visible to the laboratory while it is at or on its way to LinusBio MENA.
+- [ ] Incoming list shows Kit ID, Customer ID, Order ID, Partner ID, courier, AWB and dispatch date. First Kit QR scan → **Confirm Laboratory receipt**; duplicate receipt refused.
+- [ ] LIS ID, start/complete analysis; second scan of the same Kit QR → upload section with the kit confirmation pre-filled from that scan.
+
+**Existing direct-dispatch record (TRC-SA-00001)** — decide: correct it through Samples → Correct to *Dispatched to LinusBio MENA* (reason required; history kept) and receive it at MENA, or let `uat-lab` receive it as a legacy direct shipment. See `central-inventory-mena.md` §4.
 
 ## 5. After UAT
 

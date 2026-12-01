@@ -58,6 +58,10 @@ export const PAGES = [
   { id: 'admin-kits', dir: 'admin/kits', title: { en: 'Kit inventory', ar: 'مخزون المجموعات' } },
   { id: 'admin-kit', dir: 'admin/kit', title: { en: 'Kit record', ar: 'سجل المجموعة' } },
   { id: 'admin-kit-scan', dir: 'admin/kit-scan', title: { en: 'Scan kit', ar: 'مسح المجموعة' } },
+  // Migration 0025: LinusBio MENA central inventory.
+  { id: 'admin-mena', dir: 'admin/central-inventory', title: { en: 'Central inventory', ar: 'المخزون المركزي' } },
+  { id: 'admin-mena-receive', dir: 'admin/central-inventory/receive', title: { en: 'Receive samples at LinusBio MENA', ar: 'استلام العينات في لينوس بيو مينا' } },
+  { id: 'admin-shipments', dir: 'admin/shipments', title: { en: 'International shipments', ar: 'الشحنات الدولية' } },
   { id: 'admin-kit-labels', dir: 'admin/kit-labels', title: { en: 'Kit labels', ar: 'ملصقات المجموعات' } },
   { id: 'staff-kits', dir: 'staff/kits', title: { en: 'Kits', ar: 'المجموعات' } },
   { id: 'kit-info', dir: 'k', title: { en: 'TRACED kit label', ar: 'ملصق مجموعة TRACED' } },

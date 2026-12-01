@@ -15,6 +15,7 @@ import { authRoutes } from './modules/auth/auth.routes.ts';
 import { meRoutes } from './modules/registrations/me.routes.ts';
 import { staffRoutes } from './modules/qr/staff.routes.ts';
 import { labRoutes, staffCustodyRoutes } from './modules/custody/custody.routes.ts';
+import { menaRoutes } from './modules/custody/mena.routes.ts';
 import { internalRoutes } from './modules/mail/internal.routes.ts';
 import { adminLabReportRoutes, labReportRoutes } from './modules/reports/reports.routes.ts';
 import { adminReviewRoutes, meReportRoutes, staffReportRoutes } from './modules/reports/review.routes.ts';
@@ -91,6 +92,7 @@ export function createApi(deps: Deps): Hono<AppEnv> {
   api.route('/lab', labIdentifierRoutes(deps));
   api.route('/admin', adminIdentifierRoutes(deps));
   api.route('/admin', adminKitRoutes(deps));
+  api.route('/admin', menaRoutes(deps)); // migration 0025: LinusBio MENA central inventory
   api.route('/staff', staffKitRoutes(deps));
   api.route('/staff', staffOperationRoutes(deps));
   api.route('/admin', adminOperationRoutes(deps));

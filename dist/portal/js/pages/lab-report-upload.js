@@ -18,7 +18,7 @@ const toBase64 = (blob) => new Promise((resolve, reject) => {
 const riyadhToday = () => new Date(Date.now() + 3 * 3600 * 1000).toISOString().slice(0, 10);
 const reasons = (codes) => (codes?.length ? codes.map((c) => t(`report.reason.${c}`)).join(' · ') : '');
 
-export function reportUploadSection(sample, limits, onDone) {
+export function reportUploadSection(sample, limits, onDone, scannedLabel = null) {
   const status = h('div', { 'aria-live': 'polite' });
   const history = h('div');
   const yesNo = (name) => h('div', { class: 'p-row' },
@@ -29,6 +29,9 @@ export function reportUploadSection(sample, limits, onDone) {
   const kit = h('input', { class: 'p-input', id: id('kit'), dir: 'ltr', autocomplete: 'off', maxlength: 300 });
   const kitMsg = h('p', { class: 'p-hint', 'aria-live': 'polite' });
   kit.addEventListener('paste', (e) => { e.preventDefault(); kitMsg.textContent = t('report.confirmKitNoPaste'); });
+  // Owner instruction (1 Dec 2026): the second scan of the same physical Kit QR (camera or USB scanner, never typed or
+  // pasted) that opened THIS upload is reused as the K4 confirmation. The server still verifies it against this sample.
+  if (scannedLabel) { kit.value = scannedLabel; kitMsg.textContent = t('report.confirmedBySecondScan'); }
   const camVideo = h('video', { class: 'p-scanner__video', playsinline: true, muted: true, 'aria-label': t('scan.videoLabel') });
   const camFrame = h('div', { class: 'p-scanner', hidden: true }, camVideo, h('div', { class: 'p-scanner__guide', 'aria-hidden': 'true' }));
   const camBtn = h('button', { type: 'button', class: 'p-btn p-btn--ghost' }, t('report.scanKitLabel'));

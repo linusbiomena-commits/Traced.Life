@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { toLab } from './helpers/mena.ts';
 import { ensurePartnerRef } from './helpers/kits.ts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { receivedKits } from './helpers/kits.ts';
@@ -211,7 +212,7 @@ describe('home self-collection kit (adults only, customer-declared)', () => {
       staff.c.post('/staff/samples/action', { code: kits[0]!.qr, action, expectedStatus, idempotencyKey: randomUUID(), ...extra });
     expect((await act('package', 'collected')).status).toBe(200);
     expect((await act('ready_for_dispatch', 'packaged')).status).toBe(200);
-    expect((await act('dispatch', 'ready_for_dispatch', { courier: 'Aramex', shipmentTrackingNumber: 'ARX-LAB-1', laboratoryId: lab01, shipmentReference: 'MAN-001' })).status).toBe(200);
+    expect((await toLab(t, staff.c, kits[0]!.qr, { courier: 'Aramex', shipmentTrackingNumber: 'ARX-LAB-1', laboratoryId: lab01 })).status).toBe(200);
     const st = (await o.c.get(`/me/registrations/${o.reg.id}/progress`)).body.progress;
     expect(st.homeKit.status).toBe('forwarded_to_laboratory');
     expect(st.collection.mode).toBe('customer_declared');
@@ -236,7 +237,7 @@ describe('laboratory: permanent Kit QR, questionnaire, no consent, lab isolation
       who.post(`${base}/samples/action`, { code: o.kit.qr, action, expectedStatus, idempotencyKey: randomUUID(), ...extra });
     await act(staff.c, '/staff', 'package', 'collected');
     await act(staff.c, '/staff', 'ready_for_dispatch', 'packaged');
-    expect((await act(staff.c, '/staff', 'dispatch', 'ready_for_dispatch', { courier: 'DHL', shipmentTrackingNumber: 'DHL-LAB-77', laboratoryId: lab01 })).status).toBe(200);
+    expect((await toLab(t, staff.c, o.kit.qr, { courier: 'DHL', shipmentTrackingNumber: 'DHL-LAB-77', laboratoryId: lab01 })).status).toBe(200);
 
     const labOther = await t.mfaStaff(['lab_operator']); // not assigned to DEV-LAB-01
     expect((await labOther.c.post('/lab/samples/scan', { code: o.kit.qr })).body.error.code).toBe('SAMPLE_NOT_RECOGNISED');
@@ -280,7 +281,7 @@ describe('laboratory: permanent Kit QR, questionnaire, no consent, lab isolation
     expect(done.status).toBe(200);
     await staff.c.post('/staff/samples/action', { code: o.kit.qr, action: 'package', expectedStatus: 'collected', idempotencyKey: randomUUID() });
     await staff.c.post('/staff/samples/action', { code: o.kit.qr, action: 'ready_for_dispatch', expectedStatus: 'packaged', idempotencyKey: randomUUID() });
-    await staff.c.post('/staff/samples/action', { code: o.kit.qr, action: 'dispatch', expectedStatus: 'ready_for_dispatch', idempotencyKey: randomUUID(), courier: 'Wareed', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'WRD-1' });
+    await toLab(t, staff.c, o.kit.qr, { courier: 'Wareed', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'WRD-1' });
     const lab = await t.labOperator();
     const q = (await lab.c.post('/lab/samples/scan', { code: o.kit.qr })).body.sample.questionnaire;
     expect(q.sectionB.status).toBe('skipped');

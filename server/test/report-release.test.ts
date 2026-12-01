@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { toLab } from './helpers/mena.ts';
 import { promises as fs } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import os from 'node:os';
@@ -56,7 +57,7 @@ afterAll(async () => {
   await fs.rm(dir, { recursive: true, force: true });
 });
 
-const act = (c: TestClient, side: 'staff' | 'lab', code: string, action: string, expectedStatus: string, extra: Record<string, unknown> = {}) =>
+const act0 = (c: TestClient, side: 'staff' | 'lab', code: string, action: string, expectedStatus: string, extra: Record<string, unknown> = {}) =>
   c.post(`/${side}/samples/action`, { code, action, expectedStatus, idempotencyKey: randomUUID(), ...extra });
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 const today = () => new Date(Date.now() + 3 * 3600 * 1000).toISOString().slice(0, 10);
@@ -114,6 +115,10 @@ async function readFile(c: TestClient, url: string): Promise<{ status: number; b
   return { status: 200, buf: Buffer.concat(parts), meta: first.body, headers: first.headers };
 }
 const outbox = async (kind: string, registrationId: string) => (await t.db.query('SELECT id FROM email_outbox WHERE kind = $1 AND registration_id = $2', [kind, registrationId])).rowCount;
+
+// Migration 0025: a staff 'dispatch' means the full route through LinusBio MENA to the given laboratory.
+const act = (c: TestClient, side: string, code: string, action: string, expectedStatus: string, extra: Record<string, unknown> = {}) =>
+  side === 'staff' && action === 'dispatch' ? toLab(t, c, code, extra as never) : act0(c, side as never, code, action, expectedStatus, extra);
 
 describe('routing rule (age at report date + laboratory flags only)', () => {
   it('under 18 always needs a physician; adult toxic High = consultation offer; missing flags go to a physician', () => {

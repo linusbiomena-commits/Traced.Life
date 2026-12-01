@@ -12,6 +12,7 @@ import { branchShort, sampleBadge } from './sample-common.js';
 export default async function render({ app }) {
   const [me, d] = await Promise.all([api('GET', '/lab/me'), api('GET', '/lab/dashboard')]);
   // D10: the permanent Kit ID identifies the sample (a quarantined legacy record has none and cannot be opened here).
+  const ltrs = (v) => (v ? h('span', { class: 'p-ltr', dir: 'ltr' }, v) : '–');
   const open = (s) => (s.kitId ? h('a', { href: pageUrl('lab-scan', { sample: s.kitId }) }, h('span', { class: 'p-ltr', dir: 'ltr' }, s.kitId)) : '–');
   const stat = (n, label) => h('div', { class: 'p-card p-stat' }, h('p', { class: 'p-stat__value' }, String(n)), h('p', { class: 'p-muted p-small' }, label));
   mount(app, h('div', { class: 'p-wide' },
@@ -23,8 +24,8 @@ export default async function render({ app }) {
         stat(d.today.received, t('lab.stat.receivedToday')), stat(d.today.reportsAvailable, t('lab.stat.reportsToday'))),
       h('section', { class: 'p-card', 'aria-labelledby': 'incoming' }, h('h2', { class: 'p-h2', id: 'incoming' }, t('lab.incoming')),
         h('p', { class: 'p-small p-muted p-mt-s' }, t('lab.incomingNote')),
-        h('div', { class: 'p-mt-m' }, table([t('m4.kitId'), t('staff.trackingId'), t('admin.col.branch'), t('sample.courier'), t('sample.shipmentTracking'), t('admin.col.status'), t('lab.since')],
-          d.incoming.map((s) => [open(s), h('span', { class: 'p-ltr', dir: 'ltr' }, s.trackingId), branchShort(s.branch), s.dispatch?.courier || '–', s.dispatch?.shipmentTrackingNumber ? h('span', { class: 'p-ltr', dir: 'ltr' }, s.dispatch.shipmentTrackingNumber) : '–', sampleBadge(s.status), formatDateTime(s.statusChangedAt)])))),
+        h('div', { class: 'p-mt-m' }, table([t('m4.kitId'), t('dash.customerId'), t('staff.trackingId'), t('staffkit.partnerRef'), t('m4.lisId'), t('sample.courier'), t('sample.shipmentTracking'), t('mena.internationalDispatch'), t('admin.col.status')],
+          d.incoming.map((s) => [open(s), ltrs(s.identifiers?.customerId), ltrs(s.trackingId), ltrs(s.identifiers?.partnerId), ltrs(s.identifiers?.lisId), s.dispatch?.courier || '–', ltrs(s.dispatch?.shipmentTrackingNumber), s.dispatch?.at ? formatDateTime(s.dispatch.at) : '–', sampleBadge(s.status)])))),
       h('section', { class: 'p-card', 'aria-labelledby': 'inlab' }, h('h2', { class: 'p-h2', id: 'inlab' }, t('lab.inLab')),
         h('div', { class: 'p-mt-m' }, table([t('m4.kitId'), t('staff.trackingId'), t('admin.col.status'), t('lab.since')],
           d.inLaboratory.map((s) => [open(s), h('span', { class: 'p-ltr', dir: 'ltr' }, s.trackingId), sampleBadge(s.status), formatDateTime(s.statusChangedAt)])))))));

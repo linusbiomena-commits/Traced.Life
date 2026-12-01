@@ -134,6 +134,43 @@ async function staffAction(page: Page, kitId: string, label: string, extra?: (fo
   await expect(page.getByText(/^Recorded:/)).toBeVisible();
 }
 
+/** Migration 0025: LinusBio MENA receives (Kit QR / Kit ID), accepts and ships the kit to the laboratory, in the admin portal. */
+async function menaInBrowser(browser: Browser, kitId: string, courier: string, awb: string, shotPrefix?: string) {
+  const mena = await signedIn(browser, ['mena_inventory'], 'Mona Mena');
+  await mena.page.goto('/traced/admin/central-inventory/');
+  await expect(mena.page.locator('tr', { hasText: kitId })).toBeVisible(); // incoming queue (awaiting MENA receipt)
+  if (shotPrefix) await shot(mena.page, `${shotPrefix}-mena-incoming`);
+  await mena.page.goto('/traced/admin/central-inventory/receive/');
+  const find = async () => {
+    await mena.page.getByLabel('Kit label content or Kit ID').fill(kitId);
+    const scanned = mena.page.waitForResponse((r) => r.url().endsWith('/api/v1/admin/mena/scan'));
+    await mena.page.getByRole('button', { name: 'Find kit' }).click();
+    await scanned;
+  };
+  await find();
+  const rec = mena.page.locator('form[data-action="receive_at_mena"]');
+  await rec.getByLabel('Package condition').selectOption('intact');
+  await rec.getByRole('button', { name: 'Confirm receipt at LinusBio MENA' }).click();
+  await expect(mena.page.getByText(/^Recorded:/)).toBeVisible();
+  if (shotPrefix) await shot(mena.page, `${shotPrefix}-mena-received`);
+  await mena.page.locator('form[data-action="accept_for_shipment"]').getByRole('button', { name: 'Accept for shipment preparation' }).click();
+  await expect(mena.page.getByText(/Ready for international shipment/).first()).toBeVisible();
+  await mena.page.goto('/traced/admin/shipments/');
+  await mena.page.getByRole('checkbox', { name: kitId }).check();
+  const lab = mena.page.getByLabel('Destination laboratory');
+  await expect(lab.locator('option')).not.toHaveCount(1);
+  await lab.selectOption({ index: 1 });
+  await mena.page.getByLabel('Courier company').fill(courier);
+  await mena.page.getByLabel('Tracking number / airway bill').fill(awb);
+  await mena.page.getByRole('button', { name: 'Prepare shipment' }).click();
+  await expect(mena.page.getByText(/Shipment prepared with 1 kit/)).toBeVisible();
+  if (shotPrefix) await shot(mena.page, `${shotPrefix}-mena-shipment-prepared`);
+  mena.page.once('dialog', (d) => d.accept());
+  await mena.page.getByRole('button', { name: 'Dispatch to Laboratory' }).first().click();
+  await expect(mena.page.locator('[data-shipment="dispatched"]').first()).toBeVisible();
+  await mena.ctx?.close?.();
+}
+
 // Each camera step runs in its own Edge instance (cameraPage); closed after every test.
 const cams: { close: () => Promise<void> }[] = [];
 const track = <T extends { close: () => Promise<void> }>(c: T): T => { cams.push(c); return c; };
@@ -155,18 +192,18 @@ test('full chain of custody: kit link → collection → package → dispatch �
   await staff.page.goto('/traced/staff/samples/');
   await staffAction(staff.page, sampleId, 'Confirm packaging');
   await staffAction(staff.page, sampleId, 'Mark ready for dispatch');
-  await staffAction(staff.page, sampleId, 'Record dispatch', async (form) => {
-    await form.getByLabel('Courier company').fill('SMSA Express');
-    await form.getByLabel('Shipment tracking number').fill('SMSA-0001-TEST');
-    // K1: the destination laboratory is required at dispatch.
-    const labSel = form.getByLabel('Destination laboratory');
-    await expect(labSel.locator('option')).not.toHaveCount(1);
-    await labSel.selectOption({ index: 1 });
+  // Migration 0025: Wareed dispatches to LinusBio MENA (never directly to the laboratory).
+  await staffAction(staff.page, sampleId, 'Dispatch to LinusBio MENA', async (form) => {
+    await expect(form.getByText('LinusBio MENA Central Inventory')).toBeVisible();
+    await expect(form.getByLabel('Destination laboratory')).toHaveCount(0);
+    await form.getByLabel('Package condition').selectOption('intact');
+    await form.getByLabel('Courier / driver (optional)').fill('Wareed van');
   });
-  await expect(staff.page.locator('.p-badge').filter({ hasText: 'Dispatched' }).first()).toBeVisible();
+  await expect(staff.page.locator('.p-badge').filter({ hasText: 'Dispatched to LinusBio MENA' }).first()).toBeVisible();
   await expect(staff.page.getByText('Female')).toBeVisible(); // age/gender only
   await expect(staff.page.getByText('Danah')).toHaveCount(0);
   await shot(staff.page, 'b03-staff-samples-dispatched');
+  await menaInBrowser(browser, sampleId, 'SMSA Express', 'SMSA-0001-TEST', 'b03');
 
   // Laboratory: dashboard shows the expected sample; receipt via the simulated camera.
   const lab = await signedIn(browser, ['lab_operator'], 'Laila Lab');
@@ -230,7 +267,7 @@ test('full chain of custody: kit link → collection → package → dispatch �
 
   // Customer timeline (dates only, no internals).
   await cust.page.goto(`/traced/account/registration/?id=${cust.reg.id}`);
-  for (const step of ['Registration completed', 'Sample collected', 'Sample sent to the laboratory', 'Received by the laboratory', 'Analysis in progress', 'Analysis completed', 'Report available']) {
+  for (const step of ['Registration completed', 'Sample collected', 'Sample sent for shipment preparation', 'Received for shipment preparation', 'Sent to the laboratory', 'Received by the laboratory', 'Analysis in progress', 'Analysis completed', 'Report available']) {
     await expect(cust.page.locator('.p-timeline li').filter({ hasText: step }).first()).toBeVisible();
   }
   await expect(cust.page.getByText('SMSA')).toHaveCount(0);
@@ -266,14 +303,8 @@ test('rejection and admin-authorised recollection: rejected kit kept, new QR, ne
   await staff.page.goto('/traced/staff/samples/');
   await staffAction(staff.page, sampleId, 'Confirm packaging');
   await staffAction(staff.page, sampleId, 'Mark ready for dispatch');
-  await staffAction(staff.page, sampleId, 'Record dispatch', async (form) => {
-    await form.getByLabel('Courier company').fill('Aramex');
-    await form.getByLabel('Shipment tracking number').fill('ARX-9999-TEST');
-    // K1: the destination laboratory is required at dispatch.
-    const labSel = form.getByLabel('Destination laboratory');
-    await expect(labSel.locator('option')).not.toHaveCount(1);
-    await labSel.selectOption({ index: 1 });
-  });
+  await staffAction(staff.page, sampleId, 'Dispatch to LinusBio MENA', async (form) => { await form.getByLabel('Package condition').selectOption('intact'); });
+  await menaInBrowser(browser, sampleId, 'Aramex', 'ARX-9999-TEST');
   const lab = await signedIn(browser, ['lab_operator'], 'Laila Lab');
   await lab.page.goto(`/traced/lab/scan/?sample=${encodeURIComponent(sampleId)}`);
   const receipt = lab.page.locator('form').filter({ has: lab.page.getByRole('heading', { name: 'Receipt' }) });

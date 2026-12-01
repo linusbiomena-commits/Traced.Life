@@ -90,6 +90,8 @@ async function main() {
     ['partner-viewer', ['partner_report_viewer'], { branchIds: [ruh.id] }], ['partner-downloader', ['partner_report_downloader'], { branchIds: [ruh.id] }],
     ['partner-other-branch', ['partner_report_viewer'], { branchIds: [jed.id] }],
     ['admin', ['admin'], {}], ['auditor', ['auditor'], {}], ['seed-releaser', ['report_reviewer'], {}],
+    // Migration 0025: LinusBio MENA central inventory (receipt, inspection, international shipment).
+    ['mena', ['mena_inventory'], {}],
   ];
   for (const [who, roles, extra] of ROLES) {
     const r = await sa.post('/admin/staff', { email: addr(who), fullName: `UAT ${who}`, roles, ...extra });
@@ -146,7 +148,18 @@ async function main() {
     step(`order ${first} ${last} (${relationship}, ${method})`, r.status === 201, `status ${r.status} ${r.body?.error?.code ?? ''} ${JSON.stringify(r.body?.error?.details ?? '')}`);
     return r.body?.registration;
   };
-  const act = (c, side, code, action, expectedStatus, extra = {}) => c.post(`/${side}/samples/action`, { code, action, expectedStatus, idempotencyKey: randomUUID(), ...extra });
+  const act0 = (c, side, code, action, expectedStatus, extra = {}) => c.post(`/${side}/samples/action`, { code, action, expectedStatus, idempotencyKey: randomUUID(), ...extra });
+  // Migration 0025: a 'dispatch' goes Wareed → LinusBio MENA (receipt, acceptance) → international shipment to the laboratory.
+  const viaMena = async (code, x) => {
+    const d = await act0(A.collector.c, 'staff', code, 'dispatch_to_mena', 'ready_for_dispatch', { condition: 'intact', courier: 'Wareed van', shipmentTrackingNumber: `DOM-${x.shipmentTrackingNumber}` });
+    if (d.status !== 200) return d;
+    const m = (action, expectedStatus, extra = {}) => A.mena.c.post('/admin/mena/samples/action', { code, action, expectedStatus, idempotencyKey: randomUUID(), ...extra });
+    const rec = await m('receive_at_mena', 'dispatched_to_mena', { condition: 'intact' });
+    await m('accept_for_shipment', 'received_at_mena');
+    const sh = await A.mena.c.post('/admin/mena/shipments', { laboratoryId: x.laboratoryId, courier: 'DHL Express', trackingNumber: x.shipmentTrackingNumber, shipmentDate: new Date().toISOString().slice(0, 10), sampleIds: [rec.body?.sample?.id] });
+    return A.mena.c.post(`/admin/mena/shipments/${sh.body?.shipment?.id}/dispatch`, {});
+  };
+  const act = (c, side, code, action, expectedStatus, extra = {}) => (side === 'staff' && action === 'dispatch' ? viaMena(code, extra) : act0(c, side, code, action, expectedStatus, extra));
 
   /** Branch collection + custody + lab, all with the PERMANENT KIT QR. Returns sample info. */
   const collectAndAnalyse = async (reg, kit, { first, last, dobMonths, guardian, partnerRef, lisId }) => {
@@ -310,7 +323,7 @@ async function main() {
   // ---- Owner password links ---------------------------------------------------------------------------------------------
   // Password resets are limited to 10 per hour per source, so links go to the 9 accounts the owner signs in with.
   // uat-partner-other-branch and uat-auditor remain seed-verified (isolation checks below).
-  const OWNER = ['customer', 'collector', 'coordinator', 'lab', 'reviewer', 'physician', 'partner-viewer', 'partner-downloader', 'admin'];
+  const OWNER = ['customer', 'collector', 'coordinator', 'lab', 'reviewer', 'physician', 'partner-viewer', 'partner-downloader', 'admin', 'mena'];
   const other = (await A['partner-other-branch'].c.get('/staff/reports')).body?.items ?? [];
   step('partner viewer at ANOTHER branch sees none of the UAT reports', !other.some((x) => /UAT/.test(JSON.stringify(x))) && other.length === 0, `${other.length} item(s)`);
   step('auditor cannot open the report review queue', (await A.auditor.c.get('/admin/report-review')).status === 403);

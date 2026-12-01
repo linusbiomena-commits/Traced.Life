@@ -50,7 +50,7 @@ export default async function render({ app }) {
       h('div', { class: 'p-field' }, h('label', { class: 'p-label' }, t('sample.rejectReason'), reason), h('p', { class: 'p-hint' }, t('sample.reasonsProvisional'))),
       h('div', { class: 'p-field' }, h('label', { class: 'p-label' }, t('sample.remarks'), remarks), h('p', { class: 'p-hint' }, t('sample.remarksInternal'))));
     const confirm = h('input', { type: 'checkbox' });
-    const submit = h('button', { type: 'submit', class: 'p-btn p-btn--dark' }, t('lab.confirmReceipt'));
+    const submit = h('button', { type: 'submit', class: 'p-btn p-btn--dark' }, t('lab.confirmLabReceipt'));
     const form = h('form', { novalidate: true, class: 'p-stack p-details' },
       h('h3', { class: 'p-h3' }, t('lab.receiptTitle')),
       h('fieldset', {}, h('legend', { class: 'p-label' }, t('lab.condition')), h('div', { class: 'p-choices--inline p-row' }, radio(name, 'intact', t('sample.condition.intact')), radio(name, 'damaged', t('sample.condition.damaged')))),
@@ -160,7 +160,7 @@ export default async function render({ app }) {
       h('p', { class: 'p-small p-muted' }, t('lab.noPatientData')),
       questionnaireView(sample.questionnaire),
       forms.length ? forms : alertBox('info', null, t('lab.noAction')),
-      reportUpload && ['analysis_completed', 'report_available'].includes(sample.status) ? reportUploadSection(sample, reportUpload, (message) => api('POST', '/lab/samples/scan', { code }).then((r) => show(r.sample, message))) : null,
+      reportUpload && ['analysis_completed', 'report_available'].includes(sample.status) ? reportUploadSection(sample, reportUpload, (message) => api('POST', '/lab/samples/scan', { code }).then((r) => show(r.sample, message)), /(^|#)k1_/.test(code || '') ? code : null) : null,
       h('details', { class: 'p-details' }, h('summary', {}, t('sample.history')), stepsList(sample.steps))));
   }
 

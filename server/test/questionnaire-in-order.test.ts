@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { toLab } from './helpers/mena.ts';
 import { ensurePartnerRef } from './helpers/kits.ts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GEO_VERSION, SA_REGIONS } from '../src/content/geo/sa-geo.ts';
@@ -155,9 +156,10 @@ describe('who sees the residence', () => {
     await ensurePartnerRef(staff.c, sid);
     const done = await staff.c.post(`/staff/collection-sessions/${sid}/collect`, { instructionsId: v.collectionInstructions.id, checklist: v.collectionInstructions.checklist.map((i: { id: string }) => i.id), collectionArea: 'back_of_head' });
     expect(done.status, JSON.stringify(done.body)).toBe(200);
-    for (const [action, expectedStatus, extra] of [['package', 'collected', {}], ['ready_for_dispatch', 'packaged', {}], ['dispatch', 'ready_for_dispatch', { courier: 'DHL', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'DHL-R-1' }]] as const) {
-      expect((await staff.c.post('/staff/samples/action', { code: kit!.qr, action, expectedStatus, idempotencyKey: randomUUID(), ...extra })).status).toBe(200);
+    for (const [action, expectedStatus] of [['package', 'collected'], ['ready_for_dispatch', 'packaged']] as const) {
+      expect((await staff.c.post('/staff/samples/action', { code: kit!.qr, action, expectedStatus, idempotencyKey: randomUUID() })).status).toBe(200);
     }
+    await toLab(t, staff.c, kit!.qr, { courier: 'DHL', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'DHL-R-1' });
     const lab = await t.labOperator();
     const scan = (await lab.c.post('/lab/samples/scan', { code: kit!.qr })).body.sample;
     const R = Object.fromEntries(scan.questionnaire.residence.items.map((i: { key: string }) => [i.key, i]));

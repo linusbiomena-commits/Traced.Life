@@ -296,6 +296,12 @@ html[dir="rtl"] .p-tracking-id { text-align: right; }
 .p-btn--lg { min-height: 56px; padding: 1rem 1.75rem; font-size: 1.0625rem; }
 .p-grid--stats { grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }
 .p-stat { text-align: start; }
+/* Migration 0025: central inventory stage tiles (clickable, compact, wrap on small screens). */
+.p-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .75rem; margin-top: .75rem; }
+.p-stats .p-stat { display: flex; flex-direction: column; gap: .25rem; padding: .875rem 1rem; border: 1px solid var(--color-border, rgba(0,0,0,.12)); border-radius: var(--radius-m, 12px); background: var(--color-surface, #fff); cursor: pointer; font: inherit; color: inherit; }
+.p-stats .p-stat:hover, .p-stats .p-stat:focus-visible { border-color: var(--color-dark-secondary, #333); }
+.p-stats .p-stat__value { font-size: 1.75rem; margin-bottom: 0; }
+.p-stat__label { font-size: .875rem; color: var(--color-muted, #666); }
 .p-stat__value { font-family: var(--font-serif); font-size: 2.25rem; line-height: 1; color: var(--color-dark-secondary); margin-bottom: .5rem; }
 html[lang^="ar"] .p-stat__value { font-family: Tahoma, Arial, sans-serif; font-weight: 700; }
 .p-scanner { position: relative; margin-top: 1rem; border-radius: var(--radius-m); overflow: hidden; background: #000; aspect-ratio: 4 / 3; max-height: 60vh; }

@@ -27,25 +27,35 @@ import { assertLabAccess, labQuestionnaireView } from '../operations/lab-view.ts
 // Nothing changes because a QR was scanned: every action is an explicit, server-validated request
 // against the transition matrix below.
 
-export type SampleStatus = 'collected' | 'packaged' | 'ready_for_dispatch' | 'dispatched' | 'in_transit' | 'received_by_laboratory'
-  | 'analysis_in_progress' | 'analysis_completed' | 'report_available' | 'rejected';
-export const SAMPLE_STATUSES: SampleStatus[] = ['collected', 'packaged', 'ready_for_dispatch', 'dispatched', 'in_transit', 'received_by_laboratory',
-  'analysis_in_progress', 'analysis_completed', 'report_available', 'rejected'];
+// Migration 0025 (owner instruction, 1 Dec 2026): mandatory LinusBio MENA Central Inventory between the partner and the
+// laboratory. 'dispatched' now means "dispatched to the laboratory" by LinusBio MENA (international shipment).
+export type SampleStatus = 'collected' | 'packaged' | 'ready_for_dispatch' | 'dispatched_to_mena' | 'received_at_mena' | 'on_hold_at_mena'
+  | 'ready_for_shipment' | 'dispatched' | 'in_transit' | 'received_by_laboratory' | 'analysis_in_progress' | 'analysis_completed' | 'report_available' | 'rejected';
+export const SAMPLE_STATUSES: SampleStatus[] = ['collected', 'packaged', 'ready_for_dispatch', 'dispatched_to_mena', 'received_at_mena', 'on_hold_at_mena',
+  'ready_for_shipment', 'dispatched', 'in_transit', 'received_by_laboratory', 'analysis_in_progress', 'analysis_completed', 'report_available', 'rejected'];
+/** Statuses before the international dispatch: never visible to any laboratory (K1). */
+export const PRE_LAB_STATUSES: SampleStatus[] = ['collected', 'packaged', 'ready_for_dispatch', 'dispatched_to_mena', 'received_at_mena', 'on_hold_at_mena', 'ready_for_shipment'];
 export const REJECTION_REASONS = ['damaged_packaging', 'missing_sample', 'unreadable_label', 'identification_mismatch', 'insufficient_sample', 'other'] as const;
 export type RejectionReason = (typeof REJECTION_REASONS)[number];
 
 export const registrationStatusFor = (s: SampleStatus) => (s === 'collected' ? 'sample_collected' : s === 'packaged' ? 'sample_packaged' : s);
 
-type Side = 'branch' | 'laboratory';
+export type Side = 'branch' | 'central' | 'laboratory';
 /**
- * The transition matrix. `in_transit` is reserved: Phase 6 has no transport accounts, so nobody
- * records it (no fabricated intermediate custody). Receipt by the laboratory is independent of
- * the dispatch record. Everything not listed is refused.
+ * The transition matrix. `in_transit` is reserved: there are no transport accounts, so nobody records it (no fabricated
+ * intermediate custody). Receipt is always independent of the dispatch record. Everything not listed is refused.
+ * Migration 0025: partners dispatch ONLY to LinusBio MENA; only LinusBio MENA dispatches to a laboratory, through an
+ * international shipment (see shipments.ts), which is also when the destination laboratory is fixed.
  */
 export const ACTIONS = {
   package: { from: ['collected'], to: 'packaged', side: 'branch' },
   ready_for_dispatch: { from: ['packaged'], to: 'ready_for_dispatch', side: 'branch' },
-  dispatch: { from: ['ready_for_dispatch'], to: 'dispatched', side: 'branch' },
+  dispatch_to_mena: { from: ['ready_for_dispatch'], to: 'dispatched_to_mena', side: 'branch' },
+  receive_at_mena: { from: ['dispatched_to_mena'], to: 'received_at_mena', side: 'central' },
+  accept_for_shipment: { from: ['received_at_mena', 'on_hold_at_mena'], to: 'ready_for_shipment', side: 'central' },
+  hold_at_mena: { from: ['received_at_mena', 'ready_for_shipment'], to: 'on_hold_at_mena', side: 'central' },
+  reject_at_mena: { from: ['received_at_mena', 'on_hold_at_mena', 'ready_for_shipment'], to: 'rejected', side: 'central' },
+  dispatch_to_laboratory: { from: ['ready_for_shipment'], to: 'dispatched', side: 'central' },
   receive: { from: ['dispatched', 'in_transit'], to: 'received_by_laboratory', side: 'laboratory' },
   reject: { from: ['dispatched', 'in_transit', 'received_by_laboratory', 'analysis_in_progress'], to: 'rejected', side: 'laboratory' },
   start_analysis: { from: ['received_by_laboratory'], to: 'analysis_in_progress', side: 'laboratory' },
@@ -55,8 +65,8 @@ export const ACTIONS = {
 export type CustodyAction = keyof typeof ACTIONS;
 
 export type ActionInput = {
-  code: string; // scanned sample QR content or typed physical sample ID (identifies the physical sample)
-  action: CustodyAction;
+  code: string; // scanned permanent Kit QR content or typed Kit ID (identifies the physical sample)
+  action: CustodyAction | 'dispatch';
   expectedStatus: SampleStatus; // what the operator saw; a different current status is a conflict
   idempotencyKey: string;
   courier?: string;
@@ -68,6 +78,7 @@ export type ActionInput = {
   reasonCategory?: RejectionReason;
   remarks?: string;
   reportDeliveryConfirmed?: boolean;
+  centralLocationId?: string; // dispatch to LinusBio MENA: receiving location (defaults to the only active one)
 };
 
 type SampleRow = {
@@ -75,14 +86,16 @@ type SampleRow = {
   collected_at: Date; branch_id: string; collected_by: string; tracking_id: string; reg_status: string; dob: string; gender: string;
   b_code: string; b_name_en: string; b_name_ar: string; b_city_en: string; b_city_ar: string;
   kit_code: string | null; laboratory_id: string | null;
+  customer_code: string | null; partner_ref: string | null; partner_code: string | null; partner_name: string | null;
 };
 const SAMPLE_SELECT = `
   SELECT s.id, s.registration_id, s.status, s.status_changed_at, s.legacy_quarantined_at, s.collected_at, s.branch_id, s.collected_by,
          r.tracking_id, r.status AS reg_status, patient_birth_text(p.date_of_birth, p.birth_year, p.birth_month, p.dob_precision) AS dob, p.gender,
          b.code AS b_code, b.name_en AS b_name_en, b.name_ar AS b_name_ar, b.city_en AS b_city_en, b.city_ar AS b_city_ar,
-         k.kit_code, s.laboratory_id
-    FROM samples s JOIN registrations r ON r.id = s.registration_id JOIN patients p ON p.id = r.patient_id
-    JOIN collection_branches b ON b.id = s.branch_id LEFT JOIN kits k ON k.id = s.kit_ref`;
+         k.kit_code, s.laboratory_id, u.customer_code, pa.code AS partner_code, pa.name_en AS partner_name,
+         (SELECT o.external_ref FROM order_partner_refs o WHERE o.registration_id = r.id AND o.superseded_at IS NULL LIMIT 1) AS partner_ref
+    FROM samples s JOIN users u ON u.id = (SELECT account_user_id FROM registrations WHERE id = s.registration_id) JOIN registrations r ON r.id = s.registration_id JOIN patients p ON p.id = r.patient_id
+    JOIN collection_branches b ON b.id = s.branch_id LEFT JOIN partners pa ON pa.id = b.partner_id LEFT JOIN kits k ON k.id = s.kit_ref`;
 
 /**
  * Resolves scanned/typed text to a sample. Owner decision D10 (final, 1 Dec 2026): the permanent Kit QR, or the Kit ID
@@ -140,8 +153,8 @@ function core(s: SampleRow) {
 }
 
 async function custodyFacts(db: Queryable, sampleId: string) {
-  const { rows } = await db.query<{ to_status: string; occurred_at: Date; handover: Record<string, string>; condition: string | null; reason_category: string | null }>(
-    `SELECT to_status, occurred_at, handover, condition, reason_category FROM custody_events WHERE sample_id = $1 ORDER BY id`, [sampleId]);
+  const { rows } = await db.query<{ to_status: string; occurred_at: Date; handover: Record<string, string>; condition: string | null; reason_category: string | null; remarks: string | null }>(
+    `SELECT to_status, occurred_at, handover, condition, reason_category, remarks FROM custody_events WHERE sample_id = $1 ORDER BY id`, [sampleId]);
   const last = (st: string) => [...rows].reverse().find((r) => r.to_status === st);
   const d = last('dispatched');
   const rcv = last('received_by_laboratory');
@@ -151,13 +164,36 @@ async function custodyFacts(db: Queryable, sampleId: string) {
     receipt: rcv ? { at: iso(rcv.occurred_at), condition: rcv.condition } : rej && rej.condition ? { at: iso(rej.occurred_at), condition: rej.condition } : null,
     rejection: rej ? { at: iso(rej.occurred_at), reasonCategory: rej.reason_category } : null,
     steps: rows.map((r) => ({ status: r.to_status, at: iso(r.occurred_at) })),
+    // Migration 0025: partner → LinusBio MENA leg (logistics only).
+    menaDispatch: (() => { const m = last('dispatched_to_mena'); return m ? { at: iso(m.occurred_at), courier: m.handover.courier ?? null, trackingNumber: m.handover.shipmentTrackingNumber ?? null, packageCondition: m.condition, location: m.handover.centralLocation ?? null } : null; })(),
+    menaReceipt: (() => { const m = last('received_at_mena'); return m ? { at: iso(m.occurred_at), condition: m.condition, notes: m.remarks } : null; })(),
+    menaHold: (() => { const m = last('on_hold_at_mena'); return m ? { at: iso(m.occurred_at), reason: m.remarks } : null; })(),
+    shipment: d && d.handover.shipmentId ? { id: d.handover.shipmentId, laboratory: d.handover.destinationLaboratory ?? null } : null,
   };
 }
+
+/**
+ * LinusBio MENA inventory view (migration 0025): logistics data and the four business identifiers known at that stage
+ * (the LIS ID is entered later by the laboratory). Never a name, initials, age, gender, birth data, answers or consent.
+ */
+export async function menaSampleView(db: Queryable, s: SampleRow) {
+  const f = await custodyFacts(db, s.id);
+  return {
+    ...core(s), identifiers: { kitId: s.kit_code, customerId: s.customer_code, orderId: s.tracking_id, partnerId: s.partner_ref },
+    originPartner: s.partner_code ? { code: s.partner_code, name: s.partner_name } : null,
+    menaDispatch: f.menaDispatch, menaReceipt: f.menaReceipt, menaHold: f.menaHold, rejection: f.rejection,
+    internationalDispatch: f.dispatch ? { ...f.dispatch, laboratory: f.shipment?.laboratory ?? null, shipmentId: f.shipment?.id ?? null } : null,
+    steps: f.steps, allowedActions: allowedActions('central', s.status).filter((a) => a !== 'dispatch_to_laboratory'),
+  };
+}
+export const MENA_SAMPLE_KEYS = ['allowedActions', 'branch', 'collectedAt', 'id', 'identifiers', 'internationalDispatch', 'kitId', 'menaDispatch', 'menaHold', 'menaReceipt', 'originPartner', 'rejection', 'sampleType', 'status', 'statusChangedAt', 'steps', 'trackingId'];
 
 /** Collection staff view: operational data plus the patient's age and gender only (unchanged rule). */
 export async function staffSampleView(db: Queryable, s: SampleRow) {
   const f = await custodyFacts(db, s.id);
-  return { ...core(s), patientAge: age(s.dob), patientGender: s.gender, dispatch: f.dispatch, steps: f.steps, allowedActions: allowedActions('branch', s.status) };
+  // Migration 0025: the branch's own dispatch is the one to LinusBio MENA (a legacy direct dispatch is shown as before).
+  const dispatch = f.menaDispatch ? { to: 'mena', at: f.menaDispatch.at, courier: f.menaDispatch.courier, shipmentTrackingNumber: f.menaDispatch.trackingNumber } : f.dispatch;
+  return { ...core(s), patientAge: age(s.dob), patientGender: s.gender, dispatch, steps: f.steps, allowedActions: allowedActions('branch', s.status) };
 }
 
 /**
@@ -201,23 +237,29 @@ function invalid(code: string, message: string) {
  * side), the matrix, the operator's expected status (conflicting double actions fail), required
  * handover data, and is idempotent per request key (a retried request returns the same result).
  */
-export async function recordCustodyAction(deps: Deps, actor: SessionInfo, side: Side, input: ActionInput, meta: AuditMeta) {
+export async function recordCustodyAction(deps: Deps, actor: SessionInfo, side: Side, input: ActionInput, meta: AuditMeta,
+  opts: { shipment?: { id: string; courier: string; trackingNumber: string; laboratoryId: string; laboratoryCode: string; locationCode: string }; tx?: Queryable } = {}) {
+  // Migration 0025: the former direct partner-to-laboratory dispatch is retired (every sample goes through LinusBio MENA).
+  if (input.action === 'dispatch') throw invalid('DIRECT_LAB_DISPATCH_NOT_ALLOWED', 'Samples are dispatched to LinusBio MENA, never directly to the laboratory.');
   const rule = ACTIONS[input.action];
   if (!rule || rule.side !== side) throw invalid('ACTION_NOT_ALLOWED', 'This action is not available here.');
-  const needed = side === 'branch' ? 'custody.record_branch' : 'custody.record_lab';
+  // The international dispatch happens only through a LinusBio MENA shipment (all kits of the shipment together).
+  if (input.action === 'dispatch_to_laboratory' && !opts.shipment) throw invalid('SHIPMENT_REQUIRED', 'Dispatch to the laboratory from an international shipment.');
+  const needed = side === 'branch' ? 'custody.record_branch' : side === 'laboratory' ? 'custody.record_lab' : input.action === 'dispatch_to_laboratory' ? 'mena.ship' : 'mena.receive';
   if (!actor.permissions.has(needed)) throw Errors.forbidden();
 
-  if (input.action === 'dispatch' && (!input.courier?.trim() || !input.shipmentTrackingNumber?.trim())) {
-    throw invalid('DISPATCH_DETAILS_REQUIRED', 'Enter the courier company and the shipment tracking number.');
-  }
   if (input.action === 'receive' && !input.condition) throw invalid('CONDITION_REQUIRED', 'Record the condition of the sample on receipt.');
-  // K1: every dispatch names its destination laboratory, so a sample is never visible to laboratories in general.
-  if (input.action === 'dispatch' && !input.laboratoryId) throw invalid('LABORATORY_REQUIRED', 'Choose the destination laboratory.');
-  if (input.action === 'dispatch' && input.laboratoryId) {
-    const lab = await deps.db.query('SELECT 1 FROM laboratories WHERE id = $1 AND active', [input.laboratoryId]);
-    if (!lab.rowCount) throw invalid('LABORATORY_INVALID', 'Choose an active destination laboratory.');
+  if ((input.action === 'dispatch_to_mena' || input.action === 'receive_at_mena') && !input.condition) {
+    throw invalid('CONDITION_REQUIRED', 'Record the package condition.');
   }
-  if (input.action === 'reject') {
+  let centralLocation: { id: string; code: string } | null = null;
+  if (input.action === 'dispatch_to_mena') {
+    const locs = (await deps.db.query<{ id: string; code: string }>('SELECT id, code FROM central_locations WHERE active ORDER BY code')).rows;
+    centralLocation = input.centralLocationId ? locs.find((l) => l.id === input.centralLocationId) ?? null : locs.length === 1 ? locs[0]! : null;
+    if (!centralLocation) throw invalid('CENTRAL_LOCATION_REQUIRED', 'Choose the LinusBio MENA receiving location.');
+  }
+  if (input.action === 'hold_at_mena' && !input.remarks?.trim()) throw invalid('REMARKS_REQUIRED', 'Describe why the sample is on hold.');
+  if (input.action === 'reject' || input.action === 'reject_at_mena') {
     if (!input.reasonCategory) throw invalid('REJECTION_REASON_REQUIRED', 'Choose a rejection reason.');
     if (input.reasonCategory === 'other' && !input.remarks?.trim()) throw invalid('REMARKS_REQUIRED', 'Describe the reason when choosing "Other".');
   }
@@ -233,8 +275,9 @@ export async function recordCustodyAction(deps: Deps, actor: SessionInfo, side: 
   const { sample: found, identifiedBy } = await resolveSample(deps.db, deps, input.code);
   if (side === 'branch') await assertBranchAccess(deps.db, actor, found, meta);
 
+  const run = <T>(fn: (tx: Queryable) => Promise<T>) => (opts.tx ? fn(opts.tx) : withTx(deps.db, fn));
   try {
-    return await withTx(deps.db, async (tx) => {
+    return await run(async (tx) => {
       await tx.query('SELECT 1 FROM registrations WHERE id = $1 FOR UPDATE', [found.registration_id]);
       const cur = (await tx.query<{ status: SampleStatus; branch_id: string }>('SELECT status, branch_id FROM samples WHERE id = $1 FOR UPDATE', [found.id])).rows[0]!;
       // Idempotent replay, checked AFTER taking the locks (a fresh statement sees a request with the
@@ -258,16 +301,36 @@ export async function recordCustodyAction(deps: Deps, actor: SessionInfo, side: 
       }
 
       const handover: Record<string, string> = {};
-      if (input.action === 'dispatch') {
-        handover.courier = input.courier!.trim().slice(0, 120);
-        handover.shipmentTrackingNumber = input.shipmentTrackingNumber!.trim().slice(0, 120);
+      if (input.action === 'dispatch_to_mena') {
+        // Domestic leg: Wareed → LinusBio MENA. Transport details are optional (hand delivery is possible).
+        if (input.courier?.trim()) handover.courier = input.courier.trim().slice(0, 120);
+        if (input.shipmentTrackingNumber?.trim()) handover.shipmentTrackingNumber = input.shipmentTrackingNumber.trim().slice(0, 120);
         handover.handedOverBy = 'collection_branch';
-        if (input.shipmentReference?.trim()) handover.shipmentReference = input.shipmentReference.trim().slice(0, 120);
-        if (input.laboratoryId) {
-          await tx.query('UPDATE samples SET laboratory_id = $2 WHERE id = $1 AND laboratory_id IS NULL', [found.id, input.laboratoryId]);
-          handover.destinationLaboratory = (await tx.query<{ code: string }>('SELECT code FROM laboratories WHERE id = $1', [input.laboratoryId])).rows[0]!.code;
-        }
-        handover.verification = 'dispatch_record_only'; // documented dispatch; transport custody is not independently verified
+        handover.originBranch = found.b_code;
+        if (found.partner_code) handover.originPartner = found.partner_code;
+        handover.centralLocation = centralLocation!.code;
+        handover.verification = 'dispatch_record_only';
+        await tx.query('UPDATE samples SET central_location_id = $2 WHERE id = $1', [found.id, centralLocation!.id]);
+      }
+      if (input.action === 'receive_at_mena') {
+        const loc = (await tx.query<{ code: string }>('SELECT l.code FROM samples s JOIN central_locations l ON l.id = s.central_location_id WHERE s.id = $1', [found.id])).rows[0];
+        handover.receivedFrom = 'partner_branch_shipment';
+        if (loc) handover.centralLocation = loc.code;
+        handover.verification = identifiedBy === 'kit_qr' ? 'kit_label_scanned_on_receipt' : 'kit_id_entered_on_receipt';
+      }
+      if (input.action === 'dispatch_to_laboratory') {
+        const sh = opts.shipment!;
+        // K1: the destination laboratory is fixed here (set once; a legacy sample keeps the laboratory it already had).
+        const lab = (await tx.query<{ laboratory_id: string | null }>('SELECT laboratory_id FROM samples WHERE id = $1', [found.id])).rows[0]!;
+        if (lab.laboratory_id && lab.laboratory_id !== sh.laboratoryId) throw new AppError(409, 'LABORATORY_FIXED', 'This kit is already assigned to another laboratory.');
+        if (!lab.laboratory_id) await tx.query('UPDATE samples SET laboratory_id = $2 WHERE id = $1 AND laboratory_id IS NULL', [found.id, sh.laboratoryId]);
+        handover.courier = sh.courier;
+        handover.shipmentTrackingNumber = sh.trackingNumber;
+        handover.shipmentId = sh.id;
+        handover.destinationLaboratory = sh.laboratoryCode;
+        handover.centralLocation = sh.locationCode;
+        handover.handedOverBy = 'linusbio_mena';
+        handover.verification = 'dispatch_record_only';
       }
       if (input.action === 'receive' || (input.action === 'reject' && (cur.status === 'dispatched' || cur.status === 'in_transit'))) {
         handover.receivedFrom = 'courier_or_branch_shipment';
@@ -278,11 +341,11 @@ export async function recordCustodyAction(deps: Deps, actor: SessionInfo, side: 
         `INSERT INTO custody_events (sample_id, registration_id, event_type, from_status, to_status, recorded_by, actor_role, location_type, branch_id,
                                      identified_by, handover, condition, reason_category, remarks, idempotency_key, request_id)
          VALUES ($1, $2, 'transition', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
-        [found.id, found.registration_id, cur.status, rule.to, actor.userId, role, side === 'branch' ? 'branch' : 'laboratory',
+        [found.id, found.registration_id, cur.status, rule.to, actor.userId, role, side === 'branch' ? 'branch' : side === 'central' ? 'central_inventory' : 'laboratory',
           side === 'branch' ? cur.branch_id : null, identifiedBy, JSON.stringify(handover), input.condition ?? null,
-          input.action === 'reject' ? input.reasonCategory : null, (input.remarks ?? input.custodyNote)?.trim().slice(0, 1000) || null, input.idempotencyKey, meta.requestId]);
-      // Milestone 4: a home self-collection kit is "forwarded to the laboratory" when its sample is dispatched.
-      if (input.action === 'dispatch') {
+          input.action === 'reject' || input.action === 'reject_at_mena' ? input.reasonCategory : null, (input.remarks ?? input.custodyNote)?.trim().slice(0, 1000) || null, input.idempotencyKey, meta.requestId]);
+      // Milestone 4: a home self-collection kit is "forwarded to the laboratory" when its sample leaves the branch.
+      if (input.action === 'dispatch_to_mena') {
         await tx.query(
           `INSERT INTO home_kit_events (registration_id, status, courier, tracking_number, actor_user_id, actor_role)
            SELECT r.id, 'forwarded_to_laboratory', NULL, NULL, $2, $3 FROM registrations r WHERE r.id = $1 AND r.collection_method = 'home_kit'`,
@@ -309,7 +372,7 @@ export async function recordCustodyAction(deps: Deps, actor: SessionInfo, side: 
 }
 
 /** Sample status + mirrored registration status + registration history + customer email. */
-async function applyStatus(tx: Queryable, deps: Deps, sampleId: string, registrationId: string, from: SampleStatus | null, to: SampleStatus, actorId: string, role: string, reason: string) {
+export async function applyStatus(tx: Queryable, deps: Deps, sampleId: string, registrationId: string, from: SampleStatus | null, to: SampleStatus, actorId: string, role: string, reason: string) {
   await tx.query('UPDATE samples SET status = $2, status_changed_at = now() WHERE id = $1', [sampleId, to]);
   const reg = (await tx.query<{ status: string; tracking_id: string; email: string; locale: 'en' | 'ar'; account_user_id: string }>(
     `SELECT r.status, r.tracking_id, u.email, u.locale, r.account_user_id FROM registrations r JOIN users u ON u.id = r.account_user_id WHERE r.id = $1`, [registrationId])).rows[0]!;
@@ -407,7 +470,9 @@ export async function customerTimeline(db: Queryable, registrationId: string, cr
       WHERE e.registration_id = $1 ORDER BY e.id`, [registrationId]);
   const recollections = await db.query<{ created_at: Date }>('SELECT created_at FROM recollection_authorizations WHERE registration_id = $1 ORDER BY id', [registrationId]);
   const map: Record<string, string> = {
-    collected: 'sample_collected', dispatched: 'sample_dispatched', received_by_laboratory: 'received_by_laboratory',
+    // Migration 0025: partner → LinusBio MENA → laboratory. A legacy direct dispatch shows as "sent to the laboratory".
+    collected: 'sample_collected', dispatched_to_mena: 'sample_dispatched', received_at_mena: 'received_at_linusbio', dispatched: 'sent_to_laboratory',
+    received_by_laboratory: 'received_by_laboratory',
     analysis_in_progress: 'analysis_in_progress', analysis_completed: 'analysis_completed', report_available: 'report_available', rejected: 'sample_issue',
   };
   const steps: { step: string; at: string }[] = [{ step: 'registration_completed', at: createdAt.toISOString() }];

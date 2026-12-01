@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { toLab } from './helpers/mena.ts';
 import { ensurePartnerRef } from './helpers/kits.ts';
 import { copyFile, mkdtemp, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -49,8 +50,12 @@ async function collect(sid: string) {
   return staff.c.post(`/staff/collection-sessions/${sid}/collect`, {
     instructionsId: ready.collectionInstructions.id, checklist: ready.collectionInstructions.checklist.map((i: { id: string }) => i.id), collectionArea: 'back_of_head' });
 }
-const act = (c: TestClient, side: string, code: string, action: string, expectedStatus: string, extra: Record<string, unknown> = {}) =>
+const act0 = (c: TestClient, side: string, code: string, action: string, expectedStatus: string, extra: Record<string, unknown> = {}) =>
   c.post(`/${side}/samples/action`, { code, action, expectedStatus, idempotencyKey: randomUUID(), ...extra });
+
+// Migration 0025: a staff 'dispatch' means the full route through LinusBio MENA to the given laboratory.
+const act = (c: TestClient, side: string, code: string, action: string, expectedStatus: string, extra: Record<string, unknown> = {}) =>
+  side === 'staff' && action === 'dispatch' ? toLab(t, c, code, extra as never) : act0(c, side as never, code, action, expectedStatus, extra);
 
 describe('D10: five business identifiers, no Sample ID', () => {
   it('collection needs a permanent kit; no Sample ID or sample QR is generated; staff and lab see the five identifiers', async () => {

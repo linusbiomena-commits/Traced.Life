@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { toLab } from './helpers/mena.ts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { linkTestKit } from './helpers/kits.ts';
 import { assignBranch, customerWithRegistration, decodeQrPng, getBinary } from './helpers/registration.ts';
@@ -21,8 +22,12 @@ beforeAll(async () => {
 afterAll(async () => t.close());
 
 const denied = (p: Promise<unknown>) => expect(p).rejects.toMatchObject({ code: '42501' });
-const act = (c: TestClient, side: 'staff' | 'lab', code: string, action: string, expectedStatus: string, extra: Record<string, unknown> = {}) =>
+const act0 = (c: TestClient, side: 'staff' | 'lab', code: string, action: string, expectedStatus: string, extra: Record<string, unknown> = {}) =>
   c.post(`/${side}/samples/action`, { code, action, expectedStatus, idempotencyKey: randomUUID(), ...extra });
+
+// Migration 0025: a staff 'dispatch' means the full route through LinusBio MENA to the given laboratory.
+const act = (c: TestClient, side: string, code: string, action: string, expectedStatus: string, extra: Record<string, unknown> = {}) =>
+  side === 'staff' && action === 'dispatch' ? toLab(t, c, code, extra as never) : act0(c, side as never, code, action, expectedStatus, extra);
 
 describe('application running as traced_app', () => {
   it('connects as traced_app, not as the owner', async () => {

@@ -59,6 +59,10 @@ const ACCESS = {
   'admin-kit': 'admin',
   'admin-kit-scan': 'admin',
   'admin-kit-labels': 'admin',
+  // Migration 0025: LinusBio MENA central inventory, receipt and international shipments.
+  'admin-mena': 'admin',
+  'admin-mena-receive': 'admin',
+  'admin-shipments': 'admin',
   'staff-kits': 'staff',
   'kit-info': 'any',
   // Phase 9 Milestone 4
@@ -82,6 +86,8 @@ export const ADMIN_NAV = [
   ['admin-report-review', 'admin.nav.reportReview', ['report.review', 'report.physician_review']],
   ['admin-lab-reports', 'admin.nav.labReports', ['report.view_status']],
   ['admin-kits', 'admin.nav.kits', ['kit.manage']],
+  ['admin-mena', 'admin.nav.mena', ['mena.view']],
+  ['admin-shipments', 'admin.nav.shipments', ['mena.view']],
   ['admin-home-kits', 'admin.nav.homeKits', ['home_kit.manage']],
   ['admin-data-rights', 'admin.nav.dataRights', ['data_rights.manage']],
   ['admin-staff', 'admin.nav.staff', ['staff.manage', 'admin.manage']],
@@ -103,9 +109,10 @@ const ADMIN_PAGE_PERMS = {
   'admin-kit': ['kit.manage'],
   'admin-kit-scan': ['kit.manage'],
   'admin-kit-labels': ['kit.manage'],
+  'admin-mena-receive': ['mena.view'],
   'admin-report': ['report.review', 'report.physician_review'],
 };
-const ADMIN_PERMS = ['stats.read', 'registration.read_full', 'staff.manage', 'admin.manage', 'branch.manage', 'instructions.draft', 'email.manage', 'audit.read', 'report.review', 'report.physician_review'];
+const ADMIN_PERMS = ['stats.read', 'registration.read_full', 'staff.manage', 'admin.manage', 'branch.manage', 'instructions.draft', 'email.manage', 'audit.read', 'report.review', 'report.physician_review', 'mena.view'];
 const ADMIN_PAGES = new Set(Object.keys(ACCESS).filter((p) => p.startsWith('admin-') && p !== 'admin-accept-invite'));
 
 /** UI routing only: an account with any administrative permission. */
