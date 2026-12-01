@@ -439,6 +439,30 @@ describe('permanent Kit ID (D10 final: the only physical identifier)', () => {
   });
 });
 
+describe('historical report rows (deployment check, 1 Dec 2026)', () => {
+  it('a report filed under an old sample code never shows that code as a Kit ID (review queue, lab-reports list)', async () => {
+    const o = await analysed(adult('Legacy', 'Report'));
+    const rep = await labUpload(o.sample, makePdf(), { physicianReviewRequired: false, toxicHigh: false });
+    // Simulate a pre-permanent-kit upload: same evidence, frozen kit_id in the old sample-code shape (as on the pilot).
+    const legacyId = randomUUID();
+    await t.db.query(`UPDATE report_files SET status = 'superseded' WHERE id = $1`, [rep.id]);
+    await t.db.query(
+      `INSERT INTO report_files (id, sample_id, registration_id, kit_id, version, status, lab_test_id, report_date, flag_physician_review, flag_toxic_high, file_name, size_bytes,
+         sha256, storage_driver, storage_key, stored_bytes, scan_status, scan_engine, scanned_at, privacy_status, findings, processing, uploaded_by)
+       SELECT $2::uuid, sample_id, registration_id, 'TRC-SA-11/26-00099-S01', version + 1, 'validated', lab_test_id, report_date, flag_physician_review, flag_toxic_high, file_name, size_bytes,
+         sha256, storage_driver, 'files/' || $2::text || '.v' || (version + 1) || '.trc', stored_bytes, scan_status, scan_engine, scanned_at, privacy_status, findings, processing, uploaded_by
+         FROM report_files WHERE id = $1`, [rep.id, legacyId]);
+    const q = (await reviewer.c.get('/admin/report-review')).body.items.find((i: { reportFileId: string }) => i.reportFileId === legacyId);
+    expect(q).toBeTruthy();
+    expect(q.kitId).toBeNull();
+    const l = (await admin.c.get('/admin/lab-reports')).body.items.find((i: { id: string }) => i.id === legacyId);
+    expect(l.kitId).toBeNull();
+    expect(JSON.stringify([q, l])).not.toContain('-S01');
+    // A permanent Kit ID is still shown.
+    expect((await admin.c.get('/admin/lab-reports')).body.items.find((i: { id: string }) => i.id === rep.id).kitId).toBe(o.sample.kitId);
+  });
+});
+
 describe('who can see what', () => {
   it('laboratory, collection staff and ordinary admins never open reports; partners only for assigned branches, download separately', async () => {
     const o = await analysed(adult('Amal', 'Ghamdi'));

@@ -42,6 +42,12 @@ export type ReportRow = {
   privacy_status: string; findings: string[]; processing: Record<string, unknown>; replace_reason: string | null; uploaded_by: string;
   uploaded_at: Date; status_changed_at: Date; revoked_by: string | null; revoke_reason: string | null;
 };
+/**
+ * Five business identifiers only (D10 final, 1 Dec 2026): a report file's frozen `kit_id` is shown only when it is a
+ * permanent Kit ID. Reports uploaded before the permanent-kit era carry an old sample code; that historical value stays
+ * in the database as evidence but is never displayed as an identifier.
+ */
+export const displayKitId = (v: string | null | undefined) => (v && /^TRC-SA-\d{5,}$/.test(v) ? v : null);
 const REPORT_COLS = `rf.id, rf.sample_id, rf.registration_id, rf.kit_id, rf.version, rf.status, rf.lab_test_id, rf.report_date::text AS report_date,
   rf.flag_physician_review, rf.flag_toxic_high, rf.file_name, rf.size_bytes, rf.sha256, rf.storage_driver, rf.storage_key, rf.stored_bytes,
   rf.scan_status, rf.scan_engine, rf.scanned_at, rf.privacy_status, rf.findings, rf.processing, rf.replace_reason, rf.uploaded_by,

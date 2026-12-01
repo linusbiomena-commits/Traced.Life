@@ -14,7 +14,7 @@ import { enqueueEmail, kickOutbox } from '../mail/outbox.ts';
 import { ageParts } from '../registrations/rules.ts';
 import { scanWithClamd } from './clamav.ts';
 import { inspectPdf } from './inspect.ts';
-import { CHUNK_BYTES, reportStore, type ReportRow } from './reports.service.ts';
+import { CHUNK_BYTES, reportStore, type ReportRow, displayKitId } from './reports.service.ts';
 import { ReportStore, sha256Hex } from './storage.ts';
 
 // Phase 9 Milestone 5 (owner authorisation, 30 Nov 2026; restricted synthetic pilot only):
@@ -158,7 +158,7 @@ export async function reviewQueue(deps: Deps, filter: { state?: ReviewState; ord
   const items = rows.map((x) => {
     const state = x.state ?? (x.status === 'quarantined' ? 'quarantined' : 'awaiting_qa');
     return {
-      reportFileId: x.id, orderId: x.tracking_id, kitId: x.kit_id, labTestId: x.lab_test_id, version: x.version, labStatus: x.status, scanStatus: x.scan_status,
+      reportFileId: x.id, orderId: x.tracking_id, kitId: displayKitId(x.kit_id), labTestId: x.lab_test_id, version: x.version, labStatus: x.status, scanStatus: x.scan_status,
       privacyStatus: x.privacy_status, reportDate: x.report_date, uploadedAt: iso(x.uploaded_at), updatedAt: iso(x.updated_at), patientInitials: patientInitials(x.first_name, x.last_name),
       state, physicianRequired: x.physician_required, consultationOffer: x.consultation_offer,
       labFlags: { physicianReviewRequired: x.flag_physician_review, toxicHigh: x.flag_toxic_high },

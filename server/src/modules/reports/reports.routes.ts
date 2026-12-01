@@ -9,7 +9,7 @@ import { requirePermission } from '../../middleware/rbac.ts';
 import { audit } from '../audit/audit.service.ts';
 import { verifyFreshTotp } from '../auth/mfa.ts';
 import {
-  completeUpload, createUpload, labReportView, loadReport, putChunk, REPORT_STATUSES, reportStore, rescanReport, revokeReport, type ReportRow,
+  completeUpload, createUpload, labReportView, loadReport, putChunk, REPORT_STATUSES, reportStore, rescanReport, revokeReport, type ReportRow, displayKitId,
 } from './reports.service.ts';
 import { reviewStates, withdrawReviewForRevokedReport } from './review.service.ts';
 
@@ -92,7 +92,7 @@ export function labReportRoutes(deps: Deps) {
 /** Administrator view: status and metadata only. No route here returns or opens a report file. */
 function adminView(r: ReportRow & { tracking_id?: string; uploader_email?: string }) {
   return {
-    ...labReportView(r), trackingId: r.tracking_id ?? null, kitId: r.kit_id, sha256: r.sha256,
+    ...labReportView(r), trackingId: r.tracking_id ?? null, kitId: displayKitId(r.kit_id), sha256: r.sha256,
     storedBytes: r.stored_bytes, scanEngine: r.scan_engine, scannedAt: iso(r.scanned_at), processing: r.processing, replaceReason: r.replace_reason,
     uploadedBy: r.uploader_email ?? null, statusChangedAt: iso(r.status_changed_at), revokeReason: r.revoke_reason,
   };
