@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-12-01 ~16:10 Riyadh (Claude Account 2). Pilot `traced-api:50fa173` + website `dpl_6VSoVDWWa76LcjHaKudKBSNgAydk`, `traced_preview` 0001–0025 (LinusBio MENA central inventory), production 0001–0011 untouched. Live journeys 203/203 + 21/21; ClamAV recovered. Next: owner manual UAT.
+**Last updated:** 2026-12-01 ~16:35 Riyadh (Claude Account 2). Pilot `traced-api:50fa173`, website `dpl_5b6vR3bHGKgAC9p6K7AJTfePCvx5` (public corrections published + MENA central inventory), `traced_preview` 0001–0025, production 0001–0011 untouched.
 
 | Item | State |
 |---|---|
@@ -56,6 +56,11 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**1 Dec ~16:35 Riyadh (Account 2): PUBLIC WEBSITE corrections PUBLISHED on www.tracedmena.life (owner-authorised).**
+
+- `c0b8319` cherry-picked onto `feature/traced-portal` (`0251232`) + Shop/المتجر menu → Store packages (`dd20c8c`); Vercel `dpl_5b6vR3bHGKgAC9p6K7AJTfePCvx5` (previous `dpl_6c22Es2gdaaLRZLzXm9VLtWzFNFD`, before that `dpl_6VSoVDWWa76LcjHaKudKBSNgAydk`). No portal page changed; staff + custody e2e 11/11 before deploy; gate still 303/401.
+- Live and verified in the browser (EN + AR): What We Test animation, Science white text, 4 social links / no LinkedIn, three packages + comparison + enquiry, Store navigation, Arabic regulatory sentence. English regulatory draft NOT published (original kept). Missing: T&C, Privacy Policy, footer logo source files; English regulatory approval. Screenshots `docs/website-update-2026-12/live-2026-12-01/`.
+
 **1 Dec ~16:10 Riyadh (Account 2): LinusBio MENA Central Inventory + international shipment + laboratory workflow DEPLOYED to the restricted pilot (owner-authorised; migration 0025).**
 
 - **Code:** `50fa173` (app) — details `docs/milestone-k/central-inventory-mena.md`. Wareed dispatches ONLY to LinusBio MENA; MENA receives (Kit QR), inspects (accept / hold / reject), prepares individual or consolidated international shipments (manual courier/AWB, no booking or charge) and dispatches to the laboratory; the laboratory sees a kit only after that dispatch (K1 kept). New role `mena_inventory` (`mena.view/receive/ship`; admins view only). Collection Staff portal unchanged except the dispatch destination and a Kits category filter.

@@ -1,4 +1,11 @@
-# TRACED MENA public website update (1 Dec 2026) — LOCAL PREVIEW, NOT PUBLISHED
+# TRACED MENA public website update (1 Dec 2026) — PUBLISHED (owner-authorised parts)
+
+**Live on www.tracedmena.life since 1 Dec 2026 ~16:30 Riyadh** (Vercel `dpl_5b6vR3bHGKgAC9p6K7AJTfePCvx5`, commits `0251232`
++ `dd20c8c` on `feature/traced-portal`, integrating `c0b8319`). Live: What We Test animation fix, Science white text,
+Instagram/TikTok/Facebook/X (LinkedIn removed), three packages + comparison + enquiry, Shop/المتجر menu opens the
+packages, Arabic regulatory sentence (owner's exact wording). NOT live: English regulatory draft (awaiting approval;
+original English sentence kept), Terms and Conditions, Privacy Policy, footer logo (source files not provided).
+Live verification screenshots: `live-2026-12-01/`.
 
 Branch `website/public-update-dec-2026` (from `feature/traced-portal` `7b62c66`). Nothing here is deployed. Publication
 needs the owner's explicit approval of the legal, regulatory and commercial content below.

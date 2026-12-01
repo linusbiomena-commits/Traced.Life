@@ -1,5 +1,8 @@
 # TRACED: Changelog
 
+## 2026-12-01: public website corrections published
+- What We Test animation, Science text, social links (LinkedIn removed), three SAR packages via Shop/المتجر, Arabic regulatory sentence. `dpl_5b6vR3bHGKgAC9p6K7AJTfePCvx5`. English regulatory draft, T&C, Privacy Policy and logo pending.
+
 ## 2026-12-01: LinusBio MENA Central Inventory (migration 0025) deployed to the pilot
 - Wareed → MENA receipt/inspection → international shipment → laboratory; role `mena_inventory`; lab sees kits only after MENA's dispatch; second Kit QR scan confirms the report upload; ClamAV recovered (`TestDatabases no`). Backend `traced-api:50fa173`, website `dpl_6VSoVDWWa76LcjHaKudKBSNgAydk`. Live 203/203 + 21/21.
 
