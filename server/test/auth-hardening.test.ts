@@ -22,7 +22,13 @@ describe('super-admin two-step verification reset', () => {
   it('clears the authenticator and recovery codes, ends sessions, audits, and forces re-enrolment', async () => {
     const lab = await t.mfaStaff(['lab_operator']);
     expect((await lab.c.get('/lab/dashboard')).status).not.toBe(401);
-    const res = await superAdmin.c.post(`/admin/staff/${lab.userId}/mfa-reset`, { reason });
+    // K4: a fresh authenticator code is required; a wrong one resets nothing (audited).
+    const denied = await superAdmin.c.post(`/admin/staff/${lab.userId}/mfa-reset`, { reason, code: '000000' });
+    expect(denied.status).toBe(403);
+    expect(denied.body.error.code).toBe('FRESH_CODE_REQUIRED');
+    expect((await t.db.query('SELECT mfa_enabled_at IS NOT NULL AS on FROM users WHERE id = $1', [lab.userId])).rows[0].on).toBe(true);
+    expect((await t.db.query(`SELECT 1 FROM audit_logs WHERE action = 'staff.mfa_reset_denied' AND target_id = $1`, [lab.userId])).rowCount).toBe(1);
+    const res = await superAdmin.c.post(`/admin/staff/${lab.userId}/mfa-reset`, { reason, code: totpCode(superAdmin.secret, 1) });
     expect(res.status).toBe(200);
     expect(res.body.staff.security).toMatchObject({ mfaEnabled: false, activeSessions: 0 });
     const { rows } = await t.db.query('SELECT mfa_totp_secret_enc, mfa_pending_secret_enc, mfa_enabled_at FROM users WHERE id = $1', [lab.userId]);
@@ -49,14 +55,18 @@ describe('super-admin two-step verification reset', () => {
 
   it('is super-admin only, needs a reason, refuses self, customers and unenrolled accounts', async () => {
     const lab = await t.mfaStaff(['lab_operator']);
-    expect((await admin.c.post(`/admin/staff/${lab.userId}/mfa-reset`, { reason })).status).toBe(403);
+    expect((await admin.c.post(`/admin/staff/${lab.userId}/mfa-reset`, { reason, code: '000000' })).status).toBe(403);
     expect((await superAdmin.c.post(`/admin/staff/${lab.userId}/mfa-reset`, {})).status).toBe(422);
-    expect((await superAdmin.c.post(`/admin/staff/${lab.userId}/mfa-reset`, { reason: 'x' })).status).toBe(422);
-    expect((await superAdmin.c.post(`/admin/staff/${superAdmin.userId}/mfa-reset`, { reason })).status).toBe(403);
+    expect((await superAdmin.c.post(`/admin/staff/${lab.userId}/mfa-reset`, { reason: 'x', code: '000000' })).status).toBe(422);
+    expect((await superAdmin.c.post(`/admin/staff/${lab.userId}/mfa-reset`, { reason })).status).toBe(422); // code required
+    expect((await superAdmin.c.post(`/admin/staff/${superAdmin.userId}/mfa-reset`, { reason, code: '000000' })).status).toBe(403);
+    // Each check below uses a fresh super admin (each authenticator step works once).
+    const sa1 = await t.mfaStaff(['super_admin']);
     const cust = await t.customer();
-    expect((await superAdmin.c.post(`/admin/staff/${cust.userId}/mfa-reset`, { reason })).status).toBe(404);
+    expect((await sa1.c.post(`/admin/staff/${cust.userId}/mfa-reset`, { reason, code: totpCode(sa1.secret, 1) })).status).toBe(404);
+    const sa2 = await t.mfaStaff(['super_admin']);
     const plain = await t.staff(['collection_staff']);
-    const r = await superAdmin.c.post(`/admin/staff/${plain.userId}/mfa-reset`, { reason });
+    const r = await sa2.c.post(`/admin/staff/${plain.userId}/mfa-reset`, { reason, code: totpCode(sa2.secret, 1) });
     expect(r.status).toBe(409);
     expect(r.body.error.code).toBe('MFA_NOT_ENROLLED');
     // Nothing changed for the lab account after the refused attempts.

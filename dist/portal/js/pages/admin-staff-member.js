@@ -75,10 +75,13 @@ function draw(app, { staff: s, activity, canManage, grantableRoles }, branches, 
   // Phase 7: lost authenticator. Super administrators only, never for their own account; the
   // person signs in again and sets up a new authenticator.
   if (can(session, 'admin.manage') && s.id !== session.id && s.security.mfaEnabled && s.status !== 'deactivated') {
+    // K4: a fresh code from the super administrator's own authenticator is required for this sensitive action.
+    const codeEl = h('input', { class: 'p-input', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 8, dir: 'ltr', 'aria-label': t('admin.staffd.mfaResetCode') });
     actions.push(actionForm({
       summary: t('admin.staffd.mfaReset'), intro: t('admin.staffd.mfaResetIntro'), submitLabel: t('admin.staffd.mfaResetSubmit'), danger: true,
+      fields: [h('div', { class: 'p-field' }, h('label', { class: 'p-label' }, t('admin.staffd.mfaResetCode'), codeEl))],
       run: async (reason) => {
-        await api('POST', `/admin/staff/${s.id}/mfa-reset`, { reason });
+        await api('POST', `/admin/staff/${s.id}/mfa-reset`, { reason, code: codeEl.value.trim() });
         return after(t('admin.staffd.mfaResetDone'));
       },
     }));

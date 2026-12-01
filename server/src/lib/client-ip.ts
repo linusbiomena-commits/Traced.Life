@@ -68,8 +68,9 @@ export function resolveClientIp(
   let hops = Math.max(0, Math.floor(trust.hops));
   if (hops === 0) return peer;
   if (trust.trustedPeers && (!peer || !inList(trust.trustedPeers, peer))) return peer;
-  if (trust.proxySecret && !safeEqual(input.proxyAuth ?? '', trust.proxySecret)) hops -= 1;
-  if (hops === 0) return peer;
+  // K4 (audit S5): when a proxy secret is configured, a request WITHOUT it did not come through the outer proxy chain
+  // (e.g. another container on the internal network). Its forwarded headers are not trusted at all: socket peer only.
+  if (trust.proxySecret && !safeEqual(input.proxyAuth ?? '', trust.proxySecret)) return peer;
 
   // Bound the work on hostile headers. Keep the RIGHT end: that's where trusted proxies append.
   const MAX = 2048;

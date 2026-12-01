@@ -124,6 +124,9 @@ test('recovery codes can be replaced from settings; super admin resets another p
   await sa.page.goto(`/traced/admin/staff-member/?id=${lab.userId}`);
   await sa.page.getByText('Reset two-step verification', { exact: true }).first().click();
   await sa.page.locator('details[open] textarea').fill('Lost phone; identity confirmed by call');
+  // K4: a fresh authenticator code is required. The +1 step was used for the recovery codes above: wait for the next step.
+  await sa.page.waitForTimeout(31_000);
+  await sa.page.locator('details[open]').getByLabel('Enter a current code from your own authenticator app to confirm this reset.').fill(totp(sa.secret, 1));
   await sa.page.locator('details[open]').getByRole('button', { name: 'Reset two-step verification' }).click();
   await expect(sa.page.getByText('Two-step verification was reset. The person must set it up again at the next sign-in.')).toBeVisible();
   await expect(sa.page.getByText('Reset two-step verification', { exact: true })).toHaveCount(0); // no longer enrolled

@@ -26,7 +26,7 @@ const enabled = (deps: Deps) => {
 
 const uploadBody = z.strictObject({
   sampleId: uuid,
-  confirmKitId: z.string().trim().min(4).max(60),
+  confirmKitId: z.string().trim().min(4).max(300), // K4: typed Kit ID / sample ID, or the scanned permanent kit label
   labTestId: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9-]{3,39}$/),
   reportDate: z.iso.date(),
   physicianReviewRequired: z.boolean().nullable(),

@@ -519,7 +519,7 @@ export async function reviewerFilePart(deps: Deps, reportFileId: string, kind: '
     if (!p) throw Errors.notFound();
     f = p;
   }
-  if (partIndex === 0) await audit(deps.db, { ...meta, action: 'report.content_opened', outcome: 'success', targetType: 'report', targetId: reportFileId, metadata: { kind, fileId: f.id, version: f.version } });
+  await audit(deps.db, { ...meta, action: 'report.content_opened', outcome: 'success', targetType: 'report', targetId: reportFileId, metadata: { kind, fileId: f.id, version: f.version, part: partIndex } });
   return part(deps, f, partIndex);
 }
 
@@ -580,7 +580,7 @@ export async function customerFilePart(deps: Deps, userId: string, personalisedI
   const f = await releasedFile(deps, personalisedId);
   // Another customer's report, an unreleased, revoked or replaced one: all look unknown.
   if (!f || f.account_user_id !== userId) throw Errors.notFound();
-  if (partIndex === 0) await audit(deps.db, { ...meta, action: purpose === 'download' ? 'report.downloaded' : 'report.viewed', outcome: 'success', targetType: 'report', targetId: f.report_file_id, metadata: { personalisedId: f.id, version: f.version, by: 'customer' } });
+  await audit(deps.db, { ...meta, action: purpose === 'download' ? 'report.downloaded' : 'report.viewed', outcome: 'success', targetType: 'report', targetId: f.report_file_id, metadata: { personalisedId: f.id, version: f.version, by: 'customer', part: partIndex } });
   return part(deps, f, partIndex);
 }
 
@@ -604,7 +604,7 @@ export async function partnerFilePart(deps: Deps, actor: SessionInfo, personalis
   const f = await releasedFile(deps, personalisedId);
   const assigned = f ? (await deps.db.query('SELECT 1 FROM staff_branch_assignments WHERE user_id = $1 AND branch_id = $2 AND revoked_at IS NULL', [actor.userId, f.branch_id])).rowCount : 0;
   if (!f || !assigned) throw Errors.notFound(); // another branch's report looks unknown
-  if (partIndex === 0) await audit(deps.db, { ...meta, action: purpose === 'download' ? 'report.downloaded' : 'report.viewed', outcome: 'success', targetType: 'report', targetId: f.report_file_id, metadata: { personalisedId: f.id, version: f.version, by: 'partner' } });
+  await audit(deps.db, { ...meta, action: purpose === 'download' ? 'report.downloaded' : 'report.viewed', outcome: 'success', targetType: 'report', targetId: f.report_file_id, metadata: { personalisedId: f.id, version: f.version, by: 'partner' } });
   return part(deps, f, partIndex);
 }
 

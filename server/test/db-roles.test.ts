@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { assignBranch, customerWithRegistration, decodeQrPng, getBinary } from './helpers/registration.ts';
-import { setupTestApp, type TestClient, type TestEnv } from './helpers/test-app.ts';
+import { setupTestApp, totpCode, type TestClient, type TestEnv } from './helpers/test-app.ts';
 
 // Phase 7 milestone 4: server/sql/production-roles.sql applied to a throw-away test database. The
 // application runs entirely as the least-privilege `traced_app` login: the main journeys must
@@ -55,7 +55,7 @@ describe('application running as traced_app', () => {
     expect((await sa.c.get('/admin/audit-logs')).status).toBe(200);
     expect((await sa.c.get('/admin/reports/operational.csv')).status).toBe(200);
     // Role removal (DELETE on user_roles) and MFA reset (DELETE on recovery codes).
-    expect((await sa.c.post(`/admin/staff/${lab.userId}/mfa-reset`, { reason: 'Lost phone, identity confirmed' })).status).toBe(200);
+    expect((await sa.c.post(`/admin/staff/${lab.userId}/mfa-reset`, { reason: 'Lost phone, identity confirmed' , code: totpCode(sa.secret, 1) })).status).toBe(200);
     expect((await sa.c.post('/admin/audit-integrity/checkpoint', {})).status).toBe(200);
     const verify = await sa.c.post('/admin/audit-integrity/verify', {});
     expect(verify.body).toMatchObject({ outcome: 'ok', findings: [] });

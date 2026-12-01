@@ -1243,7 +1243,7 @@ export default {
   "report.uploadNewVersion": "رفع إصدار جديد من التقرير (PDF)",
   "report.uploadLead": "ملفات PDF فقط، بحد أقصى {mb} ميغابايت. يجب أن يكون الملف تقرير المختبر النهائي المرمّز: بلا اسم المريض أو بيانات التواصل، وبلا كلمة مرور أو نصوص برمجية أو مرفقات.",
   "report.confirmKit": "تأكيد رقم المجموعة (Kit ID)",
-  "report.confirmKitHint": "اكتب رقم المجموعة من ملصق العينة. في المرحلة التجريبية، رقم المجموعة هو رقم العينة.",
+  "report.confirmKitHint": "امسح ملصق العدّة الدائم، أو اكتب رقم تعريف العدّة المطبوع عليه (للعيّنات الأقدم: رقم العيّنة). لا تنسخه من الشاشة.",
   "report.labTestId": "رقم فحص المختبر",
   "report.reportDate": "تاريخ التقرير",
   "report.flagPhysician": "إقرار المختبر: هل يحتاج هذا التقرير إلى مراجعة طبيب؟",
@@ -1295,7 +1295,7 @@ export default {
   "error.REPORTS_DISABLED": "رفع التقارير غير متاح.",
   "error.SCANNER_UNAVAILABLE": "فاحص الفيروسات غير متاح. يبقى التقرير معزولًا.",
   "error.RESCAN_NOT_NEEDED": "لا يحتاج هذا التقرير إلى فحص جديد.",
-  "error.FRESH_CODE_REQUIRED": "أدخل رمزًا حاليًا من تطبيق المصادقة. يعمل كل رمز مرة واحدة فقط: إذا رُفض الرمز فانتظر الرمز التالي (حتى 30 ثانية).",
+  "error.FRESH_CODE_REQUIRED": "أدخل رمزًا حاليًا من تطبيق المصادقة.",
   "error.REPORT_NOT_ACTIVE": "لم يعد هذا الإصدار من التقرير نشطًا.",
   "error.PAYLOAD_TOO_LARGE": "الطلب كبير جدًا.",
   // Phase 9 Package 2A: identifiers.
@@ -2177,4 +2177,9 @@ export default {
   "kd.ind.verified": "متحقَّق منه",
   "kd.ind.failed": "غير مطابق",
   "kd.ind.pending": "قيد الانتظار",
+  "report.confirmKitNoPaste": "اللصق غير مسموح هنا: امسح ملصق العدّة أو اكتب رقمها منه.",
+  "report.scanKitLabel": "امسح ملصق العدّة بالكاميرا",
+  "report.kitLabelScanned": "تم مسح ملصق العدّة.",
+  "report.cameraUnavailable": "الكاميرا غير متاحة. استخدم ماسحًا عبر USB أو اكتب رقم العدّة من الملصق.",
+  "admin.staffd.mfaResetCode": "أدخل رمزًا حاليًا من تطبيق المصادقة الخاص بك لتأكيد إعادة التعيين.",
 };

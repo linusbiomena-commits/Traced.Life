@@ -44,11 +44,12 @@ describe('client IP resolution (X-Forwarded-For)', () => {
     expect(() => parseCidrs('nope')).toThrow(/invalid address/);
   });
 
-  it('validates the chain: a request that bypassed the outer proxy loses that hop', () => {
-    // Attacker calls the Cloud Run URL directly with a forged entry: only Cloud Run's own append counts.
+  it('validates the chain: a request without the proxy secret is not trusted at all (K4: socket peer only)', () => {
+    // A caller that skipped the proxy chain (e.g. another container on the internal network) cannot choose its IP.
     const forged = { forwardedFor: '6.6.6.6, 203.0.113.7', peer: '169.254.1.1' };
-    expect(resolveClientIp(forged, { hops: 2, proxySecret: SECRET })).toBe('203.0.113.7');
-    expect(resolveClientIp({ ...forged, proxyAuth: 'wrong' }, { hops: 2, proxySecret: SECRET })).toBe('203.0.113.7');
+    expect(resolveClientIp(forged, { hops: 2, proxySecret: SECRET })).toBe('169.254.1.1');
+    expect(resolveClientIp({ ...forged, proxyAuth: 'wrong' }, { hops: 2, proxySecret: SECRET })).toBe('169.254.1.1');
+    expect(resolveClientIp({ forwardedFor: '6.6.6.6', peer: '172.18.0.5' }, { hops: 1, proxySecret: SECRET })).toBe('172.18.0.5');
     // Through Vercel (which presents the secret): client = Vercel's entry.
     expect(resolveClientIp({ forwardedFor: '6.6.6.6, 203.0.113.7, 76.76.21.1', peer: '169.254.1.1', proxyAuth: SECRET }, { hops: 2, proxySecret: SECRET })).toBe('203.0.113.7');
   });

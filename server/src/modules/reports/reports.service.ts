@@ -1,3 +1,4 @@
+import { resolveKit } from '../identifiers/kits.ts';
 import { randomUUID } from 'node:crypto';
 import { AppError, Errors } from '../../lib/errors.ts';
 import { log } from '../../lib/logger.ts';
@@ -112,7 +113,11 @@ export async function createUpload(deps: Deps, actor: SessionInfo, input: Upload
   if (!UPLOADABLE.includes(s.status)) {
     throw new AppError(409, 'REPORT_NOT_ALLOWED', 'A report can be uploaded only after the analysis is marked complete.', { currentStatus: s.status });
   }
-  if (!acceptedKitIds(s).includes(input.confirmKitId.trim().toUpperCase())) {
+  // K4: the operator confirms from the PHYSICAL label: a scanned permanent kit QR (resolved here to its Kit ID) or the
+  // Kit ID / legacy sample ID typed from the label. Only identifiers of this same sample match.
+  const scannedKit = /k1_/.test(input.confirmKitId) ? await resolveKit(deps.db, deps, input.confirmKitId) : null;
+  const typed = scannedKit ? scannedKit.kit_code : input.confirmKitId.trim().toUpperCase();
+  if (!acceptedKitIds(s).includes(typed)) {
     await audit(deps.db, { ...meta, action: 'report.kit_mismatch', outcome: 'failure', targetType: 'sample', targetId: s.id });
     throw new AppError(422, 'KIT_ID_MISMATCH', 'The Kit ID you typed does not match this sample.');
   }

@@ -410,6 +410,20 @@ describe('permanent Kit ID (UAT fix, 30 Nov 2026)', () => {
     expect((await lab.c.post('/lab/reports/uploads', { sampleId: o2.sample.id, confirmKitId: kit.kit_code, labTestId: 'LB000149EXP', reportDate: today(), physicianReviewRequired: false, toxicHigh: false,
       fileName: 'coded-report.pdf', sizeBytes: file.length, sha256: sha(file) })).body.error.code).toBe('KIT_ID_MISMATCH');
   });
+
+  it('K4: the laboratory can confirm by scanning the physical permanent kit label; another kit’s label is refused', async () => {
+    const o = await analysed(adult('Scan', 'Label'));
+    const b = await admin.c.post('/admin/kits/batches', { quantity: 2, note: 'K4 scanned label check' });
+    const kits = (await t.db.query<{ id: string; kit_code: string }>('SELECT id, kit_code FROM kits WHERE batch_id = $1 ORDER BY kit_seq', [b.body.batchId])).rows;
+    await t.db.query('UPDATE samples SET kit_ref = $2 WHERE id = $1', [o.sample.id, kits[0]!.id]); // test shortcut for a kit-linked sample
+    const label = async (id: string) => decodeQrPng((await getBinary(t, admin.c, `/admin/kits/${id}/qr.png`)).body)!;
+    const file = makePdf();
+    const body = (confirmKitId: string) => ({ sampleId: o.sample.id, confirmKitId, labTestId: 'LB000149EXP', reportDate: today(), physicianReviewRequired: false, toxicHigh: false, fileName: 'coded-report.pdf', sizeBytes: file.length, sha256: sha(file) });
+    const wrong = await lab.c.post('/lab/reports/uploads', body(await label(kits[1]!.id)));
+    expect(wrong.body.error.code).toBe('KIT_ID_MISMATCH');
+    const ok = await lab.c.post('/lab/reports/uploads', body(await label(kits[0]!.id)));
+    expect(ok.status, JSON.stringify(ok.body)).toBe(201);
+  });
 });
 
 describe('who can see what', () => {

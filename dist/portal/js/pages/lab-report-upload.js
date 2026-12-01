@@ -1,3 +1,4 @@
+import { QrScanner } from '../core/scanner.js';
 import { api } from '../core/api.js';
 import { h, mount, nextId } from '../core/dom.js';
 import { formatDateTime, t } from '../core/i18n.js';
@@ -23,7 +24,21 @@ export function reportUploadSection(sample, limits, onDone) {
   const yesNo = (name) => h('div', { class: 'p-row' },
     ...[['yes', true], ['no', false]].map(([v, , ]) => h('label', { class: 'p-check' }, h('input', { type: 'radio', name, value: v }), h('span', {}, t(`report.${v}`)))));
   const id = (p) => nextId(p);
-  const kit = h('input', { class: 'p-input', id: id('kit'), dir: 'ltr', autocomplete: 'off', maxlength: 60 });
+  // K4: confirmed from the PHYSICAL label: scan the permanent kit QR (camera or USB scanner) or type the printed Kit ID.
+  // Pasting is blocked so the value is not copied from the screen; USB scanners type, so they still work.
+  const kit = h('input', { class: 'p-input', id: id('kit'), dir: 'ltr', autocomplete: 'off', maxlength: 300 });
+  const kitMsg = h('p', { class: 'p-hint', 'aria-live': 'polite' });
+  kit.addEventListener('paste', (e) => { e.preventDefault(); kitMsg.textContent = t('report.confirmKitNoPaste'); });
+  const camVideo = h('video', { class: 'p-scanner__video', playsinline: true, muted: true, 'aria-label': t('scan.videoLabel') });
+  const camFrame = h('div', { class: 'p-scanner', hidden: true }, camVideo, h('div', { class: 'p-scanner__guide', 'aria-hidden': 'true' }));
+  const camBtn = h('button', { type: 'button', class: 'p-btn p-btn--ghost' }, t('report.scanKitLabel'));
+  let cam = null;
+  camBtn.addEventListener('click', async () => {
+    if (cam) { cam.stop(); cam = null; camFrame.hidden = true; return; }
+    camFrame.hidden = false;
+    cam = new QrScanner(camVideo, (text) => { cam?.stop(); cam = null; camFrame.hidden = true; kit.value = text; kitMsg.textContent = t('report.kitLabelScanned'); });
+    try { await cam.start(); } catch { cam = null; camFrame.hidden = true; kitMsg.textContent = t('report.cameraUnavailable'); }
+  });
   const testId = h('input', { class: 'p-input', id: id('lt'), dir: 'ltr', autocomplete: 'off', maxlength: 40, placeholder: 'LB000149EXP' });
   const date = h('input', { class: 'p-input', id: id('rd'), type: 'date', max: riyadhToday() });
   const prName = id('pr');
@@ -39,7 +54,7 @@ export function reportUploadSection(sample, limits, onDone) {
   const form = h('form', { class: 'p-stack p-details', novalidate: true },
     h('h3', { class: 'p-h3' }, isReplacement ? t('report.uploadNewVersion') : t('report.uploadTitle')),
     h('p', { class: 'p-small p-muted' }, t('report.uploadLead', { mb: Math.round(limits.maxBytes / 1048576) })),
-    field(t('report.confirmKit'), kit, t('report.confirmKitHint')),
+    field(t('report.confirmKit'), kit, t('report.confirmKitHint')), h('div', { class: 'p-actions' }, camBtn), camFrame, kitMsg,
     field(t('report.labTestId'), testId),
     field(t('report.reportDate'), date),
     fieldset(t('report.flagPhysician'), yesNo(prName)),

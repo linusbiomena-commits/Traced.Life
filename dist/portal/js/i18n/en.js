@@ -1241,7 +1241,7 @@ export default {
   "report.uploadNewVersion": "Upload a new version of the report (PDF)",
   "report.uploadLead": "PDF only, up to {mb} MB. The file must be the finished, coded laboratory report: no patient name or contact details, no password, scripts or attachments.",
   "report.confirmKit": "Confirm Kit ID",
-  "report.confirmKitHint": "Type the Kit ID from the sample label. In the pilot, the Kit ID is the sample ID.",
+  "report.confirmKitHint": "Scan the permanent kit label, or type the Kit ID printed on it (for older samples, the sample ID). Do not copy it from the screen.",
   "report.labTestId": "Laboratory test ID",
   "report.reportDate": "Report date",
   "report.flagPhysician": "Laboratory declaration: does this report need physician review?",
@@ -2175,4 +2175,9 @@ export default {
   "kd.ind.verified": "Verified",
   "kd.ind.failed": "Not matched",
   "kd.ind.pending": "Pending",
+  "report.confirmKitNoPaste": "Pasting is not allowed here: scan the kit label or type the Kit ID from it.",
+  "report.scanKitLabel": "Scan kit label with camera",
+  "report.kitLabelScanned": "Kit label scanned.",
+  "report.cameraUnavailable": "The camera is not available. Use a USB scanner or type the Kit ID from the label.",
+  "admin.staffd.mfaResetCode": "Enter a current code from your own authenticator app to confirm this reset.",
 };

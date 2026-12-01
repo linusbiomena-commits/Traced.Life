@@ -9,6 +9,7 @@ import { assertMfa, requirePermission } from '../../middleware/rbac.ts';
 import { createStaffAccount } from '../accounts/accounts.service.ts';
 import { audit, auditSafe } from '../audit/audit.service.ts';
 import { buildLink } from '../auth/links.ts';
+import { verifyFreshTotp } from '../auth/mfa.ts';
 import { revokeAllSessions } from '../auth/sessions.ts';
 import { issueToken } from '../auth/tokens.ts';
 import { enqueueEmail, kickOutbox } from '../mail/outbox.ts';
@@ -298,11 +299,16 @@ export function adminStaffRoutes(deps: Deps) {
   // the person's sessions; they must enrol again at the next sign-in. Never for one's own account.
   r.post('/staff/:id/mfa-reset', requirePermission(deps, 'admin.manage'), async (c) => {
     const id = idParam(c);
-    const body = await parseBody(c, z.strictObject({ reason: reasonField }));
+    const body = await parseBody(c, z.strictObject({ reason: reasonField, code: z.string().trim().max(32) }));
     const s = actor(c);
     notSelf(c, id);
     await enforceRateLimit(db, { key: `admin_mfa_reset:user:${s.userId}`, limit: 20, windowSeconds: 3600 });
     const meta = actorFrom(c);
+    // K4 (audit S6): a sensitive action: a fresh, single-use authenticator code is required (even with optional MFA).
+    if (!(await verifyFreshTotp(db, deps, s.userId, body.code))) {
+      await audit(db, { ...meta, action: 'staff.mfa_reset_denied', outcome: 'denied', targetType: 'user', targetId: id, metadata: { reason: 'fresh_code' } });
+      throw new AppError(403, 'FRESH_CODE_REQUIRED', 'Enter a current code from your authenticator app.');
+    }
     await withTx(db, async (tx) => {
       const { target, authority } = await lockTarget(tx, id, s.userId);
       if (!authority.permissions.has('admin.manage')) throw Errors.forbidden();
