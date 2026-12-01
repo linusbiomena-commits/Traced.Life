@@ -1,5 +1,8 @@
 # TRACED: Changelog
 
+## 2026-12-01: live UAT seed on the pilot
+- `vm_38` guard limited to the seed's own addresses (the 28 Nov `-u1128` accounts no longer block it); new read-only `vm_45_uat_inventory.sh`; UAT account directory.
+
 ## 2026-12-01: K4 + five identifiers (0024) + P0 fix deployed to the pilot
 - Backend `traced-api:38bceb4`, website `dpl_E5p9qaF6aqvZyatoBa8vDKSuHhyF`, migration 0024 on `traced_preview` only after backup and verified restore into a new database. Journeys 184/184 + 21/21; report store 27/27.
 

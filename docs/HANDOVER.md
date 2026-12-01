@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-12-01 ~10:40 Riyadh (Claude Account 2). Pilot: backend `traced-api:38bceb4` (K4 + five identifiers + P0 fix), website `dpl_E5p9qaF6aqvZyatoBa8vDKSuHhyF`, `traced_preview` 0001–0024, production 0001–0011 untouched. Journeys 184/184 + 21/21. Next: UAT seed after 11:00 (owner Oracle sign-in), then owner walkthrough.
+**Last updated:** 2026-12-01 ~11:20 Riyadh (Claude Account 2). Pilot `traced-api:38bceb4`, `traced_preview` 0001–0024, production 0001–0011 untouched. Live UAT seed 124/124 OK (accounts + scenarios A–E in `docs/milestone-k/uat-account-directory.md`). Website update local only on `website/public-update-dec-2026`, awaiting owner approval. Next: owner sets UAT passwords + MFA, walkthrough.
 
 | Item | State |
 |---|---|
@@ -56,6 +56,15 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**1 Dec ~11:20 Riyadh (Account 2): live UAT seed DONE on the restricted pilot; website update prepared locally (NOT published).**
+
+- **P0 evidence (`vm_44`, read-only):** 0 log lines (container restarted since the incident); 11 non-synthetic customer accounts; exactly 1 self patient matches the trigger shape (full date of birth + earlier collected sample). Supporting evidence consistent with the reproduced defect, **not definitive proof**. No owner records changed.
+- **UAT seed:** the first `vm_38` attempt (11:00) refused: its guard `uat-%` matched the 28 Nov final-UAT accounts (`uat-*-u1128`, from `vm_17`), not seed accounts. Guard narrowed to the seed's own addresses (`^uat-[a-z-]+@…$`); the old accounts are untouched. Current `uat-seed.mjs` uploaded to `ops/`. Seed at 11:13 (fresh clock hour, rate limit unchanged): **124 OK / 0 failed**, 9 setup links captured. `vm_45_uat_inventory.sh` (new, read-only) confirms 13 accounts and 7 orders with the five identifiers, 0 quarantined samples, seed releaser deactivated.
+- **Directory:** `docs/milestone-k/uat-account-directory.md` (accounts, portals, scenarios A–E identifiers, MFA enrolment). Customer `CUS-SA-00049`; orders `TRC-SA-12/26-00036..00042`; kits `TRC-SA-00077..00084`.
+- **Finding:** `/traced/s/` (static "TRACED sample label" notice for old printed sample QRs, no data) is still deployed; staff/admin label pages are gone. Retire in the next approved deployment (owner decision).
+- **Website (branch `website/public-update-dec-2026`, worktree `Traced Website (public update)`, local preview only):** regulatory statement (AR exact, EN draft), social links (4, LinkedIn removed), What We Test hero animation restored (root cause: scraped CSS data URI with nested quotes), Science slide white text, three packages with comparison and enquiry CTA. Details `docs/website-update-2026-12/README.md` on that branch. Missing owner files: T&C, Privacy Policy, footer logo, 3 screenshots. Trackers finding needs a decision.
+- **Next action:** owner passes the pilot gate → `vm_18_captured_link.sh <email>` per account → chooses passwords → MFA for `uat-admin` / `uat-reviewer` → walkthrough per `uat-guide.md` (Scenario D release). Owner approves or corrects website content before any publication. Rollback DB `traced_preview_r_20261201_pre0024` kept.
+
 **1 Dec ~10:40 Riyadh (Account 2; account switch from Account 1 on 1 Dec; previous checkpoint 9904a25): K4 + five identifiers (migration 0024) + P0 fix DEPLOYED to the restricted pilot (owner-approved).**
 
 - **Read-only inventory (`vm_40`, before migrating):**

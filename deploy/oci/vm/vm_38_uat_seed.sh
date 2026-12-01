@@ -9,7 +9,9 @@ VAULT="$1"
 . /etc/traced/api.conf
 [ "$MODE" = preview ] && [ "$DB" = traced_preview ] || { echo "refusing: API is not in preview mode on traced_preview"; exit 1; }
 grep -q '^MAIL_CAPTURE_DOMAINS=preview.tracedmena.test' /run/traced/api.env || { echo "mail capture not enabled"; exit 1; }
-n=$(docker exec traced-postgres psql -U postgres -d traced_preview -Atc "select count(*) from users where email like 'uat-%@preview.tracedmena.test'")
+# Only this seed's own addresses (uat-<role>@, letters and hyphens). The 28 Nov final-UAT accounts (uat-<role>-u1128@,
+# created by vm_17) are a different, older set and must not block the seed; they are left untouched.
+n=$(docker exec traced-postgres psql -U postgres -d traced_preview -Atc "select count(*) from users where email ~ '^uat-[a-z-]+@preview[.]tracedmena[.]test\$'")
 [ "$n" = 0 ] || { echo "refusing: $n uat-* accounts already exist"; exit 1; }
 export OCI_CLI_AUTH=instance_principal
 MIG=$(oci secrets secret-bundle get-secret-bundle-by-name --vault-id "$VAULT" --secret-name traced-db-migrator-password --query 'data."secret-bundle-content".content' --raw-output | base64 -d)
