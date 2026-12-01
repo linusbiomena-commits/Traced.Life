@@ -1,5 +1,8 @@
 # TRACED: Changelog
 
+## 2026-12-01: LinusBio MENA Central Inventory (migration 0025) deployed to the pilot
+- Wareed → MENA receipt/inspection → international shipment → laboratory; role `mena_inventory`; lab sees kits only after MENA's dispatch; second Kit QR scan confirms the report upload; ClamAV recovered (`TestDatabases no`). Backend `traced-api:50fa173`, website `dpl_6VSoVDWWa76LcjHaKudKBSNgAydk`. Live 203/203 + 21/21.
+
 ## 2026-12-01: live UAT seed on the pilot
 - `vm_38` guard limited to the seed's own addresses (the 28 Nov `-u1128` accounts no longer block it); new read-only `vm_45_uat_inventory.sh`; UAT account directory.
 

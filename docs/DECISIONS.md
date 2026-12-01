@@ -56,6 +56,10 @@ Last updated: 2026-12-01 (A48 D2–D9; A49 D10 final five identifiers; A50 P0 re
 | A38 | Phase 9 Stage B (owner): birth month + year (no day) and optional mobile, pilot only (`PILOT_REGISTRATION_PHASE9`, refused in production); an uncertain minor (18th-birthday month) is never treated as an adult | Owner, 2026-11-29 |
 | A19 | Client IP: count trusted proxy hops from the right (`TRUSTED_PROXY_HOPS`, optional CIDRs / proxy secret); production must set it explicitly | Phase 5 milestone 1 |
 
+| D13 | (1 Dec 2026, owner) Mandatory LinusBio MENA Central Inventory between the partner and the laboratory: partners dispatch only to MENA; MENA receives, inspects and dispatches internationally (manual courier details, no integration/booking/charges); the destination laboratory is fixed at the international dispatch; direct partner-to-laboratory dispatch retired. Role `mena_inventory` (least privilege; admins view only). Migration 0025. | Owner instructions 1 Dec 2026; `docs/milestone-k/central-inventory-mena.md` |
+| D14 | (1 Dec 2026, owner) The laboratory's second scan of the same permanent Kit QR serves as the K4 kit confirmation for that upload (server re-verifies); no other QR. | Owner instruction 1 Dec 2026 |
+| D15 | (1 Dec 2026, owner) Customer UI: no separate Country/City search inputs; no orange provisional consent badges for customers (records unchanged). | Owner instruction 1 Dec 2026 |
+
 ## Proposed / awaiting approval
 | # | Item | Notes |
 |---|---|---|

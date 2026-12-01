@@ -168,6 +168,19 @@ async function menaInBrowser(browser: Browser, kitId: string, courier: string, a
   mena.page.once('dialog', (d) => d.accept());
   await mena.page.getByRole('button', { name: 'Dispatch to Laboratory' }).first().click();
   await expect(mena.page.locator('[data-shipment="dispatched"]').first()).toBeVisible();
+  if (shotPrefix) {
+    await shot(mena.page, `${shotPrefix}-mena-shipment-dispatched`);
+    // Arabic (RTL) views of the same pages.
+    for (const [path, name] of [['/ar/traced/admin/central-inventory/?view=dispatched', 'inventory'], ['/ar/traced/admin/shipments/', 'shipments']]) {
+      await mena.page.goto(path);
+      await expect(mena.page.locator('html')).toHaveAttribute('dir', 'rtl');
+      await mena.page.waitForLoadState('networkidle');
+      await shot(mena.page, `${shotPrefix}-mena-${name}-ar`);
+    }
+    await mena.page.goto(`/ar/traced/admin/central-inventory/receive/#${encodeURIComponent(kitId)}`);
+    await expect(mena.page.getByRole('heading', { name: kitId })).toBeVisible();
+    await shot(mena.page, `${shotPrefix}-mena-receive-ar`);
+  }
   await mena.ctx?.close?.();
 }
 

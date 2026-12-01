@@ -1,6 +1,6 @@
 # TRACED: Development Progress (evidence-based)
 
-Last updated: 2026-12-01 (Milestone K: K1–K3 deployed to the pilot, K4 committed). Earlier: 2026-11-28.
+Last updated: 2026-12-01 (migration 0025 LinusBio MENA central inventory deployed to the pilot; live 203/203 + 21/21). Earlier: 2026-11-28.
 
 | Phase | Scope | Status | Evidence |
 |---|---|---|---|
@@ -15,6 +15,7 @@ Last updated: 2026-12-01 (Milestone K: K1–K3 deployed to the pilot, K4 committ
 | 7 | Security hardening and production readiness | **Complete (local only)**; nothing provisioned | `91ea577`…`8682bb3` + docs commit; `docs/phase-7-report.md` |
 | 8 | Production infrastructure and deployment | Oracle server + DB (8A/8B) done; **8C restricted preview live**: HTTPS API, Resend, jobs, monitoring, Vercel preview (proxy secret pending); production switch after the release gate | `docs/deploy/phase-8c-report.md`, `oci-hosting-report.md` |
 
+| CI | LinusBio MENA central inventory, international shipment, laboratory two-scan workflow (migration 0025) | **Deployed to the restricted pilot** (manual UAT pending; physical scanners untested) | `50fa173`, `docs/milestone-k/central-inventory-mena.md`; backend 460/460, e2e 33/33, live 203/203 + 21/21 |
 ## Current phase
 **30 Nov (latest, Account 2):** Milestone 6 (final technical milestone) done and DEPLOYED to the restricted pilot (169/169 + 21/21). All remaining production blockers are external approvals, physical tests, production storage and the production switch (`docs/milestone-6/production-readiness.md`).
 

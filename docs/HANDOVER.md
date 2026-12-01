@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-12-01 ~13:00 Riyadh (Claude Account 2). Pilot `traced-api:2251ca6` + website `dpl_HpKBfySWNtujDd2LW9QKt8b4rdtm` (Collection Staff simplification). Journey 169/187: report steps blocked because the ClamAV daemon was OOM-killed (owner decision on restart pending).
+**Last updated:** 2026-12-01 ~16:10 Riyadh (Claude Account 2). Pilot `traced-api:50fa173` + website `dpl_6VSoVDWWa76LcjHaKudKBSNgAydk`, `traced_preview` 0001–0025 (LinusBio MENA central inventory), production 0001–0011 untouched. Live journeys 203/203 + 21/21; ClamAV recovered. Next: owner manual UAT.
 
 | Item | State |
 |---|---|
@@ -56,6 +56,17 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**1 Dec ~16:10 Riyadh (Account 2): LinusBio MENA Central Inventory + international shipment + laboratory workflow DEPLOYED to the restricted pilot (owner-authorised; migration 0025).**
+
+- **Code:** `50fa173` (app) — details `docs/milestone-k/central-inventory-mena.md`. Wareed dispatches ONLY to LinusBio MENA; MENA receives (Kit QR), inspects (accept / hold / reject), prepares individual or consolidated international shipments (manual courier/AWB, no booking or charge) and dispatches to the laboratory; the laboratory sees a kit only after that dispatch (K1 kept). New role `mena_inventory` (`mena.view/receive/ship`; admins view only). Collection Staff portal unchanged except the dispatch destination and a Kits category filter.
+- **Local tests:** backend **460/460** (6 new MENA tests incl. legacy-correction route), browser **33/33** (first full run 32/33: one outdated timeline label, fixed; one spec rerun hit the known flaky lab camera decode, then 4/4; final full run 33/33).
+- **Pre-deployment:** `vm_22` backup `db/preview/traced_preview-20261201T122503Z.dump.gpg` (63 entries, 1.10 MB, sha256 ea2b56db…); `vm_41` restore into NEW `traced_preview_r_20261201_pre0025` (migrations 0001–0024, 88 samples / 139 orders / 23 reports / 404 custody / 4,030 audit, chain intact); `vm_42` reports 23/23 and custody 404/404 linked (its table-count query still uses the pre-0024 `sample_code` column and errors — script needs updating, integrity checks passed).
+- **Deployment:** `vm_02 <vault> 50fa173 traced_preview` → **Applied 1 (0025)**, re-run 0, roles applied; backend `traced-api:50fa173` healthy (rollback `vm_23_preview_set_ref.sh 2251ca6`; full rollback = switch DB to `traced_preview_r_20261201_pre0025` with owner approval); website `dpl_6VSoVDWWa76LcjHaKudKBSNgAydk` (rollback `dpl_HpKBfySWNtujDd2LW9QKt8b4rdtm`). Gate: admin/staff pages 303, portal JS and API 401, public 200. Public-website branch NOT included.
+- **Live:** `vm_13` **203/203** first run (12 new MENA checks; report upload → scan → QA → physician → release → customer download all PASS with ClamAV restored); `vm_28` **21/21**; `vm_30` report store 35/35; `vm_31` memory 1.89/3.9 GB (2.0 GB available), disk 22%, API 57 ms, PostgreSQL 84 ms; ClamAV healthy, 974 MB, no OOM.
+- **ClamAV (`vm_50`, 14:56):** clamd had been OOM-killed; `TestDatabases no` added to freshclam (ConcurrentDatabaseReload no already set); backups `/root/traced-config-backups/*.20261201T115633Z`; clean PDF OK, EICAR FOUND.
+- **Investigations (read-only):** TRC-SA-00001 / order 00035 was directly dispatched 13:43 to DEV-LAB-01 under the retired workflow (status `dispatched`; not changed); not retrievable because the account used has no laboratory assignment (only synthetic lab accounts and `uat-lab` are assigned to DEV-LAB-01). Correction procedure documented and tested (admin appends correction → MENA receipt → ship to its fixed laboratory). TRC-SA-00091…00097 were only allocated until the admin's dispatch at 14:13; received 14:15–14:16 — working as designed.
+- **Next:** owner manual UAT per `docs/milestone-k/uat-guide.md` (new account `uat-mena` would need a seed rerun — the existing UAT accounts are kept, so create a MENA account from the Staff page instead); decide on TRC-SA-00001; rescan reports quarantined during the outage via the admin Rescan button.
+
 **1 Dec ~13:00 Riyadh (Account 2): Collection Staff simplification DEPLOYED to the restricted pilot (owner-approved).**
 
 - Backup `vm_22` `db/preview/traced_preview-20261201T093656Z.dump.gpg` (63 entries, 1.05 MB, sha256 82aafae9…). `vm_02 <vault> 2251ca6 traced_preview`: Applied 0 (24 already), roles applied. Backend `traced-api:2251ca6` healthy (rollback `vm_23_preview_set_ref.sh 38bceb4`). Website `dpl_HpKBfySWNtujDd2LW9QKt8b4rdtm`. Gate: staff page 303, portal JS 401, API 401, public 200/307.

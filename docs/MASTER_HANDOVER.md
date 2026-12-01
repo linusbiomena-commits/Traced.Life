@@ -1,9 +1,12 @@
 # TRACED: Master Handover
 
-Last updated: 2026-11-29 (Phase 9 D12 lab age + gender; infrastructure section corrected to Oracle Cloud). Permanent rules are in `/CLAUDE.md`; the exact checkpoint is in `docs/HANDOVER.md`.
+Last updated: 2026-12-01 (migration 0025: LinusBio MENA Central Inventory between Wareed and the laboratory; see `docs/milestone-k/central-inventory-mena.md`). Permanent rules are in `/CLAUDE.md`; the exact checkpoint is in `docs/HANDOVER.md`.
 
 ## 1. Overview
 Customer registration, secure QR and chain-of-custody platform for TRACED (LinusBio MENA, Saudi Arabia, collection partner Wareed), built on top of the existing static TRACED website. It has three portals (customer, collection staff, admin) over six roles. Context: `docs/PROJECT_CONTEXT.md`.
+
+## 1a. Physical journey (since migration 0025)
+Kit generated → allocated → dispatched to Wareed → received by Wareed → Partner ID + Kit ID linked → collected → packaged → **dispatched to LinusBio MENA** → **received / inspected at MENA** → **international shipment** (manual courier) → laboratory receipt (first Kit QR scan) → LIS ID, analysis → report upload (second Kit QR scan) → QA / physician review → two-user release → customer download. Five business identifiers only; one permanent Kit QR throughout. Roles add `mena_inventory`.
 
 ## 2. Completed phases
 | Phase | Summary | Report |
