@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-12-01 ~12:40 Riyadh (Claude Account 2). Pilot unchanged (`traced-api:38bceb4`). Collection Staff simplification committed locally (backend 454/454, e2e 33/33), NOT deployed; awaiting owner approval.
+**Last updated:** 2026-12-01 ~13:00 Riyadh (Claude Account 2). Pilot `traced-api:2251ca6` + website `dpl_HpKBfySWNtujDd2LW9QKt8b4rdtm` (Collection Staff simplification). Journey 169/187: report steps blocked because the ClamAV daemon was OOM-killed (owner decision on restart pending).
 
 | Item | State |
 |---|---|
@@ -56,6 +56,12 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**1 Dec ~13:00 Riyadh (Account 2): Collection Staff simplification DEPLOYED to the restricted pilot (owner-approved).**
+
+- Backup `vm_22` `db/preview/traced_preview-20261201T093656Z.dump.gpg` (63 entries, 1.05 MB, sha256 82aafae9…). `vm_02 <vault> 2251ca6 traced_preview`: Applied 0 (24 already), roles applied. Backend `traced-api:2251ca6` healthy (rollback `vm_23_preview_set_ref.sh 38bceb4`). Website `dpl_HpKBfySWNtujDd2LW9QKt8b4rdtm`. Gate: staff page 303, portal JS 401, API 401, public 200/307.
+- Live journey `vm_13`: **169/187**. New checks PASS (single Link kit saves nothing on an unknown kit; saves Partner ID + kit together; repeat unchanged). **All 18 failures cascade from P1 "report validated (virus scan)":** the ClamAV daemon in `traced-clamav` is NOT running (`unhealthy`, `oom-killed: true`, only freshclam left; last clamd log 01:32; signatures updated 08:21). Likely cause: signature reload with ConcurrentDatabaseReload (default yes) briefly doubles ~964 MB under the 1.5 GB cap. Lab report uploads stay quarantined until fixed. Infrastructure, not this release.
+- **Next:** owner decision → `systemctl restart traced-clamav` (and, for a lasting fix, `ConcurrentDatabaseReload no` in the clamd config via `vm_29`), then re-run `vm_13` after 13:00 (account-setup counter 10 in the 12:00 hour) and `vm_28`.
+
 **1 Dec ~12:40 Riyadh (Account 2): Collection Staff workflow simplification — LOCAL, committed, NOT deployed.**
 
 - Live "Blocked" root cause (read-only `vm_46` / `vm_47`): the owner's order `TRC-SA-12/26-00035` had no kit linked (legitimate `KIT_NOT_LINKED`); Partner ID had been saved alone via the separate Save button; 19 linkable kits were at DEV-RUH-01. Interface fixed, not the calculation.
