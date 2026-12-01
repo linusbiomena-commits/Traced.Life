@@ -1,5 +1,8 @@
 # TRACED: Changelog
 
+## 2026-12-01: K4 + five identifiers (0024) + P0 fix deployed to the pilot
+- Backend `traced-api:38bceb4`, website `dpl_E5p9qaF6aqvZyatoBa8vDKSuHhyF`, migration 0024 on `traced_preview` only after backup and verified restore into a new database. Journeys 184/184 + 21/21; report store 27/27.
+
 ## 2026-12-01: Five-identifier correction (D10 final) + P0 registration fix (local; deployment awaits approval)
 - Exactly five business identifiers. Sample ID and sample QR removed: generation, `samples.sample_code`/`sample_seq`/interim `kit_id` (migration 0024; old values archived read-only in `sample_legacy_refs`; kit-less historical samples quarantined, no invented Kit IDs), sample label pages/endpoints, API fields (`sampleId` → `kitId`; upload `sampleRecordId`), search (Kit ID or Order ID), exports (`current_kit_id`). Collection requires a permanent kit. Reports must be filed under the sample's Kit ID (approval and release refused otherwise). Recollection: same Order ID, new Kit ID.
 - P0: a returning customer's new registration was refused with the collected-sample message although nothing changed (strict comparison against the reused "Myself" record; pilot birth-month form vs stored full date; letter case). Same-person details now never modify the record; a real difference after collection gives `PATIENT_DETAILS_DIFFER` naming the fields. Neutral "Important information" note above Submit (EN/AR).

@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-12-01 afternoon Riyadh. Pilot: backend `traced-api:c2222e1` (K3; K4 was switched on briefly and rolled back), website `dpl_B2WYCfnvYTBNB1hWTJWE7UkscC3R`, `traced_preview` 0001–0023, production 0001–0011 untouched. **Committed, not deployed:** K4 + five-identifier correction (migration 0024) + P0 registration fix. **STOPPED at the owner's deployment-approval checkpoint.**
+**Last updated:** 2026-12-01 ~10:40 Riyadh (Claude Account 2). Pilot: backend `traced-api:38bceb4` (K4 + five identifiers + P0 fix), website `dpl_E5p9qaF6aqvZyatoBa8vDKSuHhyF`, `traced_preview` 0001–0024, production 0001–0011 untouched. Journeys 184/184 + 21/21. Next: UAT seed after 11:00 (owner Oracle sign-in), then owner walkthrough.
 
 | Item | State |
 |---|---|
@@ -56,6 +56,37 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**1 Dec ~10:40 Riyadh (Account 2; account switch from Account 1 on 1 Dec; previous checkpoint 9904a25): K4 + five identifiers (migration 0024) + P0 fix DEPLOYED to the restricted pilot (owner-approved).**
+
+- **Read-only inventory (`vm_40`, before migrating):**
+  - 75 samples: 35 with a permanent kit, 40 without (15 collected, 13 rejected, 12 report available); interim `kit_id` text 0.
+  - 23 orders with recollections.
+  - 18 report files: 5 with a permanent Kit ID, 13 with an old sample code (5 on kit-less samples, 8 on kit-linked samples).
+- **Deployment fix (`38bceb4`):** the review queue and the admin lab-reports list showed a historical report's frozen old sample code as "Kit ID". Now only a permanent Kit ID is displayed; the historical value stays in the database. Regression test added. Local: `npm test` **446/446**, e2e **33/33**.
+- **Rollback point and verification:**
+  - Backup: `vm_22` `db/preview/traced_preview-20261201T065717Z.dump.gpg` (62 entries, 943 KB, sha256 a3c13978…).
+  - Restore test: `vm_41` restored it into a NEW database `traced_preview_r_20261201_pre0024` in 214 s; checksum matched, migrations 0001–0023, audit chain intact.
+  - Comparison: `vm_42` (read-only) matched the live database row for row on 12 tables (incl. audit 3,384). 18/18 reports and 344/344 custody events keep their samples; the 3 columns the previous backend needs are present; identical counts show no writes after the backup.
+  - **Rollback procedure if ever needed:** owner approval → set `DB=traced_preview_r_20261201_pre0024` in `/etc/traced/api.conf` → `vm_02` roles for it → `vm_23_preview_set_ref.sh c2222e1` → website `dpl_B2WYCfnvYTBNB1hWTJWE7UkscC3R`. Data written after 06:57 UTC is lost (synthetic). The restored database is kept as the rollback target until UAT is accepted.
+- **Migration and deployment:**
+  - `vm_02 <vault> 38bceb4 traced_preview` applied **0024** (re-run 0; roles applied).
+  - Backend `traced-api:38bceb4`, healthy.
+  - Website `dpl_E5p9qaF6aqvZyatoBa8vDKSuHhyF`.
+  - Pilot switches unchanged.
+- **Migration effects (`vm_43`, read-only):**
+  - columns `sample_code`, `sample_seq`, `kit_id` removed;
+  - 78 samples: 38 with a kit, 40 quarantined (exactly the kit-less inventory);
+  - `sample_legacy_refs` 75 rows (one per pre-0024 sample); `traced_app` has no privileges on it;
+  - reports 19/19 and custody 358/358 linked; audit chain intact;
+  - production `traced` 0001–0011.
+- **Live journeys (first runs):** `vm_13` **184/184**; `vm_28` **21/21**.
+- **Report store and infrastructure:**
+  - `vm_30`: 27/27 restored in an isolated folder and verified (19 laboratory + 8 personalised).
+  - Nightly pilot backup ran at 02:15 Riyadh (`20261130T231536Z`); 8 alarms enabled; alert subscription ACTIVE.
+  - `vm_31`: memory 1.86 of 3.9 GB, disk 22%, API 58–70 ms, PostgreSQL 88–97 ms.
+- **Gate:** portal pages 303; portal JS and API 401; public 200.
+- **Next action:** after 11:00 Riyadh (account-setup limit: `vm_13` used this hour), owner signs in to Oracle → `vm_44_p0_evidence.sh` (read-only P0 evidence) → `vm_39` (rate counters) → `vm_38_uat_seed.sh <vault>` → `vm_18` reset links per UAT account → owner walkthrough per `docs/milestone-k/uat-guide.md`.
+
 **1 Dec (afternoon): WAITING FOR THE OWNER'S EXPLICIT DEPLOYMENT APPROVAL.** Everything is local, committed and pushed. Do **not** deploy, migrate or run the UAT seed without that approval (Oracle sign-in is not approval).
 
 - What is ready: K4 (`581d5d5`), five-identifier correction (D10 final; `docs/milestone-k/five-identifiers.md`, migration `0024_five_identifiers.sql`), P0 registration fix (`docs/milestone-k/p0-registration-fix.md`), UAT seed with scenarios A, A2, B, C1, C2, D, E (`docs/milestone-k/uat-guide.md`).
