@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-12-01 ~05:05 Riyadh, K1 + K2 + K3 DEPLOYED to the restricted pilot: backend `traced-api:c2222e1`, website `dpl_B2WYCfnvYTBNB1hWTJWE7UkscC3R`, `traced_preview` 0001–0023, production 0001–0011 untouched; vm_13 183/183. OCI session expired: K4 deployment and vm_28 wait for the owner's sign-in.
+**Last updated:** 2026-12-01 morning Riyadh. K1 + K2 + K3 DEPLOYED to the restricted pilot (backend `traced-api:c2222e1`, website `dpl_B2WYCfnvYTBNB1hWTJWE7UkscC3R`, `traced_preview` 0001–0023, production 0001–0011 untouched). **K4 committed (`581d5d5`) and pushed, NOT deployed**, plus a UAT-seed fix and the UAT guide (docs commit after it). The OCI session expired, so the next steps wait for the owner's Oracle sign-in (see *Exact next action*).
 
 | Item | State |
 |---|---|
@@ -56,6 +56,25 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**1 Dec (morning): K4 + UAT preparation done locally; everything below needs the owner's Oracle sign-in.** Pilot now: backend `traced-api:c2222e1`, website `dpl_B2WYCfnvYTBNB1hWTJWE7UkscC3R`. Rollback: `vm_23_preview_set_ref.sh f3ade3a` + Vercel `dpl_7aU2KSwkbhEeo4Wei6FjRD2j16x8` (K2), or `c2222e1` + `dpl_B2WYCfnvYTBNB1hWTJWE7UkscC3R` after K4 is deployed.
+
+1. Owner signs in: `& "C:\Users\muzza\oci-cli-venv\Scripts\oci.exe" session authenticate --region me-riyadh-1 --profile-name TRACED`. Then `V=<vault OCID>` (`source deploy/oci/lib.sh; vault_id`).
+2. **K3 leftover:** `deploy/oci/vmrun.sh vm/vm_28_phase9_journey.sh $V` (expect 21/21).
+3. **K4 deployment** (no migration; `<K4>` = the latest pushed commit, which contains `581d5d5` and the UAT-seed fix):
+   - `deploy/oci/vmrun.sh vm/vm_22_preview_backup.sh` (backup first)
+   - `deploy/oci/vmrun.sh vm/vm_02_migrate.sh $V <K4> traced_preview` (expect 0 applied, 23 present)
+   - `deploy/oci/vmrun.sh vm/vm_23_preview_set_ref.sh <K4>`
+   - upload `deploy/oci/e2e/preview-journey.mjs` and `phase9-registration-journey.mjs` to `traced-db-backups/ops/`, then `vm_13_e2e.sh $V` (expect 183/183) and `vm_28_phase9_journey.sh $V` (21/21)
+   - website: `npx vercel deploy --prod --yes --scope linus-bio-mena > <file>` (do not pipe to tail); confirm the pilot gate still answers 401 on portals and `/api/v1`
+   - `vm_27_pilot_flags.sh` (read-only flags check), `vm_31_report_metrics.sh`
+4. **UAT seed (once):** upload `deploy/oci/e2e/uat-seed.mjs` to `ops/`, then `deploy/oci/vmrun.sh vm/vm_38_uat_seed.sh $V`. Record the printed identifiers in the UAT guide. Any FAIL: stop and restore the step-3 backup before a rerun (the wrapper refuses a second run).
+5. `vm_30_report_store_backup.sh` to confirm the nightly backup and report-store restore after K4.
+6. **Owner UAT:** `docs/milestone-k/uat-guide.md` (passwords via `vm_18_captured_link.sh`; never in chat or Git). Afterwards deactivate `uat-seed-admin`.
+
+Local evidence: backend 434/434, browser 33/33, local UAT seed dry run 105 OK / 0 FAIL. After the dry run, Scenario D's QA approval moved to the seed-only reviewer: otherwise `uat-reviewer` (QA approver) could not release D under D6. That change was syntax-checked only, and the seed checks it itself (`uat-reviewer is not blocked…`). Open decisions: D3, D11 (DECISIONS → Unresolved).
+
+### Earlier entries
+
 **1 Dec ~05:05 Riyadh: K3 DEPLOYED to the restricted pilot.** Commit `c2222e1`. Backup `db/preview/traced_preview-20261130T233648Z.dump.gpg` (816 KB); `vm_02 <vault> c2222e1 traced_preview` applied 0 (23 already); backend `traced-api:c2222e1` (rollback `vm_23_preview_set_ref.sh f3ade3a`); website `dpl_B2WYCfnvYTBNB1hWTJWE7UkscC3R` (rollback `dpl_7aU2KSwkbhEeo4Wei6FjRD2j16x8`). `vm_13` **183/183**. Gate verified. **Not run:** `vm_28` for K3 (the OCI session expired during a usage-limit pause; run `vm_28 <vault>` after the owner signs in). Local: backend 433/433, browser 33/33. Details `docs/milestone-k/k3-kit-details.md`. **Next:** K4 (local), then owner sign-in for the K4 deployment.
 
 **1 Dec ~02:10 Riyadh: K2 DEPLOYED to the restricted pilot.** Commit `f3ade3a`. Backup `db/preview/traced_preview-20261130T230025Z.dump.gpg` (763 KB, sha256 d5c03f7a…); `vm_02 <vault> f3ade3a traced_preview` applied **0023_kit_integrity** (re-run 0); backend `traced-api:f3ade3a` (rollback `vm_23_preview_set_ref.sh 09473eb`; 0023 is additive and the old backend works with it); website `dpl_7aU2KSwkbhEeo4Wei6FjRD2j16x8` (rollback `dpl_DSfwbptduWPsP5WQNNo8o1Jq22Ad`). Live: `vm_13` **183/183** (K2 D6 check), `vm_28` **21/21**. Gate verified. Local: backend 431/431, browser 33/33. `traced_preview` 0001–0023; production 0001–0011 untouched. Details `docs/milestone-k/k2-report-and-kit-lifecycle.md`. **Next:** K3 central Kit Details, K4, UAT.

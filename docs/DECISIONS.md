@@ -1,6 +1,6 @@
 # TRACED: Decision Register
 
-Last updated: 2026-11-26 (Phase 5 approved and implemented). Only **Approved** items may be treated as settled. Anything else needs the owner's explicit approval.
+Last updated: 2026-12-01 (A48 Kit ID traceability decisions D2–D10; D3/D11 open). Earlier: 2026-11-26. Only **Approved** items may be treated as settled. Anything else needs the owner's explicit approval.
 
 ## Approved
 | # | Decision | Source |
@@ -50,6 +50,7 @@ Last updated: 2026-11-26 (Phase 5 approved and implemented). Only **Approved** i
 | A45 | Owner instruction (30 Nov): Package 2B first, then customer portal corrections (Wareed directory, approved Privacy Notice, C1–C4/O1–O3 consent, digital questionnaires) moved forward. Implementation: directory preview behind PILOT_BRANCH_DIRECTORY with routing to synthetic test branches (real branches never activated); kit allocation only to active TRACED-authorised branches; [DEV] branches are the authorised pilot branches; kit label screenshots with decodable QR codes are not committed | Owner + Claude, 2026-11-30 |
 | A46 | Milestone 5 (owner authorisation, 30 Nov; Account 2): report release only through LinusBio MENA (QA → physician where required → local personalisation → release with a fresh code); routing from age at report date + laboratory flags only (missing flag → physician; adult toxic High → consultation offered); personalisation = upload of the locally prepared final PDF (no generated clinical text); no two-person rule; separate partner view/download roles at assigned branches; files served in 2 MiB parts (no public URLs); pilot switch `PILOT_REPORT_RELEASE` refused in production | Owner + Claude, 2026-11-30 |
 | A47 | Milestone 6 (owner, 30 Nov): final verification only, no new scope. Release preconditions are checked before the authenticator code (codes stay single-use). The city directory stays a labelled starter list until an authoritative licensed dataset is chosen. Production activation needs separate explicit authorisation after the approval register is cleared | Owner + Claude, 2026-11-30 |
+| A48 | Kit ID traceability (owner, 1 Dec; audit `docs/audit/kit-id-traceability-audit.md`): D2 collection staff see age + gender only, coordinators minimum contact via the restricted workflow; D4 initials = literal first letter of recorded first and last name ("M. A." / "م. أ."); D5 no named PDFs for partners (status only); D6 QA approver and releaser must be two different users (supersedes "no two-person rule" in A46); D7 revoking a released report withdraws the release in the same transaction; D8 no product table; D9 damaged kits retired, missing kits quarantined with admin recovery and confirmations; K1 correction: collection staff and laboratory see all six identifiers (Kit, Customer, Order, Partner, LIS, Sample ID); D10 closed (Sample ID contains the Order ID, accepted). Milestones K1–K4 | Owner, 2026-12-01 |
 | A38 | Phase 9 Stage B (owner): birth month + year (no day) and optional mobile, pilot only (`PILOT_REGISTRATION_PHASE9`, refused in production); an uncertain minor (18th-birthday month) is never treated as an adult | Owner, 2026-11-29 |
 | A19 | Client IP: count trusted proxy hops from the right (`TRUSTED_PROXY_HOPS`, optional CIDRs / proxy secret); production must set it explicitly | Phase 5 milestone 1 |
 
@@ -75,6 +76,7 @@ Last updated: 2026-11-26 (Phase 5 approved and implemented). Only **Approved** i
 | P6 | Exact proxy chain in production (`TRUSTED_PROXY_HOPS` 1 or 2; Vercel proxy secret) | `docs/architecture.md` §2a; verify in Phase 8 |
 
 ## Unresolved (business, legal or clinical; not technical)
+- **K (1 Dec), open:** D3 laboratory access to questionnaire answers and residence for **real patients** (the synthetic pilot keeps the Milestone 4 access); D11 home-visit address handling (nothing stored now; coordination by telephone). Neither is decided by Claude; both need the owner/DPO/clinical decision.
 - **M4c (30 Nov):** residence fields, expanded lab geographic access and numbered customer headings are pack revision 1.0-r2 amendments awaiting owner/DPO/legal/clinical approval; Privacy Notice §2 table, §5.1 and the Part C section-2 intro ("not sent to the laboratory") need legal updates; the Saudi city list is an unverified starter list (GASTAT/SPL licensing to check). Not international-transfer approval.
 1. Official production sending domain.
 2. Resend US data processing and storage (PDPL / cross-border transfer).

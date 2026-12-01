@@ -1,6 +1,6 @@
 # TRACED: Development Progress (evidence-based)
 
-Last updated: 2026-11-28 (Phase 8: restricted pilot live; final UAT passed).
+Last updated: 2026-12-01 (Milestone K: K1–K3 deployed to the pilot, K4 committed). Earlier: 2026-11-28.
 
 | Phase | Scope | Status | Evidence |
 |---|---|---|---|
@@ -39,6 +39,8 @@ Last updated: 2026-11-28 (Phase 8: restricted pilot live; final UAT passed).
 **Phase 9 Package 1 (29 Nov):** lab PDF upload + encrypted pilot storage + validation + scan + admin status built and tested locally (345/345, e2e 32/32), pushed `dadec2a`; pilot deploy next.
 
 **Phase 9 Stage C/D (29 Nov):** acceleration plan done (`docs/phase-9/stage-c-d-acceleration-plan.md`); Group 1 (PDF upload, storage, admin reports, My Reports, email, questionnaire, consent, branches) buildable now in the pilot once B1–B14 are answered. Remaining ≈ 214–264 h.
+
+**Milestone K (30 Nov–1 Dec):** Kit ID traceability audit (`d75125b`) → K1 privacy and laboratory isolation (deployed, `09473eb`), K2 report and kit lifecycle + migration 0023 (deployed, `f3ade3a`), K3 central Kit Details (deployed, `c2222e1`), K4 physical Kit ID confirmation and security fixes (committed `581d5d5`, **not deployed**: Oracle session expired). Owner UAT not started. Details `docs/milestone-k/`.
 
 **Phase 9 D12 (29 Nov):** lab Patient age (whole years, ≈ for birth-month records) + Gender, **deployed to the restricted pilot** (backend `3e5c26e`, website `dpl_HsiwsisDarGoeF8HEbHh7zmzTMgu`); journeys 65/65 + 21/21. Stage C/D packages await D1–D11.
 

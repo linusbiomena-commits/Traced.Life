@@ -181,9 +181,10 @@ async function main() {
     step('  coded PDF uploaded (validated, scanned)', d.status === 201, `${d.body?.report?.status ?? d.body?.error?.code}`);
     return d.body?.report;
   };
-  const qa = async (rep, confirmKitId) => {
-    await A.reviewer.c.post(`/admin/report-review/${rep.id}/start`);
-    const a = await A.reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId, associationVerified: true, privacyReviewCleared: true, notes: 'UAT synthetic QA' });
+  // K2 (D6): the QA approver can never release the same report. `by` picks who approves (default: uat-reviewer).
+  const qa = async (rep, confirmKitId, by = A.reviewer) => {
+    await by.c.post(`/admin/report-review/${rep.id}/start`);
+    const a = await by.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId, associationVerified: true, privacyReviewCleared: true, notes: 'UAT synthetic QA' });
     step(`  QA approved → ${a.body?.state}`, a.status === 200, a.body?.error?.code ?? '');
     return a.body;
   };
@@ -226,8 +227,12 @@ async function main() {
   const regD = await order({ relationship: 'authorized_dependent', first: 'Huda', last: 'UAT-Dependent', dobMonths: 52 * 12 + 1, guardian: true, lifestyle: false });
   const sD = await collectAndAnalyse(regD, kitIds[2], { first: 'Huda', last: 'UAT-Dependent', dobMonths: 52 * 12 + 1, guardian: true, partnerRef: 'WRD-UAT-D001', lisId: 'LBUATD001' });
   const repD = await upload(sD.sampleRowId, sD.confirmKit, 'LBUATD001', { physicianReviewRequired: false, toxicHigh: false }, 'TRACED SYNTHETIC coded laboratory report UAT D');
-  await qa(repD, sD.confirmKit);
+  // QA by the seed-only reviewer, so the owner's uat-reviewer account is a DIFFERENT user and may release D (D6).
+  await qa(repD, sD.confirmKit, A['seed-releaser']);
   await personalise(repD, 'Huda UAT-Dependent');
+  const probeD = await A.reviewer.c.post(`/admin/report-review/${repD.id}/release`, { code: '000000' });
+  step('  uat-reviewer is not blocked by the two-user rule for D (deliberately wrong code: not released)',
+    probeD.status !== 200 && !(probeD.body?.error?.details?.problems ?? []).includes('SAME_USER_APPROVED'), `${probeD.status} ${probeD.body?.error?.code ?? ''}`);
   summary.push({ scenario: 'D adult dependent (ready for release)', ...(await ids(regD.id)), kit: kitIds[2].kitId, lis: 'LBUATD001', partner: 'WRD-UAT-D001' });
 
   // ---- Scenario C1: Wareed home visit ---------------------------------------------------------------------------------

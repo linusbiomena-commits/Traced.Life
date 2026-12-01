@@ -1,5 +1,18 @@
 # TRACED: Changelog
 
+## 2026-12-01: K4 (local; deployment waits for the owner's Oracle sign-in)
+- Laboratory confirms the Kit ID from the physical label (scan the kit QR or type it; paste blocked). Client IP: without the proxy secret only the socket peer is used. Super-admin MFA reset needs a fresh authenticator code. Every report file part read is audited. Commit `581d5d5`; backend 434/434, browser 33/33.
+- UAT seed: Scenario D is QA-approved by the seed-only reviewer so the owner's `uat-reviewer` can release it under D6 (found while writing the UAT guide). UAT guide `docs/milestone-k/uat-guide.md`.
+
+## 2026-12-01: K3 deployed: central Kit Details
+- Scanning or typing a Kit ID on the admin kit page shows identifiers, order, customer (by permission), indicators, samples, laboratory, reports, timeline and audit; every view audited. Backend `traced-api:c2222e1`, website `dpl_B2WYCfnvYTBNB1hWTJWE7UkscC3R`; vm_13 183/183 (vm_28 not run: OCI session expired).
+
+## 2026-11-30/12-01: K2 deployed: report and kit lifecycle
+- Migration 0023 (kit integrity guards) on `traced_preview` only. Two different users for QA and release (D6); revocation withdraws the release in one transaction (D7); cancel/transfer release the kit (home kits quarantined); damaged terminal, missing recoverable with confirmations (D9). Backend `f3ade3a`, website `dpl_7aU2KSwkbhEeo4Wei6FjRD2j16x8`; journeys 183/183 + 21/21.
+
+## 2026-11-30: K1 deployed: privacy and laboratory isolation
+- Six identifiers for collection staff and laboratory; initials "M. A."; laboratories see only samples routed to them (dispatch requires a destination laboratory; LIS ID only by the assigned laboratory); partners get status only (D5). Backend `09473eb`, website `dpl_DSfwbptduWPsP5WQNNo8o1Jq22Ad`; journeys 177/177 + 21/21.
+
 ## 2026-11-30: Milestone 6 deployed to the pilot
 - Backend `traced-api:d6c53d0` (no migration), website `dpl_AYeSV2R2n6191qn19TJGJPs4nncK`. Journeys 169/169 + 21/21; report-store restore 16/16 incl. personalised files; alarms and alert subscription confirmed.
 

@@ -1,12 +1,16 @@
 # TRACED: Test Status
 
-Last updated: **2026-11-29**, Phase 9 D12 pilot deploy (earlier: 28 Nov final pilot UAT), Windows 11, Node 22.
+Last updated: **2026-12-01**, K1–K3 deployed to the pilot, K4 local (earlier: 29 Nov Phase 9 D12).
 
 **Final UAT (28 Nov, real browser on www.tracedmena.life, all six roles):** passed; details, observations and not-tested items in `docs/deploy/final-user-acceptance-report.md`. Deployed journey `vm_13`: 61/61. Phase 8D (28 Nov): production DB read-only inspection passed (`vm_20`); physical devices still **not tested**.
 
 | Check | Command | Result |
 |---|---|---|
 | TypeScript | `npm run typecheck` | clean |
+| K4 (local, 1 Dec) | `npm test` / `npm run test:e2e` / local UAT seed dry run | **434 / 434**; browser **33 / 33** (MFA-reset spec fixed and rerun); UAT seed dry run **105 OK / 0 FAIL** (before the Scenario D QA-actor fix, which was syntax-checked only) |
+| Deployed journeys after K3 (1 Dec) | `vm_13` | **183 / 183** on `traced-api:c2222e1`; `vm_28` **not run** (OCI session expired) |
+| Deployed journeys after K2 / K1 (30 Nov–1 Dec) | `vm_13` / `vm_28` | K2 **183 / 183** + **21 / 21** (`f3ade3a`); K1 **177 / 177** + **21 / 21** (`09473eb`) |
+| Owner UAT (K1–K4) | `docs/milestone-k/uat-guide.md` | **not started**: needs Oracle sign-in, K4 deployment and the UAT seed |
 | Deployed journeys after Milestone 6 (30 Nov, Account 2) | `vm_13` / `vm_28` / `vm_30` | **169 / 169** and **21 / 21** on `traced-api:d6c53d0` (first runs; 2 new M6 MFA checks plus a physician-cannot-release check); report-store restore **16 / 16** (13 laboratory + 3 personalised) |
 | Milestone 6 (local, 30 Nov, Account 2) | `npm test` / `npm run test:e2e` / repeats / `test:perf` | **418 / 418** first run; browser **33 / 33** first run. Camera spec repeated 6+6+8: two test-isolation bugs found and fixed; camera decode 19/20 (one unexplained miss, R1). Local perf (12k registrations) no non-OK responses. Server: production backup + isolated restore 34/34; report-store restore 12/12 |
 | Deployed journeys after Milestone 5 (30 Nov, Account 2) | `vm_13_e2e.sh` / `vm_28_phase9_journey.sh` | **167 / 167** (re-run; first run 161/167, a journey bug that reused a claimed authenticator step; fixed `1e13048`) and **21 / 21** on `traced-api:462c92a` |

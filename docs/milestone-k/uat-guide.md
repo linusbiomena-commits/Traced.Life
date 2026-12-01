@@ -1,0 +1,114 @@
+# TRACED restricted pilot: owner UAT guide (K1–K4)
+
+**For:** the owner, testing by hand on the restricted pilot https://www.tracedmena.life with **synthetic data only**.
+**Status (1 Dec 2026):** the UAT accounts and scenarios are **not created on the pilot yet**. They need the owner's Oracle sign-in first (steps in §1). This guide contains **no passwords, tokens or authenticator secrets**: you choose every password yourself through a captured reset link.
+
+## 1. Before UAT (owner sign-in needed)
+
+1. Sign in to Oracle in PowerShell. A browser window opens:
+   ```powershell
+   & "C:\Users\muzza\oci-cli-venv\Scripts\oci.exe" session authenticate --region me-riyadh-1 --profile-name TRACED
+   ```
+2. Deploy K4 to the pilot (backup → build → switch → journeys → website). The exact commands are in `docs/HANDOVER.md` → *Exact next action*. Run the UAT seed only after the journeys pass.
+3. Run the UAT seed **once**. It refuses to run if any `uat-*` account already exists:
+   - upload `deploy/oci/e2e/uat-seed.mjs` to the `ops/` folder of the backups bucket;
+   - run `vm_38_uat_seed.sh <vault>` on the server.
+   - The output lists every step (OK/FAIL) and the identifiers of each scenario. **Use the identifiers it prints.** The ones in §3 are from the local dry run, and the pilot will give different numbers.
+4. If the seed reports any FAIL, do not start UAT. The wrapper will refuse a second run. Clean-up:
+   - restore the backup taken in step 2 with the existing restore procedure;
+   - then rerun the seed.
+   - The synthetic accounts can also be deactivated from the admin portal, but their fixed addresses then block a rerun.
+
+## 2. Accounts
+
+All accounts use the captured domain `@preview.tracedmena.test`. Mail to these addresses is **written to a file on the server, never sent**.
+
+| Account | Role | Portal (sign-in) | You set the password? |
+|---|---|---|---|
+| `uat-customer` | customer (orders A, B, C1, C2, D) | `/traced/account/sign-in/` | yes |
+| `uat-collector` | collection staff, DEV-RUH-01 | `/traced/staff/sign-in/` | yes |
+| `uat-coordinator` | home-visit coordinator, DEV-RUH-01 | `/traced/staff/sign-in/` | yes |
+| `uat-lab` | laboratory operator, DEV-LAB-01 | `/traced/lab/sign-in/` | yes |
+| `uat-reviewer` | report reviewer (QA, personalisation, release) | `/traced/admin/sign-in/` | yes |
+| `uat-physician` | physician reviewer | `/traced/admin/sign-in/` | yes |
+| `uat-partner-viewer` | partner report viewer, DEV-RUH-01 | `/traced/staff/sign-in/` | yes |
+| `uat-partner-downloader` | partner report downloader, DEV-RUH-01 | `/traced/staff/sign-in/` | yes |
+| `uat-admin` | admin (Kit Details, inventory, orders) | `/traced/admin/sign-in/` | yes |
+| `uat-partner-other-branch` | partner viewer at another branch | — | no (seed-verified isolation only) |
+| `uat-auditor` | auditor | — | no (seed-verified only) |
+| `uat-seed-releaser` | seed only | — | no: **deactivated** by the seed |
+| `uat-seed-admin` | super admin used by the seed | — | no: password discarded. **Deactivate it after UAT** from your own super-admin account |
+
+**Setting a password:**
+- Run `vm_18_captured_link.sh uat-<name>@preview.tracedmena.test` on the server. It prints the newest captured link for that address.
+- Open the link in the browser (after passing the pilot gate) and choose a password. Use a **different password for every account**.
+- Accounts that release reports or use Kit Details (`uat-reviewer`, `uat-admin`) must set up an authenticator app at first sign-in. Fresh codes are required for release and for MFA reset.
+
+The pilot gate password is yours. It is not recorded anywhere in the repository.
+
+## 3. Scenarios
+
+All scenarios belong to the one synthetic customer. Identifiers are from the **local dry run**: replace them with the ones the pilot seed prints.
+
+| Scenario | Tested person | State after seeding | Kit ID | Order ID | Partner ID | LIS ID |
+|---|---|---|---|---|---|---|
+| A | Noura UAT-Adult, adult, in store | report **released** | TRC-SA-00025 | TRC-SA-12/26-00001 | WRD-UAT-A001 | LBUATA001 |
+| B | Layla UAT-Child, child, guardian | report **awaiting physician** (mandatory under 18) | TRC-SA-00024 | TRC-SA-12/26-00002 | WRD-UAT-B001 | LBUATB001 |
+| D | Huda UAT-Dependent, adult dependent | report **ready for release** | TRC-SA-00023 | TRC-SA-12/26-00003 | WRD-UAT-D001 | LBUATD001 |
+| C1 | Reem UAT-HomeVisit, child, home visit | visit scheduled, staff assigned, not collected | — | TRC-SA-12/26-00004 | — | — |
+| C2 | Sara UAT-HomeKit, adult dependent, home kit | kit returned and received; customer-declared sample | TRC-SA-00022 | TRC-SA-12/26-00005 | — | — |
+
+The batch also contains two spare kits: one dispatched to the branch but not received, and one generated only.
+
+## 4. What to check
+
+Record each item as Pass, Fail or Not tested, with the date. **Do not mark an item passed unless you did it yourself.**
+
+**Customer (`uat-customer`, EN and AR)**
+- [ ] My Orders lists the five orders with Customer ID, Order ID, date and status.
+- [ ] Scenario A: My Reports shows the released report and it opens. B and D do not show a report.
+
+**Collection staff (`uat-collector`)**
+- [ ] Sample lists show Kit ID, Customer ID, Order ID, Partner ID, LIS ID and Sample ID, with **initials, age and gender only**. No full name, date of birth or questionnaire answers appear.
+- [ ] Dispatch cannot be completed without choosing a destination laboratory.
+- [ ] Released reports are not visible (staff reports page refused).
+
+**Coordinator (`uat-coordinator`)**
+- [ ] C1 shows the visit, the assigned staff member and the minimum contact details for telephone coordination. No home address is stored (D11).
+
+**Laboratory (`uat-lab`)**
+- [ ] The dashboard and history show only samples routed to DEV-LAB-01, with all six identifiers.
+- [ ] Searching history by Kit ID or Sample ID works.
+- [ ] Report upload: the Kit ID confirmation field **refuses paste**.
+- [ ] Report upload: typing the Kit ID from the label, or scanning the kit QR (camera button or USB scanner), is accepted. Another kit's label is refused.
+
+**Reviewer (`uat-reviewer`, authenticator required)**
+- [ ] D: release with a fresh code succeeds. (QA for D was done by the seed-only reviewer, so you are a different user: rule D6.)
+- [ ] D, then revoke: the release is withdrawn in the same step (D7). Afterwards the customer no longer sees the report.
+- [ ] B: release is refused until the physician has reviewed.
+
+**Physician (`uat-physician`)**
+- [ ] B appears in the physician queue and can be reviewed.
+
+**Partner (`uat-partner-viewer`, `uat-partner-downloader`)**
+- [ ] Only operational status appears (Kit ID, "completed", release time). **No file opens or downloads** (D5).
+
+**Admin (`uat-admin`, authenticator required): Kit Details (K3)**
+- [ ] Open `/traced/admin/kit-scan/`, scan or type the Kit ID for A. One page shows: overview and QR; identifiers; order and customer; indicators; sample, laboratory and LIS; report versions; timeline; audit.
+- [ ] The same page in Arabic (right to left).
+- [ ] C2's kit shows the customer-declared collection and the return.
+- [ ] Quarantine and recovery: recovery needs a reason and both confirmations (D9).
+
+**Physical checks (owner and site staff)**
+- [ ] Print a 45 × 25 mm label on the real label printer. Check it is readable and scans with the branch USB scanner and a phone camera.
+- [ ] Scan the permanent kit QR at the laboratory upload step.
+
+## 5. After UAT
+
+- Deactivate `uat-seed-admin` from your own super-admin account.
+- Send the completed checklist. Failures become fixes; passes are recorded in `docs/TEST_STATUS.md` with your name and date.
+- **Not in scope of UAT:**
+  - real patients, real branches, real sample collection;
+  - production activation;
+  - real-inbox email delivery (captured mail only).
+  - Each of these needs its own approval.

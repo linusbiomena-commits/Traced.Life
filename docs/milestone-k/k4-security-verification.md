@@ -12,6 +12,8 @@
 | S11: only the first part of a file download was audited | Every report file part read is now audited, with the part number, for reviewers, customers and the (disabled) partner path. | `review.service.ts` |
 | UAT seed | Reviewed: synthetic data only; captured domain `@preview.tracedmena.test` (mail is written to files, never sent); no rate-limit workaround; no shared passwords (random, discarded; the owner sets each one by reset link). The seed-only releaser is deactivated at the end. Reruns are refused once `uat-*` accounts exist, so there are no duplicates. **Partial failure:** the wrapper then refuses to rerun; see the UAT guide for the clean-up procedure. **Remaining privileged account:** `uat-seed-admin` (super admin; its password and authenticator secret are discarded, so nobody can use it). The owner should deactivate it from their own super-admin account after UAT. | `deploy/oci/e2e/uat-seed.mjs`, `deploy/oci/vm/vm_38_uat_seed.sh` |
 
+**UAT seed fix (after the K4 commit):** while writing the UAT guide I found a problem. `uat-reviewer` approved Scenario D's QA, so under D6 the owner's own account could never release D, and the seed-only releaser is deactivated. Scenario D is now QA-approved by the seed-only reviewer. The seed also checks that `uat-reviewer` is not blocked: a deliberately wrong code must be refused without `SAME_USER_APPROVED`. This change was syntax-checked only; the local dry run below came before it. Owner guide: `docs/milestone-k/uat-guide.md`.
+
 ## Tests (local, 1 Dec 2026)
 
 - Backend: **434/434**, typecheck clean.
