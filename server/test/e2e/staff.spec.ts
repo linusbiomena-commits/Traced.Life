@@ -122,19 +122,31 @@ test('full collection with the simulated camera: scan → age/gender only → ve
   await expect(page.locator('main')).toContainText('Awaiting sample collection');
   const text = await page.locator('main').innerText();
   for (const pii of ['Layla', 'Alfahad', 'Guardianname', '551239876', '-01-10', cust.text]) expect(text).not.toContain(pii);
-  await expect(page.getByText('Not verified', { exact: true })).toBeVisible();
+  // Owner instruction (1 Dec 2026): no separate identity card; open requirements are listed with their reason.
+  await expect(page.locator('[data-eligibility="blocked"]')).toContainText('Not yet eligible for collection');
+  await expect(page.locator('[data-reason="IDENTITY_NOT_VERIFIED"]')).toHaveText('Patient identification is incomplete.');
+  await expect(page.locator('[data-reason="KIT_NOT_LINKED"]')).toHaveText('Permanent kit has not been linked.');
   await expect(page.getByRole('button', { name: 'Confirm sample collected' })).toBeDisabled();
   await shot(page, '04-scan-result-en');
 
   // D10: the permanent kit is linked (typed Kit ID from the tube label) before the sample can be recorded.
   const kit = await receivedKitFixture('DEV-RUH-01');
+  // Single action: Partner ID first, then the Kit ID, then Link kit (no separate Save button).
+  const form = page.locator('.p-review-section').filter({ has: page.getByRole('button', { name: 'Link kit' }) });
+  const labels = await form.locator('label.p-label').allTextContents();
+  expect(labels.slice(0, 2)).toEqual(['Partner ID (from the Wareed system)', 'Kit QR or Kit ID']);
+  await expect(form.getByRole('button', { name: 'Save' })).toHaveCount(0);
+  await expect(form.getByRole('button', { name: 'Scan kit QR' })).toBeVisible();
+  await page.getByLabel('Partner ID (from the Wareed system)').fill('WRD-E2E-0001');
   await page.getByLabel('Kit QR or Kit ID').fill(kit.kitId);
   await page.getByRole('button', { name: 'Link kit' }).click();
-  await expect(page.getByText(`Kit ${kit.kitId} is linked to order`)).toBeVisible();
+  await expect(page.getByText(`Linked: Kit ${kit.kitId} and Partner ID WRD-E2E-0001`)).toBeVisible();
+  await expect(page.locator('[data-identifiers]')).toContainText(kit.kitId);
+  await expect(page.locator('[data-identifiers]')).toContainText('WRD-E2E-0001');
 
   // Identity (development-only simulation) and checklist.
   await page.getByRole('button', { name: 'Verified', exact: true }).click();
-  await expect(page.getByText('Verified', { exact: true }).first()).toBeVisible();
+  await expect(page.locator('[data-eligibility="eligible"]')).toContainText('Eligible for collection');
   await expect(page.getByRole('button', { name: 'Confirm sample collected' })).toBeDisabled(); // checklist still empty
   for (const box of await page.locator('fieldset input[type=checkbox]').all()) await box.check();
   await expect(page.getByRole('button', { name: 'Confirm sample collected' })).toBeEnabled();
@@ -250,7 +262,8 @@ test('Arabic staff portal is right-to-left and fully Arabic', async ({ page, bro
   await page.getByRole('button', { name: 'تشغيل الكاميرا' }).click();
   await expect(page.getByRole('heading', { name: 'رمز QR صالح' })).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('main')).toContainText('أنثى');
-  await expect(page.locator('main')).toContainText('لم يتم التحقق');
+  await expect(page.locator('[data-reason="IDENTITY_NOT_VERIFIED"]')).toHaveText('التحقق من هوية المريض غير مكتمل.');
+  await expect(page.locator('[data-eligibility="blocked"]')).toContainText('غير مؤهل لجمع العينة بعد');
   expect(await page.locator('main').innerText()).not.toMatch(/Noura|Alfahad|Guardianname/);
   await shot(page, '13-scan-result-ar');
   await cust.ctx.close();

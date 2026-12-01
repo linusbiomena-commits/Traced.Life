@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { ensurePartnerRef } from './helpers/kits.ts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { LAB_SAMPLE_KEYS, STAFF_SAMPLE_KEYS } from '../src/modules/custody/custody.service.ts';
 import { extractCustomerToken } from '../src/modules/qr/qr.service.ts';
@@ -42,7 +43,7 @@ async function prepare(staff: TestClient, qrText: string, withKit = true) {
   const kit = withKit ? await linkTestKit(t, staff, v.collectionSessionId) : null;
   return { sessionId: v.collectionSessionId as string, ready, kit };
 }
-const confirm = (staff: TestClient, p: Awaited<ReturnType<typeof prepare>>) => staff.post(`/staff/collection-sessions/${p.sessionId}/collect`, {
+const confirm = async (staff: TestClient, p: Awaited<ReturnType<typeof prepare>>) => (await ensurePartnerRef(staff, p.sessionId), staff).post(`/staff/collection-sessions/${p.sessionId}/collect`, {
   instructionsId: p.ready.collectionInstructions.id, checklist: p.ready.collectionInstructions.checklist.map((i: { id: string }) => i.id),
 });
 /** A collected sample. Its only physical tracking code is the linked kit's QR (`code`) / typed Kit ID (`sample.kitId`). */

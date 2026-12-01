@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { ensurePartnerRef } from './helpers/kits.ts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { receivedKits } from './helpers/kits.ts';
 import { assignBranch, decodeQrPng, getBinary, register, yearsAgo } from './helpers/registration.ts';
@@ -45,8 +46,8 @@ async function openSession(s: TestClient, cust: TestClient, regId: string, code 
   expect(v.qrValid, JSON.stringify(v)).toBe(true);
   return v as { collectionSessionId: string; collectionInstructions: { id: string; checklist: { id: string }[] } };
 }
-const collect = (s: TestClient, v: { collectionSessionId: string; collectionInstructions: { id: string; checklist: { id: string }[] } }, extra: Record<string, unknown> = {}) =>
-  s.post(`/staff/collection-sessions/${v.collectionSessionId}/collect`, { instructionsId: v.collectionInstructions.id, checklist: v.collectionInstructions.checklist.map((i) => i.id), ...extra });
+const collect = async (s: TestClient, v: { collectionSessionId: string; collectionInstructions: { id: string; checklist: { id: string }[] } }, extra: Record<string, unknown> = {}) =>
+  (await ensurePartnerRef(s, v.collectionSessionId), s).post(`/staff/collection-sessions/${v.collectionSessionId}/collect`, { instructionsId: v.collectionInstructions.id, checklist: v.collectionInstructions.checklist.map((i) => i.id), ...extra });
 const check = (s: TestClient, sid: string, body: Record<string, unknown>) => s.post(`/staff/collection-sessions/${sid}/identity/check`, { documentType: 'national_id', photoMatches: true, ...body });
 const patientCheck = (s: TestClient, sid: string, first = 'Layla', last = 'Al-Harbi', dob = yearsAgo(7, 40)) =>
   check(s, sid, { subject: 'patient', documentType: 'birth_certificate', firstName: first, lastName: last, birthYear: Number(dob.slice(0, 4)), birthMonth: Number(dob.slice(5, 7)) });
@@ -242,7 +243,7 @@ describe('laboratory: permanent Kit QR, questionnaire, no consent, lab isolation
     const lab = await t.labOperator(); // assigned to DEV-LAB-01 (lab01)
     const scan = (await lab.c.post('/lab/samples/scan', { code: o.kit.qr })).body.sample;
     // Owner correction (1 Dec 2026): the laboratory sees the identifiers, the "M. A." initials, age and gender.
-    expect(scan.identifiers).toEqual({ kitId: o.kit.kitId, customerId: o.reg.customerId, orderId: o.reg.trackingId, partnerRef: null });
+    expect(scan.identifiers).toEqual({ kitId: o.kit.kitId, customerId: o.reg.customerId, orderId: o.reg.trackingId, partnerRef: expect.stringMatching(/^WRD-T/) });
     expect(scan.kitId).toBe(o.kit.kitId);
     expect(scan.trackingId).toBe(o.reg.trackingId);
     expect(scan.patientInitials).toBe('L. A.');

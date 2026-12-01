@@ -108,9 +108,11 @@ async function collectInBrowser(page: Page, qrText: string, kit: { kitId: string
   await page.goto('/traced/staff/scan/');
   await page.getByLabel('QR code content').fill(qrText);
   await page.getByRole('button', { name: 'Check code' }).click();
-  await page.getByLabel('Kit QR or Kit ID').fill(kit.qr);
+  const partner = page.getByLabel('Partner ID (from the Wareed system)');
+  if (!(await partner.inputValue())) await partner.fill(`WRD-E2E-${kit.kitId.slice(-5)}`); // pre-filled at recollection
+  await page.getByLabel('Kit QR or Kit ID').fill(kit.qr); // the scanned QR content (USB scanner or paste)
   await page.getByRole('button', { name: 'Link kit' }).click();
-  await expect(page.getByText(`Kit ${kit.kitId} is linked to order`)).toBeVisible();
+  await expect(page.getByText(`Linked: Kit ${kit.kitId} and Partner ID`)).toBeVisible();
   await page.getByRole('button', { name: 'Verified' }).click();
   // Only the collection checklist (Milestone 4 adds identity-check boxes elsewhere on the screen).
   for (const box of await page.getByRole('group', { name: 'Collection checklist' }).getByRole('checkbox').all()) await box.check();

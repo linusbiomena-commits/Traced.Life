@@ -7,7 +7,7 @@ import { enforceRateLimit } from '../../middleware/rate-limit.ts';
 import { requirePermission } from '../../middleware/rbac.ts';
 import { audit } from '../audit/audit.service.ts';
 import { orderIdentifiers, recordLisId, recordPartnerRef } from './identifiers.service.ts';
-import { linkKitToSession, lookupKitForStaff, sessionOrderDetails } from './kit-link.ts';
+import { linkKitToSession, linkPartnerAndKit, lookupKitForStaff, sessionOrderDetails } from './kit-link.ts';
 
 const uuid = z.uuid();
 const idParam = (c: AppContext, name = 'id') => {
@@ -34,6 +34,16 @@ export function staffIdentifierRoutes(deps: Deps) {
     const body = await parseBody(c, z.strictObject({ code: z.string().trim().min(1).max(300), replaceReason: z.string().trim().max(500).optional() }));
     await enforceRateLimit(deps.db, { key: `kit_link:user:${c.get('session')!.userId}`, limit: 240, windowSeconds: 3600 });
     return c.json(await linkKitToSession(deps, c.get('session')!, id, body.code, body.replaceReason, actorFrom(c)));
+  });
+  // Single "Link kit" action: Partner ID (first) + permanent kit, saved together in one transaction or not at all.
+  r.post('/collection-sessions/:id/link', link, requirePermission(deps, 'partner_ref.record'), async (c) => {
+    const id = idParam(c);
+    const body = await parseBody(c, z.strictObject({
+      partnerRef: z.string().trim().min(2).max(40), code: z.string().trim().min(1).max(300),
+      replaceReason: z.string().trim().max(500).optional(), partnerRefCorrectionReason: z.string().trim().max(500).optional(),
+    }));
+    await enforceRateLimit(deps.db, { key: `kit_link:user:${c.get('session')!.userId}`, limit: 240, windowSeconds: 3600 });
+    return c.json(await linkPartnerAndKit(deps, c.get('session')!, id, body, actorFrom(c)));
   });
   r.get('/collection-sessions/:id/order', link, async (c) => {
     const id = idParam(c);

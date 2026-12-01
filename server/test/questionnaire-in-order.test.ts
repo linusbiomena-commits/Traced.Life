@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { ensurePartnerRef } from './helpers/kits.ts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GEO_VERSION, SA_REGIONS } from '../src/content/geo/sa-geo.ts';
 import { normaliseResidence } from '../src/modules/consents/pack.ts';
@@ -128,6 +129,7 @@ describe('48-hour hair-product rule: order allowed, collection blocked, authoris
     const rows = (await t.db.query(`SELECT answered_by_role, blocks_collection FROM questionnaire_answers WHERE registration_id = $1 AND section = 'sample' ORDER BY id`, [o.reg.id])).rows;
     expect(rows).toEqual([{ answered_by_role: 'customer', blocks_collection: true }, { answered_by_role: 'collection_staff', blocks_collection: false }]);
     expect((await t.db.query(`SELECT 1 FROM audit_logs WHERE action = 'questionnaire.hair_products_reassessed' AND target_id = $1`, [o.reg.id])).rowCount).toBe(1);
+    await ensurePartnerRef(staff.c, sid);
     expect((await collect()).status).toBe(200);
   });
 
@@ -150,6 +152,7 @@ describe('who sees the residence', () => {
     await staff.c.post(`/staff/collection-sessions/${sid}/kit`, { code: kit!.qr });
     await staff.c.post(`/staff/collection-sessions/${sid}/identity/dev`, { outcome: 'verified' });
     const v = (await staff.c.get(`/staff/collection-sessions/${sid}`)).body;
+    await ensurePartnerRef(staff.c, sid);
     const done = await staff.c.post(`/staff/collection-sessions/${sid}/collect`, { instructionsId: v.collectionInstructions.id, checklist: v.collectionInstructions.checklist.map((i: { id: string }) => i.id), collectionArea: 'back_of_head' });
     expect(done.status, JSON.stringify(done.body)).toBe(200);
     for (const [action, expectedStatus, extra] of [['package', 'collected', {}], ['ready_for_dispatch', 'packaged', {}], ['dispatch', 'ready_for_dispatch', { courier: 'DHL', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'DHL-R-1' }]] as const) {

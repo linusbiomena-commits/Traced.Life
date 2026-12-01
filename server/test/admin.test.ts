@@ -668,7 +668,7 @@ describe('patient privacy regression', () => {
     }
     const v = await scan(staff.c, text, branch['DEV-JED-01']);
     expect(v.status).toBe(200);
-    expect(Object.keys(v.body).sort()).toEqual(['branch', 'canCollect', 'collectionInstructions', 'collectionSessionId', 'devVerificationAvailable', 'identityVerification', 'orderChecks', 'patientAge', 'patientGender', 'qrValid', 'sampleStatus', 'sampleType', 'trackingId']);
+    expect(Object.keys(v.body).sort()).toEqual(['branch', 'canCollect', 'collectionAreaRequired', 'collectionInstructions', 'collectionSessionId', 'devVerificationAvailable', 'identityVerification', 'orderChecks', 'patientAge', 'patientGender', 'qrValid', 'sampleStatus', 'sampleType', 'trackingId']);
     expect(JSON.stringify(v.body)).not.toContain(canary);
     expect(JSON.stringify(v.body)).not.toContain('551112223');
   });

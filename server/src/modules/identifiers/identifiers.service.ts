@@ -40,8 +40,13 @@ const isUniqueViolation = (err: unknown) => (err as { code?: string }).code === 
 
 /** Partner staff enter their own reference for the order of an open or completed collection session. */
 export async function recordPartnerRef(deps: Deps, actor: SessionInfo, sessionId: string, externalRef: string, correctionReason: string | undefined, meta: AuditMeta) {
+  return withTx(deps.db, (tx) => recordPartnerRefTx(tx, actor, sessionId, externalRef, correctionReason, meta));
+}
+
+/** The same, inside the caller's transaction (used by the single "Link kit" action: Partner ID + kit in one transaction). */
+export async function recordPartnerRefTx(tx: Queryable, actor: SessionInfo, sessionId: string, externalRef: string, correctionReason: string | undefined, meta: AuditMeta) {
   const ref = externalRef.trim();
-  return withTx(deps.db, async (tx) => {
+  {
     const { rows } = await tx.query<{ registration_id: string; branch_id: string; staff_user_id: string; partner_id: string | null; ref_pattern: string | null }>(
       `SELECT cs.registration_id, cs.branch_id, cs.staff_user_id, b.partner_id, p.ref_pattern
          FROM collection_sessions cs JOIN collection_branches b ON b.id = cs.branch_id LEFT JOIN partners p ON p.id = b.partner_id
@@ -70,7 +75,7 @@ export async function recordPartnerRef(deps: Deps, actor: SessionInfo, sessionId
     }
     await audit(tx, { ...meta, action: current ? 'order.partner_ref_corrected' : 'order.partner_ref_recorded', outcome: 'success', targetType: 'registration', targetId: s.registration_id, metadata: { partnerRef: ref } });
     return { partnerRef: ref, unchanged: false };
-  });
+  }
 }
 
 /** The laboratory enters its own LIS/accession ID for a received sample. */

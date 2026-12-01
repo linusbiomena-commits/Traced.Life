@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ensurePartnerRef } from './helpers/kits.ts';
 import { renderTemplate } from '../src/modules/mail/templates.ts';
 import { receivedKits } from './helpers/kits.ts';
 import { assignBranch, decodeQrPng, getBinary, register, yearsAgo } from './helpers/registration.ts';
@@ -42,6 +43,7 @@ async function session(staff: TestClient, cust: TestClient, regId: string, branc
 const collect = async (staff: TestClient, v: { collectionSessionId: string; collectionInstructions: { id: string; checklist: { id: string }[] } }) => {
   // Milestone 4: the guardian is verified at collection (staff blind match) and the area of collection is recorded.
   await staff.post(`/staff/collection-sessions/${v.collectionSessionId}/identity/check`, { subject: 'guardian', documentType: 'national_id', photoMatches: true, fullName: 'Fatimah Al-Harbi', relationshipConfirmed: true });
+  await ensurePartnerRef(staff, v.collectionSessionId);
   return staff.post(`/staff/collection-sessions/${v.collectionSessionId}/collect`, { instructionsId: v.collectionInstructions.id, checklist: v.collectionInstructions.checklist.map((i) => i.id), collectionArea: 'back_of_head' });
 };
 

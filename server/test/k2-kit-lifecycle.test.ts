@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ensurePartnerRef } from './helpers/kits.ts';
 import { receivedKits } from './helpers/kits.ts';
 import { assignBranch, decodeQrPng, getBinary, register, yearsAgo } from './helpers/registration.ts';
 import { setupTestApp, type TestClient, type TestEnv } from './helpers/test-app.ts';
@@ -105,6 +106,7 @@ describe('K2: permanent links in the database and custody corrections', () => {
     const c = await linkedOrder();
     const v = (await staffRuh.c.get(`/staff/collection-sessions/${c.sid}`)).body;
     await staffRuh.c.post(`/staff/collection-sessions/${c.sid}/identity/dev`, { outcome: 'verified' });
+    await ensurePartnerRef(staffRuh.c, c.sid);
     const col = await staffRuh.c.post(`/staff/collection-sessions/${c.sid}/collect`, { instructionsId: v.collectionInstructions.id, checklist: v.collectionInstructions.checklist.map((i: { id: string }) => i.id), collectionArea: 'back_of_head' });
     expect(col.status, JSON.stringify(col.body)).toBe(200);
     const sampleId = col.body.collection.sample.id as string;

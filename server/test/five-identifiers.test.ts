@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { ensurePartnerRef } from './helpers/kits.ts';
 import { copyFile, mkdtemp, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -118,6 +119,7 @@ describe('D10: five business identifiers, no Sample ID', () => {
     const [k1, k2] = await receivedKits(t, admin.c, staff.c, branch['DEV-RUH-01']!, 2);
     const sid = await openSession(cust.c, reg.id);
     await staff.c.post(`/staff/collection-sessions/${sid}/kit`, { code: k1!.qr });
+    await ensurePartnerRef(staff.c, sid);
     const first = await collect(sid);
     expect(first.status).toBe(200);
     await act(staff.c, 'staff', k1!.qr, 'package', 'collected');
@@ -136,6 +138,7 @@ describe('D10: five business identifiers, no Sample ID', () => {
     // The consumed (rejected) kit can never be reused.
     expect((await staff.c.post(`/staff/collection-sessions/${sid2}/kit`, { code: k1!.qr })).body.error.code).toBe('KIT_CONSUMED');
     expect((await staff.c.post(`/staff/collection-sessions/${sid2}/kit`, { code: k2!.qr })).status).toBe(200);
+    await ensurePartnerRef(staff.c, sid2);
     const second = await collect(sid2);
     expect(second.status, JSON.stringify(second.body)).toBe(200);
     expect(second.body.collection.sample.kitId).toBe(k2!.kitId);

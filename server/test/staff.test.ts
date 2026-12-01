@@ -18,7 +18,7 @@ afterAll(async () => {
   await t.close();
 });
 
-const SCAN_KEYS = ['branch', 'canCollect', 'collectionInstructions', 'collectionSessionId', 'devVerificationAvailable', 'identityVerification', 'orderChecks', 'patientAge', 'patientGender', 'qrValid', 'sampleStatus', 'sampleType', 'trackingId'];
+const SCAN_KEYS = ['branch', 'canCollect', 'collectionAreaRequired', 'collectionInstructions', 'collectionSessionId', 'devVerificationAvailable', 'identityVerification', 'orderChecks', 'patientAge', 'patientGender', 'qrValid', 'sampleStatus', 'sampleType', 'trackingId'];
 const HISTORY_KEYS = ['branch', 'collectedAt', 'collectedByMe', 'patientAge', 'patientGender', 'sampleStatus', 'sampleType', 'trackingId'];
 
 async function staffAt(codes: string[], name = 'Sara Collector') {

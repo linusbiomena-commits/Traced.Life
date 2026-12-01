@@ -394,10 +394,14 @@ export function indicatorChecks(c: OrderChecks) {
  * What ordinary collection staff may know about an order: identifiers, initials, age, gender and completion
  * indicators. Built from an explicit allowlist; never consent choices, signatures, documents or answers.
  */
+/** The partner's own order ID (Partner ID) is required before staff collect a consent-pack order at a partner branch. */
+export const partnerRefRequired = (consentPack: boolean, collectionMethod: string, branchPartnerId: string | null) =>
+  consentPack && collectionMethod !== 'home_kit' && Boolean(branchPartnerId);
+
 export async function staffOrderIndicators(db: Queryable, registrationId: string, sessionId: string | null) {
   const r = (await db.query<{ tracking_id: string; status: string; collection_method: string; customer_code: string | null; first_name: string; last_name: string; dob: string; gender: string;
-    partner_ref: string | null; branch_code: string }>(
-    `SELECT r.tracking_id, r.status, r.collection_method, u.customer_code, p.first_name, p.last_name, p.gender, b.code AS branch_code,
+    partner_ref: string | null; branch_code: string; branch_partner: string | null }>(
+    `SELECT r.tracking_id, r.status, r.collection_method, u.customer_code, p.first_name, p.last_name, p.gender, b.code AS branch_code, b.partner_id AS branch_partner,
             patient_birth_text(p.date_of_birth, p.birth_year, p.birth_month, p.dob_precision) AS dob,
             (SELECT o.external_ref FROM order_partner_refs o WHERE o.registration_id = r.id AND o.superseded_at IS NULL LIMIT 1) AS partner_ref
        FROM registrations r JOIN users u ON u.id = r.account_user_id JOIN patients p ON p.id = r.patient_id JOIN collection_branches b ON b.id = r.branch_id WHERE r.id = $1`,
@@ -410,7 +414,10 @@ export async function staffOrderIndicators(db: Queryable, registrationId: string
   const kit = await activeKit(db, registrationId);
   const report = sample ? (await db.query<{ status: string }>('SELECT status FROM report_files WHERE sample_id = $1 ORDER BY version DESC LIMIT 1', [sample.id])).rows[0] : undefined;
   const patientIdentity = sessionId ? (await db.query<{ status: string }>(
-    `SELECT status FROM identity_verifications WHERE collection_session_id = $1 AND subject = 'patient' ORDER BY id DESC LIMIT 1`, [sessionId])).rows[0]?.status ?? 'pending' : null;
+    // Same rule as at collection: a verification made before a correction of the patient's details no longer counts.
+    `SELECT CASE WHEN v.patient_version_at = p.updated_at THEN v.status ELSE 'pending' END AS status
+       FROM identity_verifications v JOIN patients p ON p.id = v.patient_id
+      WHERE v.collection_session_id = $1 AND v.subject = 'patient' ORDER BY v.id DESC LIMIT 1`, [sessionId])).rows[0]?.status ?? 'pending' : null;
   const required = ['C1', 'C2', 'C3', 'C4'] as const;
   const a = ageParts(r.dob, riyadhToday());
   // Session-level checks (identity, guardian, collection method) also block collection; shown with their reasons.
@@ -418,7 +425,11 @@ export async function staffOrderIndicators(db: Queryable, registrationId: string
   const blocked: string[] = [...checks.problems];
   if (sessionId && patientIdentity !== 'verified') blocked.push('IDENTITY_NOT_VERIFIED');
   if (sessionId && (guardianV === 'pending' || guardianV === 'failed')) blocked.push('GUARDIAN_NOT_VERIFIED');
+  // D10: every staff-collected sample needs the order's linked permanent kit (enforced at collection as KIT_REQUIRED),
+  // also for orders placed without the consent pack, so the screen never shows "eligible" when collection would refuse.
+  if (!kit && (!sample || sample.status === 'rejected') && r.collection_method !== 'home_kit' && !blocked.includes('KIT_NOT_LINKED')) blocked.push('KIT_NOT_LINKED');
   if (r.collection_method === 'home_kit') blocked.push('COLLECTION_METHOD_HOME_KIT');
+  else if (partnerRefRequired(checks.consentPack, r.collection_method, r.branch_partner) && !r.partner_ref) blocked.push('PARTNER_REF_MISSING');
   const consentIndicator: Indicator = !consent ? 'not_applicable' : checks.consent === 'withdrawn' ? 'withdrawn' : checks.consent === 'renewal_required' ? 'renewal_required' : 'completed';
   const shipment = !sample ? 'not_started' : ['collected', 'packaged', 'ready_for_dispatch'].includes(sample.status) ? sample.status : sample.status === 'rejected' ? 'rejected' : 'dispatched_or_later';
   return {

@@ -39,6 +39,9 @@ const schema = z.object({
   OUTBOX_INTERVAL_MS: z.coerce.number().int().min(1000).default(15000),
   // Development/test only: lets staff simulate identity-verification outcomes. Refused in production.
   DEV_IDENTITY_VERIFICATION: bool.default(false),
+  // LBM-TRC-CON-001 v1.0 Part C §1 makes the staff 'area of collection' REQUIRED. 'not_collected' may only be set after an
+  // approved amendment of that document; it is never defaulted to a value (no fabricated area).
+  COLLECTION_AREA_POLICY: z.enum(['required', 'not_collected']).default('required'),
   // Cloud Run: keep the per-instance pool small (Cloud SQL f1-micro allows few connections).
   DB_POOL_MAX: z.coerce.number().int().min(1).max(50).default(5),
   // Shared secret for the scheduled outbox run (Cloud Scheduler → /api/v1/internal/outbox/run).
@@ -110,6 +113,8 @@ export type Config = {
   resendApiKey?: string;
   outboxIntervalMs?: number;
   devIdentityVerification?: boolean;
+  /** Staff 'area of collection' (Part C §1): required (approved document) or not collected (only after an approved amendment). */
+  collectionAreaPolicy?: 'required' | 'not_collected';
   dbPoolMax?: number;
   internalCronSecret?: string;
   serveStatic: boolean;
@@ -196,6 +201,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     resendApiKey: e.RESEND_API_KEY,
     outboxIntervalMs: e.OUTBOX_INTERVAL_MS,
     devIdentityVerification: e.NODE_ENV !== 'production' && e.DEV_IDENTITY_VERIFICATION,
+    collectionAreaPolicy: e.COLLECTION_AREA_POLICY,
     dbPoolMax: e.DB_POOL_MAX,
     internalCronSecret: e.INTERNAL_CRON_SECRET,
     serveStatic: e.SERVE_STATIC,

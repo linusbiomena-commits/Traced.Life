@@ -9,7 +9,7 @@ import { currentInstructions, type CollectionInstructions } from './instructions
 import { recordInitialCustody } from '../custody/custody.service.ts';
 import { CHECK_ERRORS, orderChecks, type OrderChecks } from '../consents/pack.ts';
 import { activeKit, consumeKit } from '../identifiers/kit-link.ts';
-import { guardianVerification } from '../operations/operations.service.ts';
+import { guardianVerification, partnerRefRequired } from '../operations/operations.service.ts';
 
 // Sample collection by staff. PRIVACY: everything returned to staff is produced by the
 // allowlist functions in this file (age, gender and operational data only).
@@ -41,6 +41,7 @@ export type StaffScanView =
       /** Phase 9 Milestone 2: consent pack + questionnaire status flags only (never the answers). */
       orderChecks: Pick<OrderChecks, 'consentPack' | 'consent' | 'sampleQuestionnaire' | 'hairProducts48h' | 'kitLinked' | 'paymentEligible' | 'problems'>;
       canCollect: boolean;
+      collectionAreaRequired: boolean;
     };
 
 type ScanRow = {
@@ -88,6 +89,8 @@ async function latestVerification(db: Queryable, sessionId: string, patientId: s
   return { id: Number(v.id), status: v.status, method: v.method };
 }
 
+const areaRequired = (deps: Deps) => deps.config.collectionAreaPolicy !== 'not_collected';
+
 function instructionsFor(all: CollectionInstructions[], locale: 'en' | 'ar'): CollectionInstructions {
   const doc = all.find((i) => i.locale === locale) ?? all[0];
   if (!doc) throw new AppError(503, 'INSTRUCTIONS_NOT_CONFIGURED', 'Collection instructions are not available yet.');
@@ -112,6 +115,8 @@ function toScanView(
     collectionInstructions: instructions,
     identityVerification: { status: verification.status, method: verification.method },
     devVerificationAvailable: Boolean(deps.config.devIdentityVerification),
+    // Required exactly when the server requires it at collection (consent-pack orders, policy 'required').
+    collectionAreaRequired: areaRequired(deps) && checks.consentPack,
     orderChecks: { consentPack: checks.consentPack, consent: checks.consent, sampleQuestionnaire: checks.sampleQuestionnaire, hairProducts48h: checks.hairProducts48h, kitLinked: checks.kitLinked, paymentEligible: checks.paymentEligible, problems: checks.problems },
     canCollect: r.status === 'awaiting_sample_collection' && verification.status === 'verified' && checks.canCollect,
   };
@@ -294,9 +299,21 @@ export async function confirmCollection(
         // Guardian identity and the staff-entered area of collection are validated at collection (no circular requirement).
         const g = await guardianVerification(tx, s.id, reg.id);
         if (g === 'pending' || g === 'failed') throw new AppError(409, 'GUARDIAN_NOT_VERIFIED', 'Verify the parent or legal guardian before collecting the sample.');
-        if (!input.collectionArea) throw new AppError(422, 'COLLECTION_AREA_REQUIRED', 'Record the area of collection.');
-        if (input.collectionArea === 'other' && (input.collectionAreaNote?.trim().length ?? 0) < 2) throw new AppError(422, 'COLLECTION_AREA_NOTE_REQUIRED', 'Describe the other area of collection.');
+        // Partner ID: saved together with the kit by the single "Link kit" action.
+        const partner = (await tx.query<{ partner_id: string | null; ref: boolean }>(
+          `SELECT b.partner_id, EXISTS (SELECT 1 FROM order_partner_refs o WHERE o.registration_id = $1 AND o.superseded_at IS NULL) AS ref
+             FROM collection_branches b WHERE b.id = $2`, [reg.id, reg.branch_id])).rows[0];
+        if (partnerRefRequired(true, reg.collection_method, partner?.partner_id ?? null) && !partner?.ref) {
+          throw new AppError(409, 'PARTNER_REF_MISSING', 'Enter the Partner ID and link the kit before collecting the sample.');
+        }
+        // Area of collection (LBM-TRC-CON-001 v1.0 Part C §1, staff, REQUIRED). Only an approved amendment may switch the
+        // policy to 'not_collected'; then nothing is stored (never a default such as "Back of head").
+        if (areaRequired(deps)) {
+          if (!input.collectionArea) throw new AppError(422, 'COLLECTION_AREA_REQUIRED', 'Record the area of collection.');
+          if (input.collectionArea === 'other' && (input.collectionAreaNote?.trim().length ?? 0) < 2) throw new AppError(422, 'COLLECTION_AREA_NOTE_REQUIRED', 'Describe the other area of collection.');
+        }
       }
+      const area = areaRequired(deps) ? input.collectionArea ?? null : null;
 
       const instructions = (await currentInstructions(tx, deps.config)).find((i) => i.id === input.instructionsId);
       if (!instructions) throw new AppError(409, 'INSTRUCTIONS_OUTDATED', 'The collection instructions have changed. Please review the current version.');
@@ -314,8 +331,8 @@ export async function confirmCollection(
       const sample = await tx.query<{ id: string; collected_at: Date }>(
         `INSERT INTO samples (registration_id, branch_id, collected_by, collection_session_id, identity_verification_id, instructions_id, checklist, kit_ref, collection_area, collection_area_note)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id, collected_at`,
-        [reg.id, s.branch_id, staff.userId, s.id, verification.id, instructions.id, JSON.stringify(given), kit.kit_id, input.collectionArea ?? null,
-          input.collectionArea === 'other' ? input.collectionAreaNote!.trim().slice(0, 200) : null],
+        [reg.id, s.branch_id, staff.userId, s.id, verification.id, instructions.id, JSON.stringify(given), kit.kit_id, area,
+          area === 'other' ? input.collectionAreaNote!.trim().slice(0, 200) : null],
       );
       const sampleRowId = sample.rows[0]!.id;
       await consumeKit(tx, kit, staff.userId, meta.actorRole);

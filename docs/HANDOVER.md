@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-12-01 ~11:20 Riyadh (Claude Account 2). Pilot `traced-api:38bceb4`, `traced_preview` 0001–0024, production 0001–0011 untouched. Live UAT seed 124/124 OK (accounts + scenarios A–E in `docs/milestone-k/uat-account-directory.md`). Website update local only on `website/public-update-dec-2026`, awaiting owner approval. Next: owner sets UAT passwords + MFA, walkthrough.
+**Last updated:** 2026-12-01 ~12:40 Riyadh (Claude Account 2). Pilot unchanged (`traced-api:38bceb4`). Collection Staff simplification committed locally (backend 454/454, e2e 33/33), NOT deployed; awaiting owner approval.
 
 | Item | State |
 |---|---|
@@ -56,6 +56,13 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**1 Dec ~12:40 Riyadh (Account 2): Collection Staff workflow simplification — LOCAL, committed, NOT deployed.**
+
+- Live "Blocked" root cause (read-only `vm_46` / `vm_47`): the owner's order `TRC-SA-12/26-00035` had no kit linked (legitimate `KIT_NOT_LINKED`); Partner ID had been saved alone via the separate Save button; 19 linkable kits were at DEV-RUH-01. Interface fixed, not the calculation.
+- Single `POST /staff/collection-sessions/:id/link` (Partner ID + kit, one transaction, idempotent); staff screen: Partner ID → Kit QR/Kit ID with camera scanner → Link kit; Save button and Identity card removed; exact EN/AR eligibility reasons; new explicit `PARTNER_REF_MISSING`; kit blocker for every staff-collected order; area of collection behind `COLLECTION_AREA_POLICY` (stays `required` until LBM-TRC-CON-001 is amended).
+- Tests: backend **454/454**, e2e **33/33**. Details `docs/milestone-k/collection-staff-simplification.md`.
+- Next: owner approval + Oracle sign-in → deploy to the pilot (update `preview-journey.mjs` / `uat-seed.mjs` for the Partner ID step first). Resend the three earlier items (residential search boxes, consent history badge, branch directory) — not in this session's history.
+
 **1 Dec ~11:20 Riyadh (Account 2): live UAT seed DONE on the restricted pilot; website update prepared locally (NOT published).**
 
 - **P0 evidence (`vm_44`, read-only):** 0 log lines (container restarted since the incident); 11 non-synthetic customer accounts; exactly 1 self patient matches the trigger shape (full date of birth + earlier collected sample). Supporting evidence consistent with the reproduced defect, **not definitive proof**. No owner records changed.

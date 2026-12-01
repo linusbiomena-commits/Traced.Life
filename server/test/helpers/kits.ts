@@ -24,7 +24,20 @@ export async function linkTestKit(t: TestEnv, staff: TestClient, sessionId: stri
   const admin = await kitAdmins.get(t)!;
   const branchId = (await t.db.query<{ branch_id: string }>('SELECT branch_id FROM collection_sessions WHERE id = $1', [sessionId])).rows[0]!.branch_id;
   const [kit] = await receivedKits(t, admin, staff, branchId, 1);
-  const linked = await staff.post(`/staff/collection-sessions/${sessionId}/kit`, { code: kit!.qr });
+  // Owner instruction (1 Dec 2026): staff link the Partner ID and the kit in one action.
+  // The staff screen pre-fills an order's existing Partner ID (e.g. at recollection); a new order gets a unique one.
+  const existing = (await t.db.query<{ external_ref: string }>(
+    `SELECT o.external_ref FROM order_partner_refs o JOIN collection_sessions cs ON cs.registration_id = o.registration_id
+      WHERE cs.id = $1 AND o.superseded_at IS NULL LIMIT 1`, [sessionId])).rows[0]?.external_ref;
+  const partnerRef = existing ?? `WRD-T${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+  const linked = await staff.post(`/staff/collection-sessions/${sessionId}/link`, { partnerRef, code: kit!.qr });
   if (linked.status !== 200) throw new Error(`kit link failed: ${JSON.stringify(linked.body)}`);
   return kit!;
+}
+
+// Owner instruction (1 Dec 2026): a consent-pack order at a partner branch needs the Partner ID before collection.
+// Tests that link kits through the older kit-only endpoint record a unique synthetic Partner ID with this.
+export async function ensurePartnerRef(staff: TestClient, sessionId: string) {
+  const externalRef = `WRD-T${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+  await staff.post(`/staff/collection-sessions/${sessionId}/partner-ref`, { externalRef }); // an existing one is kept
 }

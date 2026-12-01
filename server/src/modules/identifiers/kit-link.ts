@@ -14,6 +14,7 @@ import { withTx, type Queryable } from '../../db/pool.ts';
 import { AppError, Errors } from '../../lib/errors.ts';
 import { audit } from '../audit/audit.service.ts';
 import { staffOrderIndicators } from '../operations/operations.service.ts';
+import { recordPartnerRefTx } from './identifiers.service.ts';
 import { resolveKit } from './kits.ts';
 
 type AuditMeta = { actorUserId: string | null; actorRole: string | null; ip: string | null; userAgent: string | null; requestId: string };
@@ -46,7 +47,12 @@ export async function activeKit(db: Queryable, registrationId: string) {
 
 /** Links a scanned kit to the order of the staff member's open collection session. */
 export async function linkKitToSession(deps: Deps, actor: SessionInfo, sessionId: string, code: string, replaceReason: string | undefined, meta: AuditMeta) {
-  return withTx(deps.db, async (tx: pg.PoolClient) => {
+  return withTx(deps.db, (tx: pg.PoolClient) => linkKitTx(tx, deps, actor, sessionId, code, replaceReason, meta));
+}
+
+/** The kit link inside the caller's transaction. */
+async function linkKitTx(tx: Queryable, deps: Deps, actor: SessionInfo, sessionId: string, code: string, replaceReason: string | undefined, meta: AuditMeta) {
+  {
     const s = await ownOpenSession(tx, actor, sessionId);
     if (!s.partner_id) throw new AppError(409, 'BRANCH_HAS_NO_PARTNER', 'This branch is not linked to a partner organisation.');
     // Lock order: registration first (as everywhere else), then kits.
@@ -91,7 +97,22 @@ export async function linkKitToSession(deps: Deps, actor: SessionInfo, sessionId
       metadata: { kitId: kit.kit_code, orderId: reg.tracking_id, ...(current ? { replacedKitId: current.kit_code } : {}) },
     });
     return { kitId: kit.kit_code, orderId: reg.tracking_id, unchanged: false, ...(current ? { replacedKitId: current.kit_code } : {}) };
+  }
+}
+
+/**
+ * Collection staff, single "Link kit" action (owner instruction, 1 Dec 2026): the partner's own ID (Partner ID) and the
+ * permanent kit are validated and saved in ONE transaction. If either fails nothing is saved (no partial Partner ID,
+ * no partly linked kit). Both keep their own audit events. Repeating the same submission changes nothing.
+ */
+export async function linkPartnerAndKit(deps: Deps, actor: SessionInfo, sessionId: string,
+  input: { partnerRef: string; code: string; replaceReason?: string; partnerRefCorrectionReason?: string }, meta: AuditMeta) {
+  const res = await withTx(deps.db, async (tx: pg.PoolClient) => {
+    const partner = await recordPartnerRefTx(tx, actor, sessionId, input.partnerRef, input.partnerRefCorrectionReason, meta);
+    const kit = await linkKitTx(tx, deps, actor, sessionId, input.code, input.replaceReason, meta);
+    return { ...kit, partnerRef: partner.partnerRef, unchanged: kit.unchanged && partner.unchanged };
   });
+  return { ...res, order: await staffOrderIndicators(deps.db, (await ownOpenSession(deps.db, actor, sessionId, false)).registration_id, sessionId) };
 }
 
 /**
