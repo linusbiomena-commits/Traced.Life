@@ -22,7 +22,7 @@
       (ar ? 'رقم الهاتف: ' : 'Phone number: ') + v('code') + ' ' + v('phone'),
       (ar ? 'البريد الإلكتروني: ' : 'Email: ') + v('email'),
       (ar ? 'العنوان: ' : 'Address: ') + v('address')
-    ].join('\r\n');
+    ].concat(form.elements.package && form.elements.package.value ? [(ar ? 'الباقة: ' : 'Package: ') + form.elements.package.value] : []).join('\r\n');
     window.location.href = 'mailto:' + TO + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
     if (status) {
       status.textContent = ar
@@ -31,4 +31,14 @@
     }
   });
   form.elements.phone.addEventListener('input', function () { this.setCustomValidity(''); });
+  // Service packages (draft): "Enquire about this package" names the package in the enquiry; nothing is purchased.
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-traced-package]');
+    if (!b || !form.elements.package) return;
+    e.preventDefault();
+    form.elements.package.value = b.getAttribute('data-traced-package');
+    if (status) status.textContent = (ar ? 'الباقة المختارة: ' : 'Selected package: ') + form.elements.package.value;
+    form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    form.elements.name.focus({ preventScroll: true });
+  });
 })();
