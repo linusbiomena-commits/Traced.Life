@@ -18,7 +18,7 @@ export const AR_STATEMENT = 'الاختبار مصنف من قبل الجهات 
 export const EN_STATEMENT = 'The test is classified by the competent regulatory authorities as an environmental exposure test in relation to wellness.';
 const REG = [
   ['ولم تُقيّم إدارة الغذاء والدواء الأمريكية (FDA) هذا الاختبار ولم تُوافق عليه.', `${AR_STATEMENT}.`],
-  ['The test has not been evaluated or approved by the US Food and Drug Administration (FDA).', EN_STATEMENT],
+  // EN_STATEMENT is a DRAFT translation awaiting the owner's approval: not applied (the published English sentence stays).
 ];
 const LEGAL_DOCS = /policies[\\/](terms-of-service|privacy-policy|refund-policy)/;
 
@@ -108,6 +108,14 @@ function packages(html, lang) {
   return html;
 }
 
+// 6. Store navigation (owner, 1 Dec 2026): the "Shop" / "المتجر" menu item opens the Store page's packages section
+//    (it pointed to the home page). Only anchors whose visible text is exactly that word and whose target is the home page.
+const STORE_TARGET = { en: '/traced/products/test/#traced-packages', ar: '/ar/traced/products/test/#traced-packages' };
+function storeNav(html, lang) {
+  const re = /(<a\b[^>]*?\bhref=")(\/(?:ar\/)?traced\/)("[^>]*>\s*(?:<[^>]+>\s*)*(?:Shop|المتجر)\s*<)/g;
+  return html.replace(re, (_, pre, _href, post) => `${pre}${STORE_TARGET[lang]}${post}`);
+}
+
 function walk(dir, out = []) {
   for (const n of readdirSync(dir)) {
     const p = path.join(dir, n);
@@ -131,6 +139,7 @@ for (const f of files) {
   currentFile = rel;
   s = scienceSlide(s);
   s = packages(s, lang);
+  s = storeNav(s, lang);
   if (s !== before) {
     if (check) { stale++; console.error(`out of date: ${rel}`); } else { writeFileSync(f, s); changed++; }
   }
