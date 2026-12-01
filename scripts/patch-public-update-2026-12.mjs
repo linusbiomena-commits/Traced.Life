@@ -112,7 +112,7 @@ function packages(html, lang) {
 //    (it pointed to the home page). Only anchors whose visible text is exactly that word and whose target is the home page.
 const STORE_TARGET = { en: '/traced/products/test/#traced-packages', ar: '/ar/traced/products/test/#traced-packages' };
 function storeNav(html, lang) {
-  const re = /(<a\b[^>]*?\bhref=")(\/(?:ar\/)?traced\/)("[^>]*>\s*(?:<[^>]+>\s*)*(?:Shop|المتجر)\s*<)/g;
+  const re = /(<a\b[^>]*?\bhref=")(\/(?:ar\/)?traced\/(?:products\/test\/)?)("[^>]*>\s*(?:<[^>]+>\s*)*(?:Shop|المتجر)\s*<)/g;
   return html.replace(re, (_, pre, _href, post) => `${pre}${STORE_TARGET[lang]}${post}`);
 }
 
