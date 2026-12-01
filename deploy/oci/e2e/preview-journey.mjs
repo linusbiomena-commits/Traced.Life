@@ -412,7 +412,15 @@ async function main() {
   const v2 = (await staff.c.post('/staff/qr/validate', { code: c2, branchId: ruh.id })).body;
   const r2 = (await staff.c.post(`/staff/collection-sessions/${v2.collectionSessionId}/identity/dev`, { outcome: 'verified' })).body;
   const guardianOk = (sid) => staff.c.post(`/staff/collection-sessions/${sid}/identity/check`, { subject: 'guardian', documentType: 'national_id', photoMatches: true, fullName: 'Preview Parent', relationshipConfirmed: true });
-  await staff.c.post(`/staff/collection-sessions/${v2.collectionSessionId}/kit`, { code: globalThis.__kitB.qr });
+  // Owner instruction (1 Dec 2026): ONE "Link kit" action saves the Partner ID and the kit together, or nothing.
+  const badLink = await staff.c.post(`/staff/collection-sessions/${v2.collectionSessionId}/link`, { partnerRef: `WRD2-${RUN}`, code: 'TRC-SA-99999' });
+  const afterBad = (await staff.c.get(`/staff/collection-sessions/${v2.collectionSessionId}/order`)).body?.order;
+  ok('CS single Link kit: an unknown kit saves nothing (no partial Partner ID)', badLink.body?.error?.code === 'KIT_NOT_RECOGNISED' && afterBad?.identifiers?.partnerRef === null
+    && (!pack || afterBad?.collection?.blockedReasons?.includes('PARTNER_REF_MISSING')));
+  const goodLink = await staff.c.post(`/staff/collection-sessions/${v2.collectionSessionId}/link`, { partnerRef: `WRD2-${RUN}`, code: globalThis.__kitB.qr });
+  ok('CS single Link kit saves Partner ID and kit together and refreshes eligibility', goodLink.status === 200 && goodLink.body?.partnerRef === `WRD2-${RUN}`
+    && goodLink.body?.order?.identifiers?.kitId === goodLink.body?.kitId && !goodLink.body?.order?.collection?.blockedReasons?.includes('KIT_NOT_LINKED'), `status ${goodLink.status} ${goodLink.body?.error?.code ?? ''}`);
+  ok('CS repeated Link kit changes nothing', (await staff.c.post(`/staff/collection-sessions/${v2.collectionSessionId}/link`, { partnerRef: `WRD2-${RUN}`, code: globalThis.__kitB.qr })).body?.unchanged === true);
   if (pack) await guardianOk(v2.collectionSessionId);
   if (pack) {
     const noNote = await staff.c.post(`/staff/collection-sessions/${v2.collectionSessionId}/collect`, { instructionsId: r2.collectionInstructions.id, checklist: r2.collectionInstructions.checklist.map((i) => i.id), collectionArea: 'other' });

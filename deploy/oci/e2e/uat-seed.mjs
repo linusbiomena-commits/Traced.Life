@@ -154,8 +154,8 @@ async function main() {
     const v = (await A.collector.c.post('/staff/qr/validate', { code: qr, branchId: ruh.id })).body;
     const sid = v.collectionSessionId;
     const kq = await kitQr(kit);
-    step(`  kit ${kit.kitId} linked`, (await A.collector.c.post(`/staff/collection-sessions/${sid}/kit`, { code: kq })).status === 200);
-    step(`  Partner ID ${partnerRef}`, (await A.collector.c.post(`/staff/collection-sessions/${sid}/partner-ref`, { externalRef: partnerRef })).status === 200);
+    // Owner instruction (1 Dec 2026): Partner ID + kit in ONE "Link kit" action.
+    step(`  Partner ID ${partnerRef} + kit ${kit.kitId} linked`, (await A.collector.c.post(`/staff/collection-sessions/${sid}/link`, { partnerRef, code: kq })).status === 200);
     const [y, m] = monthsAgo(dobMonths).split('-').map(Number);
     const pid = await A.collector.c.post(`/staff/collection-sessions/${sid}/identity/check`, { subject: 'patient', documentType: guardian ? 'family_card' : 'national_id', photoMatches: true, firstName: first, lastName: last, birthYear: y, birthMonth: m });
     step('  patient identity verified (blind match)', pid.body?.status === 'verified', JSON.stringify(pid.body?.status ?? pid.body?.error?.code));
@@ -275,7 +275,7 @@ async function main() {
     const v = (await A.collector.c.post('/staff/qr/validate', { code: qr, branchId: ruh.id })).body;
     const sid = v.collectionSessionId;
     const kq = await kitQr(kit);
-    const link = await A.collector.c.post(`/staff/collection-sessions/${sid}/kit`, { code: kq });
+    const link = await A.collector.c.post(`/staff/collection-sessions/${sid}/link`, { partnerRef: 'WRD-UAT-E001', code: kq }); // same Partner ID at recollection
     step(`  kit ${kit.kitId} linked`, link.status === 200, link.body?.error?.code ?? '');
     const [y, m] = monthsAgo(29 * 12 + 5).split('-').map(Number);
     await A.collector.c.post(`/staff/collection-sessions/${sid}/identity/check`, { subject: 'patient', documentType: 'national_id', photoMatches: true, firstName: 'Amal', lastName: 'UAT-Recollect', birthYear: y, birthMonth: m });
