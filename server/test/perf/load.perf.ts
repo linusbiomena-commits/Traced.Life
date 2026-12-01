@@ -97,7 +97,7 @@ beforeAll(async () => {
      SELECT r.id, sha256(convert_to(r.id::text, 'UTF8')), 'synthetic', r.created_at FROM registrations r
       WHERE NOT EXISTS (SELECT 1 FROM customer_qr_tokens q WHERE q.registration_id = r.id)`));
   // Collected registrations: session, identity check, sample, 1–5 custody events.
-  await step('collection sessions + identity checks + samples', async () => {
+  await step('collection sessions + identity checks + kits + samples', async () => {
     await db.query(
       `INSERT INTO collection_sessions (registration_id, qr_token_id, staff_user_id, branch_id, created_at, expires_at, completed_at)
        SELECT r.id, q.id, $1, r.branch_id, r.created_at + interval '3 days', r.created_at + interval '3 days 15 minutes', r.created_at + interval '3 days 5 minutes'
@@ -107,19 +107,34 @@ beforeAll(async () => {
       `INSERT INTO identity_verifications (collection_session_id, registration_id, patient_id, method, status, patient_version_at, performed_by, created_at)
        SELECT cs.id, cs.registration_id, r.patient_id, 'dev_simulated', 'verified', now(), $1, cs.created_at
          FROM collection_sessions cs JOIN registrations r ON r.id = cs.registration_id WHERE r.contact_full_name LIKE 'Perf%'`, [staff.userId]);
+    // D10: every sample carries a permanent kit (the only physical tracking code). One consumed synthetic kit per
+    // collected registration, numbered from the real kit counter so the sequence stays consistent.
     await db.query(
-      `INSERT INTO samples (registration_id, status, sample_code, sample_seq, branch_id, collected_by, collected_at, collection_session_id, identity_verification_id, instructions_id, checklist, status_changed_at)
+      `WITH c AS (SELECT cs.id AS session_id, row_number() OVER (ORDER BY cs.id) AS n
+                    FROM collection_sessions cs JOIN registrations r ON r.id = cs.registration_id WHERE r.contact_full_name LIKE 'Perf%'),
+            total AS (SELECT count(*)::bigint AS n FROM c),
+            seq AS (UPDATE kit_sequence SET last_value = last_value + (SELECT n FROM total) WHERE (SELECT n FROM total) > 0
+                    RETURNING last_value - (SELECT n FROM total) + 1 AS first_seq, last_value AS last_seq),
+            batch AS (INSERT INTO kit_batches (first_seq, last_seq, note, created_by) SELECT first_seq, last_seq, 'perf synthetic kits', $1 FROM seq RETURNING id, first_seq)
+       INSERT INTO kits (kit_seq, kit_code, batch_id, status, partner_id, branch_id, token_hmac, token_enc)
+       SELECT b.first_seq + c.n - 1, 'TRC-SA-' || traced_seq_text(b.first_seq + c.n - 1), b.id, 'consumed', br.partner_id, r.branch_id,
+              sha256(convert_to('perf-kit-' || c.session_id::text, 'UTF8')), 'synthetic'
+         FROM c CROSS JOIN batch b JOIN collection_sessions cs ON cs.id = c.session_id JOIN registrations r ON r.id = cs.registration_id
+         JOIN collection_branches br ON br.id = r.branch_id`, [sa.userId]);
+    await db.query(
+      `INSERT INTO samples (registration_id, status, kit_ref, branch_id, collected_by, collected_at, collection_session_id, identity_verification_id, instructions_id, checklist, status_changed_at)
        SELECT r.id,
               CASE r.status WHEN 'sample_collected' THEN 'collected' WHEN 'sample_packaged' THEN 'packaged' ELSE r.status END,
-              r.tracking_id || '-S01', 1, r.branch_id, $1, cs.completed_at, cs.id, iv.id, $2, '[]'::jsonb, cs.completed_at + interval '1 day'
+              k.id, r.branch_id, $1, cs.completed_at, cs.id, iv.id, $2, '[]'::jsonb, cs.completed_at + interval '1 day'
          FROM collection_sessions cs JOIN registrations r ON r.id = cs.registration_id JOIN identity_verifications iv ON iv.collection_session_id = cs.id
+         JOIN kits k ON k.token_hmac = sha256(convert_to('perf-kit-' || cs.id::text, 'UTF8'))
         WHERE r.contact_full_name LIKE 'Perf%'`, [staff.userId, instr]);
   });
   await step('custody events', () => db.query(
     `INSERT INTO custody_events (sample_id, registration_id, event_type, from_status, to_status, occurred_at, recorded_by, actor_role, location_type, branch_id, identified_by)
      SELECT s.id, s.registration_id, 'transition', st.from_s, st.to_s, s.collected_at + st.n * interval '1 day',
             CASE WHEN st.lab THEN $2::uuid ELSE $1::uuid END, CASE WHEN st.lab THEN 'lab_operator' ELSE 'collection_staff' END,
-            CASE WHEN st.lab THEN 'laboratory' ELSE 'branch' END, CASE WHEN st.lab THEN NULL ELSE s.branch_id END, 'sample_qr'
+            CASE WHEN st.lab THEN 'laboratory' ELSE 'branch' END, CASE WHEN st.lab THEN NULL ELSE s.branch_id END, 'kit_qr'
        FROM samples s JOIN registrations r ON r.id = s.registration_id
        CROSS JOIN LATERAL (VALUES (0, NULL, 'collected', false), (1, 'collected', 'packaged', false), (2, 'packaged', 'ready_for_dispatch', false),
                                   (3, 'ready_for_dispatch', 'dispatched', false), (5, 'dispatched', 'received_by_laboratory', true)) AS st(n, from_s, to_s, lab)

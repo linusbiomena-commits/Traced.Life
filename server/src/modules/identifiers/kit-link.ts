@@ -124,10 +124,8 @@ export async function sessionOrderDetails(deps: Deps, actor: SessionInfo, sessio
 }
 
 /** At collection: the order's kit is attached to the new sample and consumed (never reusable). */
-export async function consumeKitForSample(tx: Queryable, registrationId: string, sampleId: string, actorUserId: string, actorRole: string | null) {
-  const kit = await activeKit(tx, registrationId);
-  if (!kit) return null;
-  await tx.query('UPDATE samples SET kit_ref = $2 WHERE id = $1', [sampleId, kit.kit_id]);
+/** The order's linked kit went with a new sample (inserted with kit_ref): it is consumed and can never be reused. */
+export async function consumeKit(tx: Queryable, kit: { kit_id: string; kit_code: string; status: string }, actorUserId: string, actorRole: string | null) {
   await tx.query(`UPDATE kits SET status = 'consumed', status_changed_at = now() WHERE id = $1`, [kit.kit_id]);
   await tx.query(
     `INSERT INTO kit_events (kit_id, event_type, from_status, to_status, actor_user_id, actor_role) VALUES ($1, 'consumed', $2, 'consumed', $3, $4)`,

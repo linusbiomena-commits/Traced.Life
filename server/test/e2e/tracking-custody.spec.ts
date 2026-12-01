@@ -17,9 +17,9 @@ import { saveScreenshot } from './redact-qr.ts';
 
 // File name sorts after staff.spec.ts on purpose: Edge shares one fake camera device per browser
 // process, and a page that opened it earlier can leave later camera tests reading a stale video.
-// Phase 6 end to end: registration → collection → physical sample ID + label → packaging →
-// dispatch → laboratory receipt (simulated camera on the real sample QR) → analysis → report
-// available → customer timeline; plus rejection and admin-authorised recollection.
+// End to end (D10 final, 1 Dec 2026: the permanent kit QR is the only physical tracking code; no Sample ID):
+// registration → kit linked → collection → packaging → dispatch → laboratory receipt (simulated camera on the real
+// kit QR) → analysis → report → customer timeline; plus rejection and recollection with a NEW kit.
 const SHOTS = path.resolve('docs/phase-6/screenshots');
 mkdirSync(SHOTS, { recursive: true });
 const shot = async (page: Page, name: string) => {
@@ -83,21 +83,45 @@ async function customerRegistration(browser: Browser, firstName: string) {
   return { ctx, page, reg, qrText: decodeQrPng(Buffer.from(await png.body()))! };
 }
 
-/** Staff: collect through the existing flow using manual entry of the customer QR content. */
-async function collectInBrowser(page: Page, qrText: string) {
+/** A permanent kit received at DEV-RUH-01 (admin API: batch → allocate → dispatch; staff API: receive). Returns its QR text and Kit ID. */
+async function receivedKit(admin: Page, staff: Page) {
+  const kit = await admin.evaluate(async () => {
+    const me = await (await fetch('/api/v1/auth/me')).json();
+    const post = (url: string, body: unknown) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': me.csrfToken }, body: JSON.stringify(body) }).then((r) => r.json());
+    const batch = await post('/api/v1/admin/kits/batches', { quantity: 1, note: 'e2e synthetic kit' });
+    const item = (await (await fetch(`/api/v1/admin/kits?batchId=${batch.batchId}`)).json()).items[0] as { id: string; kitId: string };
+    const branch = (await (await fetch('/api/v1/admin/branches')).json()).items.find((b: { code: string }) => b.code === 'DEV-RUH-01');
+    await post('/api/v1/admin/kits/allocate', { kitIds: [item.id], branchId: branch.id });
+    await post('/api/v1/admin/kits/dispatch', { kitIds: [item.id], shipmentRef: 'E2E 000001' });
+    return item;
+  });
+  await staff.evaluate(async (id) => {
+    const me = await (await fetch('/api/v1/auth/me')).json();
+    await fetch('/api/v1/staff/kits/receive', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': me.csrfToken }, body: JSON.stringify({ kitIds: [id] }) });
+  }, kit.id);
+  const png = await admin.request.get(`/api/v1/admin/kits/${kit.id}/qr.png`);
+  return { kitId: kit.kitId, qr: decodeQrPng(Buffer.from(await png.body()))! };
+}
+
+/** Staff: collect through the existing flow (manual entry of the customer QR), linking the permanent kit first. */
+async function collectInBrowser(page: Page, qrText: string, kit: { kitId: string; qr: string }) {
   await page.goto('/traced/staff/scan/');
   await page.getByLabel('QR code content').fill(qrText);
   await page.getByRole('button', { name: 'Check code' }).click();
+  await page.getByLabel('Kit QR or Kit ID').fill(kit.qr);
+  await page.getByRole('button', { name: 'Link kit' }).click();
+  await expect(page.getByText(`Kit ${kit.kitId} is linked to order`)).toBeVisible();
   await page.getByRole('button', { name: 'Verified' }).click();
   // Only the collection checklist (Milestone 4 adds identity-check boxes elsewhere on the screen).
   for (const box of await page.getByRole('group', { name: 'Collection checklist' }).getByRole('checkbox').all()) await box.check();
   await page.getByRole('button', { name: 'Confirm sample collected' }).click();
-  await expect(page.getByRole('link', { name: 'Print sample label' })).toBeVisible();
+  await expect(page.getByText('The permanent kit label already on the tube is the sample’s only label.')).toBeVisible();
+  await expect(page.getByRole('link', { name: /Print sample label/ })).toHaveCount(0);
   return (await page.locator('strong.p-ltr').last().textContent())!;
 }
 
-async function staffAction(page: Page, sampleId: string, label: string, extra?: (form: ReturnType<Page['locator']>) => Promise<void>) {
-  await page.getByLabel('Sample label content or sample ID').fill(sampleId);
+async function staffAction(page: Page, kitId: string, label: string, extra?: (form: ReturnType<Page['locator']>) => Promise<void>) {
+  await page.getByLabel('Kit label content or Kit ID').fill(kitId);
   const scanned = page.waitForResponse((r) => r.url().endsWith('/api/v1/staff/samples/scan'));
   await page.getByRole('button', { name: 'Find sample' }).click();
   await scanned; // the sample card re-renders when the scan returns; fill the fresh form only
@@ -113,33 +137,17 @@ const cams: { close: () => Promise<void> }[] = [];
 const track = <T extends { close: () => Promise<void> }>(c: T): T => { cams.push(c); return c; };
 test.afterEach(async () => { await Promise.all(cams.splice(0).map((c) => c.close())); });
 
-test('full chain of custody: collection → label → package → dispatch → lab receipt (camera) → analysis → report → customer timeline → admin record', async ({ browser }) => {
+test('full chain of custody: kit link → collection → package → dispatch → lab receipt (camera) → analysis → report → customer timeline → admin record', async ({ browser }) => {
   test.setTimeout(240_000); // four roles and the whole journey in one test
   const cust = await customerRegistration(browser, 'Danah');
   const staff = await signedIn(browser, ['collection_staff'], 'Ruba Collector', ['DEV-RUH-01']);
-  const sampleId = await collectInBrowser(staff.page, cust.qrText);
-  expect(sampleId).toBe(`${cust.reg.trackingId}-S01`);
-  await shot(staff.page, 'b01-collection-confirmed-sample-id');
-
-  // Label: preview, print (recorded), reprint needs a reason.
-  await staff.page.getByRole('link', { name: 'Print sample label' }).click();
-  await expect(staff.page.getByRole('heading', { name: 'Sample label' })).toBeVisible();
-  await expect(staff.page.locator('.p-slabel__id')).toHaveText(sampleId);
-  await expect(staff.page.locator('.p-slabel')).not.toContainText('Danah');
-  await staff.page.getByRole('button', { name: 'Print label' }).click();
-  await expect(staff.page.getByText('Printed 1 time(s).')).toBeVisible();
-  expect(await staff.page.evaluate(() => (window as unknown as { __printed: number }).__printed)).toBe(1);
-  await staff.page.getByRole('button', { name: 'Reprint label' }).click();
-  await expect(staff.page.getByText('Enter a reason for reprinting this label (at least 5 characters).')).toBeVisible();
-  await staff.page.getByLabel('Reason for reprinting').fill('First label was smudged');
-  await staff.page.getByRole('button', { name: 'Reprint label' }).click();
-  await expect(staff.page.getByText('Printed 2 time(s).')).toBeVisible();
-  await shot(staff.page, 'b02-sample-label-50x30');
-  // The real sample QR content, decoded from the label image (independent of screenshot redaction).
-  const sampleRowId = new URL(staff.page.url()).searchParams.get('id')!;
-  const qrPng = await staff.page.request.get(`/api/v1/staff/samples/${sampleRowId}/qr.png`);
-  const sampleQr = decodeQrPng(Buffer.from(await qrPng.body()))!;
-  expect(sampleQr).toMatch(/\/traced\/s\/#s1_[A-Za-z0-9_-]{43}$/);
+  const admin = await signedIn(browser, ['admin'], 'Custody Admin');
+  const kit = await receivedKit(admin.page, staff.page);
+  const sampleId = await collectInBrowser(staff.page, cust.qrText, kit); // the Kit ID is the sample's only identifier
+  expect(sampleId).toBe(kit.kitId);
+  await shot(staff.page, 'b01-collection-confirmed-kit-id');
+  const sampleQr = kit.qr; // the permanent kit QR is the only physical tracking code
+  expect(sampleQr).toMatch(/#k1_/);
 
   // Branch custody on the Samples page.
   await staff.page.goto('/traced/staff/samples/');
@@ -195,7 +203,7 @@ test('full chain of custody: collection → label → package → dispatch → l
   }
   // Phase 9 Package 1: upload the completed (synthetic, coded) PDF report.
   const up = lab.page.locator('form').filter({ has: lab.page.getByRole('heading', { name: 'Upload the completed report (PDF)' }) });
-  await up.getByLabel('Confirm Kit ID').fill('TRC-SA-01/26-99999-S01');
+  await up.getByLabel('Confirm Kit ID').fill('TRC-SA-99999'); // another Kit ID
   await up.getByLabel('Laboratory test ID').fill('LB000149EXP');
   await up.getByLabel('Report date').fill(new Date(Date.now() + 3 * 3600 * 1000).toISOString().slice(0, 10));
   await up.getByRole('group', { name: /physician review/ }).getByLabel('No').check();
@@ -228,13 +236,12 @@ test('full chain of custody: collection → label → package → dispatch → l
   await shot(cust.page, 'b07-customer-timeline-report-available');
 
   // Admin: sample list and the full custody record.
-  const admin = await signedIn(browser, ['admin'], 'Custody Admin');
   await admin.page.goto(`/traced/admin/samples/?q=${encodeURIComponent(sampleId)}`);
   await admin.page.getByRole('button', { name: 'Search' }).click();
   await admin.page.getByRole('link', { name: sampleId }).click();
   await expect(admin.page.getByRole('heading', { name: 'Custody timeline' })).toBeVisible();
   await expect(admin.page.getByText('SMSA-0001-TEST').first()).toBeVisible();
-  await expect(admin.page.getByText('First label was smudged')).toBeVisible();
+  await expect(admin.page.locator('main')).not.toContainText(`${cust.reg.trackingId}-S01`); // no Sample ID anywhere
   await shot(admin.page, 'b08-admin-sample-record');
   // Phase 9 Package 1: report status for administrators; no way to open the file.
   await admin.page.goto(`/traced/admin/lab-reports/?status=validated`);
@@ -247,11 +254,13 @@ test('full chain of custody: collection → label → package → dispatch → l
   for (const c of [cust, staff, lab, admin]) await c.ctx.close();
 });
 
-test('rejection and admin-authorised recollection: rejected sample kept, new QR, new -S02 after fresh collection', async ({ browser }) => {
+test('rejection and admin-authorised recollection: rejected kit kept, new QR, new permanent kit, same Order ID', async ({ browser }) => {
   test.setTimeout(180_000);
   const cust = await customerRegistration(browser, 'Jana');
   const staff = await signedIn(browser, ['collection_staff'], 'Ruba Collector', ['DEV-RUH-01']);
-  const sampleId = await collectInBrowser(staff.page, cust.qrText);
+  const admin = await signedIn(browser, ['admin'], 'Custody Admin');
+  const kit1 = await receivedKit(admin.page, staff.page);
+  const sampleId = await collectInBrowser(staff.page, cust.qrText, kit1);
   await staff.page.goto('/traced/staff/samples/');
   await staffAction(staff.page, sampleId, 'Confirm packaging');
   await staffAction(staff.page, sampleId, 'Mark ready for dispatch');
@@ -279,7 +288,6 @@ test('rejection and admin-authorised recollection: rejected sample kept, new QR,
   await expect(cust.page.locator('.p-timeline li').filter({ hasText: 'Issue with the sample' })).toBeVisible();
   await expect(cust.page.getByText('outer bag torn')).toHaveCount(0);
 
-  const admin = await signedIn(browser, ['admin'], 'Custody Admin');
   await admin.page.goto(`/traced/admin/samples/?q=${encodeURIComponent(sampleId)}`);
   await admin.page.getByRole('button', { name: 'Search' }).click();
   await admin.page.getByRole('link', { name: sampleId }).click();
@@ -297,8 +305,10 @@ test('rejection and admin-authorised recollection: rejected sample kept, new QR,
   const png = await cust.page.request.get(`/api/v1/me/registrations/${cust.reg.id}/qr.png`);
   const newQr = decodeQrPng(Buffer.from(await png.body()))!;
   expect(newQr).not.toBe(cust.qrText);
-  const second = await collectInBrowser(staff.page, newQr);
-  expect(second).toBe(`${cust.reg.trackingId}-S02`);
+  const kit2 = await receivedKit(admin.page, staff.page);
+  const second = await collectInBrowser(staff.page, newQr, kit2);
+  expect(second).toBe(kit2.kitId); // a NEW permanent Kit ID; the Order ID is unchanged
+  expect(second).not.toBe(kit1.kitId);
   for (const c of [cust, staff, lab, admin]) await c.ctx.close();
 });
 

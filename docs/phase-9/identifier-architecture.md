@@ -29,7 +29,7 @@
 
 **Central link:** `kits.id ← kit_assignments (kit, order, patient, partner, branch, external partner ref, provisional flag, by, at, released_at)`. A partial unique index allows **one active assignment per kit and per order**. A consumed kit (sample collected) can never be assigned again. Replacement kits (rejection/recollection) are new assignments with a reason; old ones stay. `samples.kit_ref uuid → kits.id`.
 
-**Existing sample IDs** (`TRC-SA-MM/YY-XXXXX-S01`) stay as the internal custody key and the recollection counter (S02…). The **physical label becomes the Kit QR**. The Phase 6 sample QR label stays for legacy orders without a kit.
+**Superseded (D10 final, 1 Dec 2026):** the Sample ID (`TRC-SA-MM/YY-XXXXX-S01`) and the sample QR label are removed; exactly five business identifiers remain and the Kit QR is the only physical code. Old values are archived read-only by migration 0024 (`sample_legacy_refs`). See `docs/milestone-k/five-identifiers.md`.
 
 ## 3. One QR for everyone, permissions decided by the server
 

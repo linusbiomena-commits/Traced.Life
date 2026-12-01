@@ -11,7 +11,6 @@ import { issueCustomerQr } from '../qr/qr.service.ts';
 import { ageParts, riyadhToday } from '../registrations/rules.ts';
 import { latestReportSummary } from '../reports/reports.service.ts';
 import { activeLisId } from '../identifiers/identifiers.service.ts';
-import { parseSampleCode, sampleTokenHmac } from './sample-qr.ts';
 import { releaseKitForRecollection } from '../identifiers/kit-link.ts';
 import { parseKitCode, resolveKit } from '../identifiers/kits.ts';
 import { consentState } from '../consents/pack.ts';
@@ -72,36 +71,37 @@ export type ActionInput = {
 };
 
 type SampleRow = {
-  id: string; registration_id: string; sample_code: string; sample_seq: number; status: SampleStatus; status_changed_at: Date;
+  id: string; registration_id: string; status: SampleStatus; status_changed_at: Date; legacy_quarantined_at: Date | null;
   collected_at: Date; branch_id: string; collected_by: string; tracking_id: string; reg_status: string; dob: string; gender: string;
   b_code: string; b_name_en: string; b_name_ar: string; b_city_en: string; b_city_ar: string;
   kit_code: string | null; laboratory_id: string | null;
 };
 const SAMPLE_SELECT = `
-  SELECT s.id, s.registration_id, s.sample_code, s.sample_seq, s.status, s.status_changed_at, s.collected_at, s.branch_id, s.collected_by,
+  SELECT s.id, s.registration_id, s.status, s.status_changed_at, s.legacy_quarantined_at, s.collected_at, s.branch_id, s.collected_by,
          r.tracking_id, r.status AS reg_status, patient_birth_text(p.date_of_birth, p.birth_year, p.birth_month, p.dob_precision) AS dob, p.gender,
          b.code AS b_code, b.name_en AS b_name_en, b.name_ar AS b_name_ar, b.city_en AS b_city_en, b.city_ar AS b_city_ar,
          k.kit_code, s.laboratory_id
     FROM samples s JOIN registrations r ON r.id = s.registration_id JOIN patients p ON p.id = r.patient_id
     JOIN collection_branches b ON b.id = s.branch_id LEFT JOIN kits k ON k.id = s.kit_ref`;
 
-/** Resolves scanned/typed text to a sample. Unknown, malformed and revoked codes look the same. */
-export async function resolveSample(db: Queryable, deps: Deps, code: string): Promise<{ sample: SampleRow; identifiedBy: 'sample_qr' | 'sample_id_entry' | 'kit_qr' | 'kit_id_entry' }> {
-  // Milestone 4: the permanent Kit QR (or typed Kit ID) is the single physical tracking QR. It resolves to the kit's
-  // latest sample; historical sample labels keep working.
-  if (parseKitCode(code)) {
-    const kit = await resolveKit(db, deps, code);
-    const row = kit ? (await db.query<SampleRow>(`${SAMPLE_SELECT} WHERE s.kit_ref = $1`, [kit.id])).rows[0] : undefined;
-    if (!row) throw new AppError(404, 'SAMPLE_NOT_RECOGNISED', 'This is not a recognised TRACED sample label.');
-    return { sample: row, identifiedBy: kit!.identifiedBy === 'token' ? 'kit_qr' : 'kit_id_entry' };
-  }
-  const parsed = parseSampleCode(code);
-  if (!parsed) throw new AppError(404, 'SAMPLE_NOT_RECOGNISED', 'This is not a recognised TRACED sample label.');
-  const { rows } = parsed.kind === 'token'
-    ? await db.query<SampleRow>(`${SAMPLE_SELECT} JOIN sample_qr_tokens q ON q.sample_id = s.id AND q.status = 'active' WHERE q.token_hmac = $1`, [sampleTokenHmac(deps, parsed.value)])
-    : await db.query<SampleRow>(`${SAMPLE_SELECT} WHERE s.sample_code = $1`, [parsed.value]);
-  if (!rows[0]) throw new AppError(404, 'SAMPLE_NOT_RECOGNISED', 'This is not a recognised TRACED sample label.');
-  return { sample: rows[0], identifiedBy: parsed.kind === 'token' ? 'sample_qr' : 'sample_id_entry' };
+/**
+ * Resolves scanned/typed text to a sample. Owner decision D10 (final, 1 Dec 2026): the permanent Kit QR, or the Kit ID
+ * typed from it, is the ONLY physical tracking code. There is no separate sample ID or sample QR. Unknown, malformed and
+ * revoked codes look the same.
+ */
+export async function resolveSample(db: Queryable, deps: Deps, code: string): Promise<{ sample: SampleRow; identifiedBy: 'kit_qr' | 'kit_id_entry' }> {
+  const kit = parseKitCode(code) ? await resolveKit(db, deps, code) : null;
+  const row = kit ? (await db.query<SampleRow>(`${SAMPLE_SELECT} WHERE s.kit_ref = $1`, [kit.id])).rows[0] : undefined;
+  if (!row) throw new AppError(404, 'SAMPLE_NOT_RECOGNISED', 'This is not a recognised TRACED kit label.');
+  return { sample: row, identifiedBy: kit!.identifiedBy === 'token' ? 'kit_qr' : 'kit_id_entry' };
+}
+
+/**
+ * Migration 0024: a sample recorded before the five-identifier architecture without a permanent kit cannot be mapped to a
+ * Kit ID safely. It is quarantined: kept for history, refused by every operational workflow until resolved.
+ */
+export function assertNotQuarantined(s: { legacy_quarantined_at: Date | null }): void {
+  if (s.legacy_quarantined_at) throw new AppError(409, 'LEGACY_SAMPLE_QUARANTINED', 'This historical sample has no permanent Kit ID and is quarantined. Contact LinusBio MENA.');
 }
 
 export async function loadSample(db: Queryable, id: string): Promise<SampleRow | null> {
@@ -135,8 +135,8 @@ const age = (dob: string) => {
 
 /** Operational core shared by every audience: no personal data at all. */
 function core(s: SampleRow) {
-  // K1 (owner correction, 1 Dec 2026): staff and laboratory see the Order ID, the permanent Kit ID and the sample ID.
-  return { id: s.id, sampleId: s.sample_code, trackingId: s.tracking_id, kitId: s.kit_code, sampleType: 'hair' as const, status: s.status, statusChangedAt: iso(s.status_changed_at), collectedAt: iso(s.collected_at), branch: branchOut(s) };
+  // D10 (final, 1 Dec 2026): five business identifiers only. `id` is the internal record reference (UUID), not an identifier.
+  return { id: s.id, trackingId: s.tracking_id, kitId: s.kit_code, sampleType: 'hair' as const, status: s.status, statusChangedAt: iso(s.status_changed_at), collectedAt: iso(s.collected_at), branch: branchOut(s) };
 }
 
 async function custodyFacts(db: Queryable, sampleId: string) {
@@ -189,8 +189,8 @@ export async function labSampleView(db: Queryable, s: SampleRow, deps?: Deps) {
   };
 }
 
-export const STAFF_SAMPLE_KEYS = ['allowedActions', 'branch', 'collectedAt', 'dispatch', 'id', 'kitId', 'patientAge', 'patientGender', 'sampleId', 'sampleType', 'status', 'statusChangedAt', 'steps', 'trackingId'];
-export const LAB_SAMPLE_KEYS = ['allowedActions', 'branch', 'collectedAt', 'dispatch', 'id', 'identifiers', 'kitId', 'lisId', 'patientAge', 'patientGender', 'patientInitials', 'questionnaire', 'receipt', 'rejection', 'report', 'sampleId', 'sampleType', 'status', 'statusChangedAt', 'steps', 'trackingId'];
+export const STAFF_SAMPLE_KEYS = ['allowedActions', 'branch', 'collectedAt', 'dispatch', 'id', 'kitId', 'patientAge', 'patientGender', 'sampleType', 'status', 'statusChangedAt', 'steps', 'trackingId'];
+export const LAB_SAMPLE_KEYS = ['allowedActions', 'branch', 'collectedAt', 'dispatch', 'id', 'identifiers', 'kitId', 'lisId', 'patientAge', 'patientGender', 'patientInitials', 'questionnaire', 'receipt', 'rejection', 'report', 'sampleType', 'status', 'statusChangedAt', 'steps', 'trackingId'];
 
 function invalid(code: string, message: string) {
   return new AppError(422, code, message);
@@ -271,7 +271,7 @@ export async function recordCustodyAction(deps: Deps, actor: SessionInfo, side: 
       }
       if (input.action === 'receive' || (input.action === 'reject' && (cur.status === 'dispatched' || cur.status === 'in_transit'))) {
         handover.receivedFrom = 'courier_or_branch_shipment';
-        handover.verification = identifiedBy === 'sample_qr' ? 'label_scanned_on_receipt' : 'sample_id_entered_on_receipt';
+        handover.verification = identifiedBy === 'kit_qr' ? 'kit_label_scanned_on_receipt' : 'kit_id_entered_on_receipt';
       }
       const role = primaryRole(actor.roles) ?? 'unknown';
       const ev = await tx.query<{ id: string }>(
@@ -291,7 +291,7 @@ export async function recordCustodyAction(deps: Deps, actor: SessionInfo, side: 
       await applyStatus(tx, deps, found.id, found.registration_id, cur.status, rule.to, actor.userId, role, `custody: ${input.action}`);
       await audit(tx, {
         ...meta, action: `custody.${input.action}`, outcome: 'success', targetType: 'sample', targetId: found.id,
-        metadata: { sampleId: found.sample_code, from: cur.status, to: rule.to, custodyEventId: Number(ev.rows[0]!.id), identifiedBy, reasonCategory: input.reasonCategory ?? null },
+        metadata: { kitId: found.kit_code, from: cur.status, to: rule.to, custodyEventId: Number(ev.rows[0]!.id), identifiedBy, reasonCategory: input.reasonCategory ?? null },
       });
       return { replayed: false, status: rule.to as SampleStatus };
     });
@@ -329,49 +329,11 @@ async function applyStatus(tx: Queryable, deps: Deps, sampleId: string, registra
   }
 }
 
-/** Initial custody: allocates TRC-SA-MM/YY-XXXXX-SXX inside the (registration-locked) collection transaction. */
-export async function allocateSampleCode(tx: Queryable, registrationId: string, trackingId: string): Promise<{ seq: number; code: string }> {
-  const { rows } = await tx.query<{ next: number }>('SELECT COALESCE(MAX(sample_seq), 0) + 1 AS next FROM samples WHERE registration_id = $1', [registrationId]);
-  const seq = Number(rows[0]!.next);
-  if (seq > 99) throw new AppError(409, 'SAMPLE_SEQUENCE_EXHAUSTED', 'No further physical samples can be recorded for this registration.');
-  return { seq, code: `${trackingId}-S${String(seq).padStart(2, '0')}` };
-}
-
 export async function recordInitialCustody(tx: Queryable, sample: { id: string; registrationId: string; branchId: string }, staffId: string) {
   await tx.query(
     `INSERT INTO custody_events (sample_id, registration_id, event_type, from_status, to_status, recorded_by, actor_role, location_type, branch_id, identified_by)
      VALUES ($1, $2, 'transition', NULL, 'collected', $3, 'collection_staff', 'branch', $4, 'collection_session')`,
     [sample.id, sample.registrationId, staffId, sample.branchId]);
-}
-
-// ---- Labels ------------------------------------------------------------------------------
-export const LABEL_SIZES = ['50x30', '50x25', '62x29'] as const;
-
-/** Label content: brand, Order ID, permanent Kit ID, physical sample ID, sample type, collection date. Nothing personal. */
-export function labelData(s: SampleRow) {
-  const collectedOn = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(s.collected_at);
-  return { id: s.id, sampleId: s.sample_code, trackingId: s.tracking_id, kitId: s.kit_code, sampleType: 'hair' as const, collectedOn, status: s.status };
-}
-export const LABEL_KEYS = ['collectedOn', 'id', 'kitId', 'prints', 'sampleId', 'sampleType', 'sizes', 'status', 'trackingId'];
-
-export async function labelPrints(db: Queryable, sampleId: string): Promise<number> {
-  return Number((await db.query<{ n: string }>('SELECT count(*) AS n FROM sample_label_prints WHERE sample_id = $1', [sampleId])).rows[0]!.n);
-}
-
-/** Records a print. The first print needs no reason; every reprint does, and both are audited. */
-export async function recordLabelPrint(deps: Deps, actor: SessionInfo, sampleId: string, input: { size: string; reason?: string }, meta: AuditMeta) {
-  return withTx(deps.db, async (tx) => {
-    await tx.query('SELECT 1 FROM samples WHERE id = $1 FOR UPDATE', [sampleId]);
-    const prior = await labelPrints(tx, sampleId);
-    const reprint = prior > 0;
-    const reason = input.reason?.trim();
-    if (reprint && (!reason || reason.length < 5)) throw new AppError(422, 'REPRINT_REASON_REQUIRED', 'Enter a reason for reprinting this label (at least 5 characters).');
-    const role = primaryRole(actor.roles) ?? 'unknown';
-    await tx.query('INSERT INTO sample_label_prints (sample_id, printed_by, actor_role, label_size, reprint, reason) VALUES ($1, $2, $3, $4, $5, $6)',
-      [sampleId, actor.userId, role, input.size, reprint, reprint ? reason!.slice(0, 500) : null]);
-    await audit(tx, { ...meta, action: reprint ? 'sample.label_reprinted' : 'sample.label_printed', outcome: 'success', targetType: 'sample', targetId: sampleId, metadata: { size: input.size, printNumber: prior + 1, reason: reprint ? reason : null } });
-    return { printNumber: prior + 1, reprint };
-  });
 }
 
 // ---- Administration: corrections and recollection -----------------------------------------
@@ -400,17 +362,18 @@ export async function correctCustody(deps: Deps, actor: SessionInfo, sampleId: s
 
 /**
  * Admin-authorised recollection after a rejected sample. Keeps the tracking ID and the rejected
- * sample; returns the registration to "awaiting sample collection" and issues a NEW customer QR
- * (a spent QR is never reactivated). The next collection goes through the full Phase 4 flow
- * (fresh scan, fresh identity verification, current instructions) and creates the next -SXX.
+ * sample and its consumed Kit ID; returns the registration (same Order ID) to "awaiting sample collection" and issues a
+ * NEW customer QR (a spent QR is never reactivated). The next collection goes through the full Phase 4 flow (fresh scan,
+ * fresh identity verification, current instructions) with a NEW permanent kit; a consumed Kit ID is never reused.
  */
 export async function authorizeRecollection(deps: Deps, actor: SessionInfo, registrationId: string, reason: string, meta: AuditMeta) {
   return withTx(deps.db, async (tx) => {
     const reg = (await tx.query<{ status: string; tracking_id: string; email: string; locale: 'en' | 'ar'; account_user_id: string }>(
       `SELECT r.status, r.tracking_id, u.email, u.locale, r.account_user_id FROM registrations r JOIN users u ON u.id = r.account_user_id WHERE r.id = $1 FOR UPDATE OF r`, [registrationId])).rows[0];
     if (!reg) throw Errors.notFound();
-    const latest = (await tx.query<{ id: string; status: string; sample_code: string }>(
-      'SELECT id, status, sample_code FROM samples WHERE registration_id = $1 ORDER BY sample_seq DESC LIMIT 1 FOR UPDATE', [registrationId])).rows[0];
+    const latest = (await tx.query<{ id: string; status: string; kit_code: string | null }>(
+      `SELECT s.id, s.status, k.kit_code FROM samples s LEFT JOIN kits k ON k.id = s.kit_ref
+        WHERE s.registration_id = $1 ORDER BY s.collected_at DESC, s.id DESC LIMIT 1 FOR UPDATE OF s`, [registrationId])).rows[0];
     if (!latest || latest.status !== 'rejected' || reg.status !== 'rejected') throw new AppError(409, 'RECOLLECTION_NOT_ALLOWED', 'A recollection can only be authorised after the current sample was rejected.');
     const already = await tx.query('SELECT 1 FROM recollection_authorizations WHERE rejected_sample_id = $1', [latest.id]);
     if (already.rowCount) throw new AppError(409, 'RECOLLECTION_EXISTS', 'A recollection was already authorised for this sample.');
@@ -432,15 +395,15 @@ export async function authorizeRecollection(deps: Deps, actor: SessionInfo, regi
         data: { trackingId: reg.tracking_id, link: `${buildLink(deps.config.appOrigin, 'registration', reg.locale)}?id=${registrationId}` },
       });
     }
-    await audit(tx, { ...meta, action: 'custody.recollection_authorized', outcome: 'success', targetType: 'registration', targetId: registrationId, metadata: { rejectedSampleId: latest.sample_code, reason } });
-    return { trackingId: reg.tracking_id, rejectedSampleId: latest.sample_code };
+    await audit(tx, { ...meta, action: 'custody.recollection_authorized', outcome: 'success', targetType: 'registration', targetId: registrationId, metadata: { rejectedKitId: latest.kit_code, reason } });
+    return { trackingId: reg.tracking_id, rejectedKitId: latest.kit_code };
   });
 }
 
 /** Customer timeline (own registration only, enforced by the caller). Dates only, no internals. */
 export async function customerTimeline(db: Queryable, registrationId: string, createdAt: Date) {
-  const { rows } = await db.query<{ to_status: string; occurred_at: Date; sample_code: string }>(
-    `SELECT e.to_status, e.occurred_at, s.sample_code FROM custody_events e JOIN samples s ON s.id = e.sample_id
+  const { rows } = await db.query<{ to_status: string; occurred_at: Date }>(
+    `SELECT e.to_status, e.occurred_at FROM custody_events e JOIN samples s ON s.id = e.sample_id
       WHERE e.registration_id = $1 ORDER BY e.id`, [registrationId]);
   const recollections = await db.query<{ created_at: Date }>('SELECT created_at FROM recollection_authorizations WHERE registration_id = $1 ORDER BY id', [registrationId]);
   const map: Record<string, string> = {

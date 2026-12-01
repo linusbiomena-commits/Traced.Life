@@ -202,6 +202,11 @@ async function main() {
     return out;
   };
   const sid1 = val.body.collectionSessionId;
+  if (!pack) { // D10: every sample needs a permanent kit, with or without the consent pack
+    const [kA, kB] = await journeyKits(2);
+    await staff.c.post(`/staff/collection-sessions/${sid1}/kit`, { code: kA.qr });
+    globalThis.__kitA = kA; globalThis.__kitB = kB;
+  }
   if (pack) {
     const [kA, kB] = await journeyKits(2);
     ok('2C collection refused until a kit is linked', (await staff.c.post(`/staff/collection-sessions/${sid1}/collect`, { instructionsId: instr?.id, checklist: (instr?.checklist ?? []).map((i) => i.id) })).body?.error?.code === 'KIT_NOT_LINKED');
@@ -234,9 +239,11 @@ async function main() {
       && (await cust.get(`/me/registrations/${regId}`)).body?.registration?.kitId === ks?.kit?.kitId);
   }
   const sampleId = col.body?.collection?.sample?.id;
-  ok('physical sample label printed', (await staff.c.post(`/staff/samples/${sampleId}/label-print`, { size: '50x30' })).status === 200);
-  const scode = qrText((await staff.c.get(`/staff/samples/${sampleId}/qr.png`)).buf);
-  ok('sample label QR decodable', !!scode);
+  // D10 (final, 1 Dec 2026): the permanent kit QR is the only physical tracking code; no Sample ID, no sample label.
+  const scode = globalThis.__kitA.qr;
+  const kitAId = (await sa.c.post('/admin/kits/scan', { code: scode })).body?.kit?.kitId;
+  ok('D10 collection returns the permanent Kit ID and no Sample ID; sample label endpoints are gone', !!kitAId && col.body?.collection?.sample?.kitId === kitAId
+    && !('sampleId' in (col.body?.collection?.sample ?? {})) && !/-S\d{2}\b/.test(JSON.stringify(col.body)) && (await staff.c.get(`/staff/samples/${sampleId}/label`)).status === 404);
   const act = (c, side, code, action, expectedStatus, extra = {}) => c.post(`/${side}/samples/action`, { code, action, expectedStatus, idempotencyKey: randomUUID(), ...extra });
 
   // 6. Chain of custody and laboratory.
@@ -251,7 +258,7 @@ async function main() {
   ok('courier dispatch', (await act(staff.c, 'staff', scode, 'dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: `PREVIEW-${RUN}`, laboratoryId: devLab?.id })).status === 200);
   // Phase 9 D12: the lab single-sample view carries Patient age + Gender only (exact allowlist, no identity).
   const labScan = await lab.c.post('/lab/samples/scan', { code: scode });
-  const LAB_KEYS = 'allowedActions,branch,collectedAt,dispatch,id,identifiers,kitId,lisId,patientAge,patientGender,patientInitials,questionnaire,receipt,rejection,report,sampleId,sampleType,status,statusChangedAt,steps,trackingId'; // Milestone 4 final lab allowlist
+  const LAB_KEYS = 'allowedActions,branch,collectedAt,dispatch,id,identifiers,kitId,lisId,patientAge,patientGender,patientInitials,questionnaire,receipt,rejection,report,sampleType,status,statusChangedAt,steps,trackingId'; // Milestone 4 final lab allowlist
   ok('D12 lab view keys are exactly the allowlist', labScan.status === 200 && Object.keys(labScan.body?.sample ?? {}).sort().join(',') === LAB_KEYS, Object.keys(labScan.body?.sample ?? {}).sort().join(','));
   ok('D12 lab sees age (whole years) and gender', labScan.body?.sample?.patientAge?.years === 7 && labScan.body?.sample?.months === undefined && labScan.body?.sample?.patientGender === 'female', JSON.stringify({ a: labScan.body?.sample?.patientAge, g: labScan.body?.sample?.patientGender }));
   if (pack) {
@@ -290,8 +297,9 @@ async function main() {
   const sampleRow = (await lab.c.post('/lab/samples/scan', { code: scode })).body?.sample;
   const pdf = journeyPdf(`TRACED synthetic coded laboratory report ${RUN}. Result table follows.`);
   const sha = createHash('sha256').update(pdf).digest('hex');
-  const upBody = { sampleId: sampleRow?.id, confirmKitId: sampleRow?.sampleId, labTestId: `LB${RUN}`.slice(0, 20), reportDate: today, physicianReviewRequired: false, toxicHigh: false, fileName: 'coded-report.pdf', sizeBytes: pdf.length, sha256: sha };
-  ok('P1 wrong Kit ID is refused', (await lab.c.post('/lab/reports/uploads', { ...upBody, confirmKitId: 'TRC-SA-01/26-99999-S01' })).body?.error?.code === 'KIT_ID_MISMATCH');
+  const upBody = { sampleRecordId: sampleRow?.id, confirmKitId: sampleRow?.kitId, labTestId: `LB${RUN}`.slice(0, 20), reportDate: today, physicianReviewRequired: false, toxicHigh: false, fileName: 'coded-report.pdf', sizeBytes: pdf.length, sha256: sha };
+  ok('P1 wrong Kit ID is refused', (await lab.c.post('/lab/reports/uploads', { ...upBody, confirmKitId: 'TRC-SA-99999' })).body?.error?.code === 'KIT_ID_MISMATCH');
+  ok('D10 a retired Sample ID is never accepted as the Kit ID confirmation', (await lab.c.post('/lab/reports/uploads', { ...upBody, confirmKitId: `${reg.body?.registration?.trackingId}-S01` })).body?.error?.code === 'KIT_ID_MISMATCH');
   ok('P1 collection staff cannot upload', (await staff.c.post('/lab/reports/uploads', upBody)).status === 403);
   const upStart = await lab.c.post('/lab/reports/uploads', upBody);
   ok('P1 upload session created', upStart.status === 201, `status ${upStart.status}${upStart.body?.error ? ' ' + upStart.body.error.code : ''}`);
@@ -363,7 +371,7 @@ async function main() {
   ok('M6 physician (no release permission) cannot release', (await physician.c.post(`/admin/report-review/${rep?.id}/release`, { code: '123456' })).status === 403);
   ok('M5 QA review started', (await reviewer.c.post(`/admin/report-review/${rep?.id}/start`)).body?.state === 'under_review');
   ok('M5 wrong Kit ID refused at QA', (await reviewer.c.post(`/admin/report-review/${rep?.id}/approve`, { confirmKitId: 'TRC-SA-WRONG', associationVerified: true })).body?.error?.code === 'KIT_ID_MISMATCH');
-  const qa = await reviewer.c.post(`/admin/report-review/${rep?.id}/approve`, { confirmKitId: sampleRow?.sampleId, associationVerified: true, notes: 'journey QA' });
+  const qa = await reviewer.c.post(`/admin/report-review/${rep?.id}/approve`, { confirmKitId: sampleRow?.kitId, associationVerified: true, notes: 'journey QA' });
   ok('M5 QA approved; child routed to physician review', qa.body?.state === 'awaiting_physician' && (qa.body?.reasons ?? []).includes('under_18'), JSON.stringify(qa.body?.reasons ?? qa.body));
   ok('M5 reviewer cannot complete the physician review', (await reviewer.c.post(`/admin/report-review/${rep?.id}/physician-approve`, { reviewConfirmed: true })).status === 403);
   ok('M5 physician review completed', (await physician.c.post(`/admin/report-review/${rep?.id}/physician-approve`, { reviewConfirmed: true, notes: 'journey physician' })).body?.state === 'awaiting_personalisation');
@@ -404,13 +412,14 @@ async function main() {
   const v2 = (await staff.c.post('/staff/qr/validate', { code: c2, branchId: ruh.id })).body;
   const r2 = (await staff.c.post(`/staff/collection-sessions/${v2.collectionSessionId}/identity/dev`, { outcome: 'verified' })).body;
   const guardianOk = (sid) => staff.c.post(`/staff/collection-sessions/${sid}/identity/check`, { subject: 'guardian', documentType: 'national_id', photoMatches: true, fullName: 'Preview Parent', relationshipConfirmed: true });
-  if (pack) { await staff.c.post(`/staff/collection-sessions/${v2.collectionSessionId}/kit`, { code: globalThis.__kitB.qr }); await guardianOk(v2.collectionSessionId); }
+  await staff.c.post(`/staff/collection-sessions/${v2.collectionSessionId}/kit`, { code: globalThis.__kitB.qr });
+  if (pack) await guardianOk(v2.collectionSessionId);
   if (pack) {
     const noNote = await staff.c.post(`/staff/collection-sessions/${v2.collectionSessionId}/collect`, { instructionsId: r2.collectionInstructions.id, checklist: r2.collectionInstructions.checklist.map((i) => i.id), collectionArea: 'other' });
     ok('M4c area "Other" needs an explanation', noNote.body?.error?.code === 'COLLECTION_AREA_NOTE_REQUIRED');
   }
   const col2 = await staff.c.post(`/staff/collection-sessions/${v2.collectionSessionId}/collect`, { instructionsId: r2.collectionInstructions.id, checklist: r2.collectionInstructions.checklist.map((i) => i.id), ...(pack ? { collectionArea: 'other', collectionAreaNote: 'Nape, scalp end marked (synthetic)' } : {}) });
-  const s2 = col2.body.collection.sample.id; const sc2 = qrText((await staff.c.get(`/staff/samples/${s2}/qr.png`)).buf);
+  const sc2 = globalThis.__kitB.qr; // the permanent kit QR drives custody
   await act(staff.c, 'staff', sc2, 'package', 'collected'); await act(staff.c, 'staff', sc2, 'ready_for_dispatch', 'packaged');
   await act(staff.c, 'staff', sc2, 'dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: `PREVIEW2-${RUN}`, laboratoryId: devLab?.id });
   const rej = await act(lab.c, 'lab', sc2, 'reject', 'dispatched', { reasonCategory: 'damaged_packaging', condition: 'damaged', remarks: 'Preview test: tube cracked' });
@@ -424,12 +433,15 @@ async function main() {
   if (pack) {
     ok('2C recollection needs a new kit; the consumed kit is refused', r3?.orderChecks?.problems?.includes('KIT_NOT_LINKED')
       && (await staff.c.post(`/staff/collection-sessions/${v3.collectionSessionId}/kit`, { code: globalThis.__kitB.qr })).body?.error?.code === 'KIT_CONSUMED');
-    const [kC] = await journeyKits(1);
-    await staff.c.post(`/staff/collection-sessions/${v3.collectionSessionId}/kit`, { code: kC.qr });
     await guardianOk(v3.collectionSessionId);
   }
+  const [kC] = await journeyKits(1);
+  await staff.c.post(`/staff/collection-sessions/${v3.collectionSessionId}/kit`, { code: kC.qr });
+  const kitBId = (await sa.c.post('/admin/kits/scan', { code: globalThis.__kitB.qr })).body?.kit?.kitId;
   const col3 = await staff.c.post(`/staff/collection-sessions/${v3.collectionSessionId}/collect`, { instructionsId: r3.collectionInstructions.id, checklist: r3.collectionInstructions.checklist.map((i) => i.id), ...(pack ? { collectionArea: 'back_of_head' } : {}) });
-  ok('recollected sample gets the -S02 suffix', col3.status === 200 && /-S02$/.test(col3.body?.collection?.sample?.sampleId ?? ''), col3.body?.collection?.sample?.sampleId ?? '');
+  const kitCId = (await sa.c.post('/admin/kits/scan', { code: kC.qr })).body?.kit?.kitId;
+  ok('D10 recollection: same Order ID, a NEW permanent Kit ID, no Sample ID', col3.status === 200 && col3.body?.collection?.trackingId === reg2.body?.registration?.trackingId
+    && col3.body?.collection?.sample?.kitId === kitCId && kitCId !== kitBId && !('sampleId' in (col3.body?.collection?.sample ?? {})), `${col3.status} ${col3.body?.collection?.sample?.kitId ?? ''}`);
 
   if (pack) {
     // Milestone 4: Wareed home visit — only the coordinator sees minimum contact data; collectors get no contact list.
@@ -461,7 +473,12 @@ async function main() {
   await sleep(31000); // fresh TOTP step for the export
   const exp = await sa.c.post('/admin/exports/personal-data', { from: today, to: today, reason: 'Preview end-to-end test of the export function', code: totp(sa.secret), fields: ['patient_name', 'contact_phone'] });
   ok('personal-data export (fresh code, reason, CSV, no-store)', exp.status === 200 && (exp.headers.get('cache-control') ?? '').includes('no-store'));
-  ok('super admin resets lab MFA', (await sa.c.post(`/admin/staff/${(await sa.c.get('/admin/staff')).body?.items?.find((s) => s.email === lab.addr)?.id}/mfa-reset`, { reason: 'Preview test: lost phone, identity confirmed' })).status === 200);
+  // K4 (S6): an MFA reset needs a fresh authenticator code. The export above used the current step: use the next one.
+  const labStaffId = (await sa.c.get('/admin/staff')).body?.items?.find((s) => s.email === lab.addr)?.id;
+  const noCode = await sa.c.post(`/admin/staff/${labStaffId}/mfa-reset`, { reason: 'Preview test: lost phone, identity confirmed', code: '' });
+  ok('K4: MFA reset refused without a fresh code', noCode.status === 403 && noCode.body?.error?.code === 'FRESH_CODE_REQUIRED');
+  const nextCode = new OTPAuth.TOTP({ secret: OTPAuth.Secret.fromBase32(sa.secret), digits: 6, period: 30, algorithm: 'SHA1' }).generate({ timestamp: Date.now() + 30_000 });
+  ok('super admin resets lab MFA (fresh code)', (await sa.c.post(`/admin/staff/${labStaffId}/mfa-reset`, { reason: 'Preview test: lost phone, identity confirmed', code: nextCode })).status === 200);
 
   // 9. Unauthorised access.
   ok('customer cannot use the admin API', (await cust.get('/admin/registrations')).status === 403);

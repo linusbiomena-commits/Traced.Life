@@ -147,7 +147,7 @@ describe('partner kit linking', () => {
     const v2 = (await staffRuh.c.get(`/staff/collection-sessions/${v.collectionSessionId}`)).body;
     expect(v2.orderChecks).toMatchObject({ kitLinked: true, problems: [] });
     expect((await collect(staffRuh.c, v2)).status).toBe(200);
-    const k = (await t.db.query('SELECT k.status, s.sample_code FROM kits k JOIN samples s ON s.kit_ref = k.id WHERE k.id = $1', [other!.id])).rows[0];
+    const k = (await t.db.query('SELECT k.status, s.id FROM kits k JOIN samples s ON s.kit_ref = k.id WHERE k.id = $1', [other!.id])).rows[0];
     expect(k.status).toBe('consumed');
     expect((await c.get(`/me/registrations/${registration.id}`)).body.registration.kitId).toBe(other!.kitId);
     await expect(t.db.query(`UPDATE kits SET status = 'received' WHERE id = $1`, [other!.id])).rejects.toThrow(/cannot be reused/);

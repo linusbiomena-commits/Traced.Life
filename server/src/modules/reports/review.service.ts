@@ -61,8 +61,13 @@ type Context = {
   lab: ReportRow; review: ReviewRow | null; current: boolean;
   reg: { id: string; status: string; tracking_id: string | null; account_user_id: string; branch_id: string; locale: 'en' | 'ar'; email: string; customer_code: string | null };
   patient: { first_name: string; last_name: string; birth: string; gender: string; relationship: string };
-  sample: { id: string; status: string; sample_code: string; kit_code: string | null };
+  sample: { id: string; status: string; kit_code: string | null };
 };
+
+/** The report file carries the Kit ID of the sample it belongs to, and that sample has a permanent kit (not quarantined). */
+function kitAssociationValid(ctx: Context): boolean {
+  return Boolean(ctx.sample.kit_code) && ctx.lab.kit_id === ctx.sample.kit_code;
+}
 
 async function loadContext(db: Queryable, reportFileId: string, lock = false): Promise<Context> {
   const lab = (await db.query<ReportRow>(
@@ -74,7 +79,7 @@ async function loadContext(db: Queryable, reportFileId: string, lock = false): P
             p.first_name, p.last_name, patient_birth_text(p.date_of_birth, p.birth_year, p.birth_month, p.dob_precision) AS birth, p.gender, p.relationship
        FROM registrations r JOIN users u ON u.id = r.account_user_id JOIN patients p ON p.id = r.patient_id WHERE r.id = $1`, [lab.registration_id])).rows[0]!;
   const sample = (await db.query<Context['sample']>(
-    'SELECT s.id, s.status, s.sample_code, k.kit_code FROM samples s LEFT JOIN kits k ON k.id = s.kit_ref WHERE s.id = $1', [lab.sample_id])).rows[0]!;
+    'SELECT s.id, s.status, k.kit_code FROM samples s LEFT JOIN kits k ON k.id = s.kit_ref WHERE s.id = $1', [lab.sample_id])).rows[0]!;
   return {
     lab, review, current: ['quarantined', 'pending_review', 'validated'].includes(lab.status),
     reg: { id: reg.id, status: reg.status, tracking_id: reg.tracking_id, account_user_id: reg.account_user_id, branch_id: reg.branch_id, locale: reg.locale, email: reg.email, customer_code: reg.customer_code },
@@ -187,8 +192,9 @@ export async function reviewDetail(deps: Deps, actor: SessionInfo, reportFileId:
       uploadedAt: iso(ctx.lab.uploaded_at), flags: { physicianReviewRequired: ctx.lab.flag_physician_review, toxicHigh: ctx.lab.flag_toxic_high },
       openable: ctx.lab.status !== 'quarantined' && ctx.lab.scan_status === 'clean',
     },
-    identifiers: { orderId: ctx.reg.tracking_id, customerId: ctx.reg.customer_code, kitId: ctx.sample.kit_code ?? ctx.lab.kit_id, reportKitId: ctx.lab.kit_id,
-      sampleId: ctx.sample.sample_code, partnerRef: partnerRef?.external_ref ?? null, lisId: lis?.lis_id ?? null },
+    // D10 (final): the five business identifiers. kitAssociationValid: the report was filed under this sample's permanent kit.
+    identifiers: { kitId: ctx.sample.kit_code, customerId: ctx.reg.customer_code, orderId: ctx.reg.tracking_id, partnerRef: partnerRef?.external_ref ?? null, lisId: lis?.lis_id ?? null },
+    kitAssociationValid: kitAssociationValid(ctx),
     patient: { firstName: ctx.patient.first_name, lastName: ctx.patient.last_name, dateOfBirth: ctx.patient.birth, gender: ctx.patient.gender, relationship: ctx.patient.relationship,
       ageAtReportDate: age ? { years: age.years, ...(age.approximate ? { approximate: true } : {}) } : null },
     order: { status: ctx.reg.status, sampleStatus: ctx.sample.status, processingPermitted: !consent || consent.requiredWithdrawn.length === 0 },
@@ -230,8 +236,8 @@ export async function approveQa(deps: Deps, actor: SessionInfo, reportFileId: st
     await tx.query('SELECT 1 FROM registrations WHERE id = (SELECT registration_id FROM report_files WHERE id = $1) FOR UPDATE', [reportFileId]);
     const ctx = await loadContext(tx, reportFileId, true);
     expectState(ctx, ['under_review']);
-    // The report's Kit ID, the permanent kit code or the sample ID of the same sample (UAT fix, 30 Nov 2026).
-    if (![ctx.lab.kit_id, ctx.sample.kit_code, ctx.sample.sample_code].filter(Boolean).includes(input.confirmKitId.trim().toUpperCase())) {
+    // D10: the reviewer confirms the permanent Kit ID of the physical sample, and the report must be filed under that kit.
+    if (!kitAssociationValid(ctx) || input.confirmKitId.trim().toUpperCase() !== ctx.sample.kit_code) {
       await audit(tx, { ...meta, action: 'report.review_kit_mismatch', outcome: 'failure', targetType: 'report', targetId: reportFileId });
       throw new AppError(422, 'KIT_ID_MISMATCH', 'The Kit ID you typed does not match the Kit ID of this report.');
     }
@@ -394,6 +400,8 @@ export async function releaseProblems(db: Queryable, ctx: Context, releaserId?: 
   const r = ctx.review;
   // K2 (owner decision D6): two different authorised users: the QA approver never releases the same report version.
   if (releaserId && r?.qa_by && r.qa_by === releaserId) p.push('SAME_USER_APPROVED');
+  // D10: never release a report that is not filed under the sample's permanent Kit ID (or whose sample is quarantined).
+  if (!kitAssociationValid(ctx)) p.push('KIT_ASSOCIATION_INVALID');
   if (stateOf(ctx) !== 'ready_for_release') p.push('NOT_READY_FOR_RELEASE');
   if (!ctx.current || ctx.lab.status !== 'validated') p.push('LAB_FILE_NOT_VALIDATED');
   if (ctx.lab.scan_status !== 'clean') p.push('LAB_FILE_NOT_SCANNED');
@@ -528,7 +536,7 @@ export type CustomerStage = 'laboratory' | 'analysis_completed' | 'uploaded' | '
 
 /** Customer-facing report stage of an order (never shows unreleased, quarantined or revoked reports as available). */
 export async function customerReportStage(db: Queryable, registrationId: string): Promise<CustomerStage | null> {
-  const s = (await db.query<{ id: string; status: string }>('SELECT id, status FROM samples WHERE registration_id = $1 ORDER BY sample_seq DESC LIMIT 1', [registrationId])).rows[0];
+  const s = (await db.query<{ id: string; status: string }>('SELECT id, status FROM samples WHERE registration_id = $1 ORDER BY collected_at DESC, id DESC LIMIT 1', [registrationId])).rows[0];
   if (!s) return null;
   const rel = (await db.query('SELECT 1 FROM report_reviews WHERE sample_id = $1 AND state = $2', [s.id, 'released'])).rowCount;
   if (rel) return 'released';

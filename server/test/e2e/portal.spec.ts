@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { decodeQrPng } from '../helpers/registration.ts';
 import { dobFor, latestMailFile, mailLink, noHorizontalScroll, PASSWORD, shot, signUpAndSignIn, uniqueEmail } from './helpers.ts';
@@ -38,6 +38,28 @@ test.describe('existing TRACED site', () => {
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   });
 });
+
+/** Review and Submit: the neutral information note sits directly above Submit; captured at desktop and mobile width. */
+async function reviewNote(page: Page, title: string, body: string, submit: string, name: string) {
+  const note = page.locator('.p-reg-note');
+  await expect(note).toBeVisible();
+  await expect(note).toHaveAttribute('role', 'note');
+  await expect(note).toHaveClass(/p-alert--info/); // neutral: not an error or warning
+  await expect(note.locator('strong')).toHaveText(title);
+  await expect(note.locator('p')).toHaveText(body);
+  await expect(note.locator('svg')).toHaveCount(1); // information icon
+  // Immediately above the Submit button (the next element is the actions row that holds it).
+  expect(await note.evaluate((el, label) => [...(el.nextElementSibling?.querySelectorAll('button') ?? [])].some((b) => b.textContent?.trim() === label), submit)).toBe(true);
+  await expect(page.getByRole('button', { name: submit })).toBeEnabled(); // never blocks submission
+  await note.scrollIntoViewIfNeeded();
+  await shot(page, `${name}-desktop`);
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 375, height: 812 });
+  await note.scrollIntoViewIfNeeded();
+  await noHorizontalScroll(page);
+  await shot(page, `${name}-mobile`);
+  if (size) await page.setViewportSize(size);
+}
 
 test('signed-out visitors are sent to sign-in and returned afterwards', async ({ page }) => {
   await page.goto('/traced/account/registrations/');
@@ -148,6 +170,9 @@ test('English: sign up, verify, sign in, empty dashboard, register a child, conf
   await expect(page.locator('main')).toContainText('7 years, 3 months');
   await expect(page.locator('main')).toContainText('055 123 4567');
   await shot(page, '11-register-review-en');
+  await reviewNote(page, 'Important information',
+    'Please ensure that all patient information is correct before submitting your registration. Patient details cannot be changed after the sample has been collected. If you require assistance, please contact our support team.',
+    'Submit registration', '11b-register-review-note-en');
   await page.getByRole('button', { name: 'Submit registration' }).click();
 
   // Confirmation: tracking ID, QR code, downloads, resend, instructions
@@ -236,6 +261,9 @@ test('Arabic: right-to-left interface, Arabic messages, register myself with an 
   await shot(page, '18-register-consent-ar');
   await page.getByRole('button', { name: 'متابعة' }).click();
   await expect(page.locator('main')).toContainText('050 123 4567');
+  await reviewNote(page, 'معلومات مهمة',
+    'يرجى التأكد من صحة جميع بيانات المريض قبل إرسال طلب التسجيل. لا يمكن تعديل بيانات المريض بعد جمع العينة. إذا كنت بحاجة إلى المساعدة، يرجى التواصل مع فريق الدعم.',
+    'إرسال التسجيل', '18b-register-review-note-ar');
   await page.getByRole('button', { name: 'إرسال التسجيل' }).click();
   await page.waitForURL(/\/ar\/traced\/account\/registration\/\?id=/);
   await expect(page.getByRole('heading', { name: 'تم التسجيل بنجاح' })).toBeVisible();

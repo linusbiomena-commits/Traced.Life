@@ -7,6 +7,7 @@ import { createStaffAccount } from '../../src/modules/accounts/accounts.service.
 import { MemoryMailer } from '../../src/modules/mail/mailer.ts';
 import { decodeQrPng } from '../helpers/registration.ts';
 import { cameraPage } from './fake-camera.ts';
+import { receivedKitFixture } from './kit-fixture.ts';
 import { noHorizontalScroll, PASSWORD, signUpAndSignIn, uniqueEmail } from './helpers.ts';
 import path from 'node:path';
 import { saveScreenshot } from './redact-qr.ts';
@@ -124,6 +125,12 @@ test('full collection with the simulated camera: scan → age/gender only → ve
   await expect(page.getByText('Not verified', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Confirm sample collected' })).toBeDisabled();
   await shot(page, '04-scan-result-en');
+
+  // D10: the permanent kit is linked (typed Kit ID from the tube label) before the sample can be recorded.
+  const kit = await receivedKitFixture('DEV-RUH-01');
+  await page.getByLabel('Kit QR or Kit ID').fill(kit.kitId);
+  await page.getByRole('button', { name: 'Link kit' }).click();
+  await expect(page.getByText(`Kit ${kit.kitId} is linked to order`)).toBeVisible();
 
   // Identity (development-only simulation) and checklist.
   await page.getByRole('button', { name: 'Verified', exact: true }).click();

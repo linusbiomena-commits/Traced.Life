@@ -52,14 +52,12 @@ const PAGES = {
   'kit-info': () => import('./pages/kit-info.js'),
   'sample-info': () => import('./pages/sample-info.js'),
   'staff-samples': () => import('./pages/staff-samples.js'),
-  'staff-label': () => import('./pages/sample-label.js'),
   'lab-dashboard': () => import('./pages/lab-dashboard.js'),
   'lab-sign-in': () => import('./pages/lab-sign-in.js'),
   'lab-scan': () => import('./pages/lab-scan.js'),
   'lab-history': () => import('./pages/lab-history.js'),
   'admin-samples': () => import('./pages/admin-samples.js'),
   'admin-sample': () => import('./pages/admin-sample.js'),
-  'admin-sample-label': () => import('./pages/sample-label.js'),
 };
 
 const page = document.documentElement.dataset.page;

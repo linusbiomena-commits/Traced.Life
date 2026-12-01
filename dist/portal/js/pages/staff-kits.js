@@ -21,7 +21,7 @@ function homeKitReturn() {
     try {
       const res = await api('POST', '/staff/home-kits/return', { code: c });
       code.value = '';
-      mount(msg, alertBox('success', t('m4.hkReturn.done', { order: res.orderId, sample: res.sample.sampleId })));
+      mount(msg, alertBox('success', t('m4.hkReturn.done', { order: res.orderId, kit: res.sample.kitId || '–' })));
     } catch (err) { mount(msg, alertBox('error', errorMessage(err))); }
     finally { setBusy(btn, false); }
   });

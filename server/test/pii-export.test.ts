@@ -48,7 +48,7 @@ describe('personal-data export', () => {
     const text = buf.toString('utf8');
     expect(text.charCodeAt(0)).toBe(0xfeff);
     const lines = text.slice(1).trim().split('\r\n');
-    expect(lines[0]).toBe('tracking_id,registered_date_riyadh,status,branch_code,current_sample_id,patient_first_name,patient_last_name,contact_phone');
+    expect(lines[0]).toBe('tracking_id,registered_date_riyadh,status,branch_code,current_kit_id,patient_first_name,patient_last_name,contact_phone');
     expect(lines).toHaveLength(3);
     expect(text).toContain(regA.registration.trackingId);
     expect(text).toContain(`"'=HYPERLINK(""http://x"")"`); // neutralised formula

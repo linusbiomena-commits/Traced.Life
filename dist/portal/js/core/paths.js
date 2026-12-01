@@ -52,14 +52,12 @@ export const PAGES = {
   'kit-info': 'k/',
   'sample-info': 's/',
   'staff-samples': 'staff/samples/',
-  'staff-label': 'staff/label/',
   'lab-dashboard': 'lab/',
   'lab-sign-in': 'lab/sign-in/',
   'lab-scan': 'lab/scan/',
   'lab-history': 'lab/history/',
   'admin-samples': 'admin/samples/',
   'admin-sample': 'admin/sample/',
-  'admin-sample-label': 'admin/sample-label/',
 };
 
 export const isArabicPath = (path = location.pathname) => /^\/ar(?:\/|$)/.test(path);

@@ -27,8 +27,8 @@ export default async function render({ app }) {
       const res = await api('GET', `/admin/samples${qs({ q: q.value.trim(), status: status.value, branchId: branch.value, from: from.value, to: to.value })}`);
       mount(counts, ['collected', 'dispatched', 'received_by_laboratory', 'report_available', 'rejected'].map((s) =>
         h('div', { class: 'p-card p-stat' }, h('p', { class: 'p-stat__value' }, String(res.counts[s] || 0)), h('p', { class: 'p-muted p-small' }, t(`admin.sampleStatus.${s}`)))));
-      mount(list, table([t('label.sampleId'), t('admin.col.trackingId'), t('admin.col.branch'), t('admin.col.status'), t('staff.collectedAt'), t('lab.since')],
-        res.items.map((s) => [h('a', { href: pageUrl('admin-sample', { id: s.id }) }, ltr(s.sampleId)), h('a', { href: pageUrl('admin-registration', { id: s.registrationId }) }, ltr(s.trackingId)),
+      mount(list, table([t('m4.kitId'), t('admin.col.trackingId'), t('admin.col.branch'), t('admin.col.status'), t('staff.collectedAt'), t('lab.since')],
+        res.items.map((s) => [h('span', {}, h('a', { href: pageUrl('admin-sample', { id: s.id }) }, s.kitId ? ltr(s.kitId) : t('admin.sample.noKit')), s.quarantined ? [' ', h('span', { class: 'p-badge p-badge--muted' }, t('admin.sample.quarantinedBadge'))] : null), h('a', { href: pageUrl('admin-registration', { id: s.registrationId }) }, ltr(s.trackingId)),
           branchText(s.branch), sampleBadge(s.status), when(s.collectedAt), when(s.statusChangedAt)]), { caption: t('admin.samples.title') }));
     } catch (err) {
       mount(list, alertBox('error', errorMessage(err)));

@@ -9,6 +9,7 @@ import { LAB_SAMPLE_KEYS } from '../src/modules/custody/custody.service.ts';
 import { CHUNK_BYTES, LAB_REPORT_KEYS } from '../src/modules/reports/reports.service.ts';
 import { assignBranch, customerWithRegistration, decodeQrPng, getBinary, yearsAgo } from './helpers/registration.ts';
 import { makePdf } from './helpers/pdf.ts';
+import { linkTestKit } from './helpers/kits.ts';
 import { setupTestApp, totpCode, type TestClient, type TestEnv } from './helpers/test-app.ts';
 
 // Phase 9 Package 1: laboratory PDF upload into encrypted pilot storage. Synthetic data only.
@@ -69,11 +70,12 @@ async function analysed(patient: Record<string, unknown> = {}, contact: Record<s
   const cust = await customerWithRegistration(t, { branchId: branch['DEV-RUH-01'], patient: { firstName: 'Layla', lastName: 'Harbi', dateOfBirth: yearsAgo(7, 40), gender: 'female', ...patient }, ...(Object.keys(contact).length ? { contact: { fullName: 'Fatimah Harbi', phone: '0551234567', ...contact } } : {}) });
   const qr = decodeQrPng((await getBinary(t, cust.c, `/me/registrations/${cust.registration.id}/qr.png`)).body)!;
   const v = (await staffRuh.c.post('/staff/qr/validate', { code: qr, branchId: branch['DEV-RUH-01'] })).body;
+  const kit = await linkTestKit(t, staffRuh.c, v.collectionSessionId); // D10: collected with a permanent kit
   const ready = (await staffRuh.c.post(`/staff/collection-sessions/${v.collectionSessionId}/identity/dev`, { outcome: 'verified' })).body;
   const col = await staffRuh.c.post(`/staff/collection-sessions/${v.collectionSessionId}/collect`, {
     instructionsId: ready.collectionInstructions.id, checklist: ready.collectionInstructions.checklist.map((i: { id: string }) => i.id) });
-  const sample = col.body.collection.sample as { id: string; sampleId: string };
-  const code = decodeQrPng((await getBinary(t, staffRuh.c, `/staff/samples/${sample.id}/qr.png`)).body)!;
+  const sample = col.body.collection.sample as { id: string; kitId: string };
+  const code = kit.qr;
   for (const [a, s, x] of [['package', 'collected', {}], ['ready_for_dispatch', 'packaged', {}], ['dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'T-1' }]] as const) {
     expect((await act(staffRuh.c, 'staff', code, a, s, x)).status).toBe(200);
   }
@@ -85,9 +87,9 @@ async function analysed(patient: Record<string, unknown> = {}, contact: Record<s
 
 const today = () => new Date(Date.now() + 3 * 3600 * 1000).toISOString().slice(0, 10);
 /** Full chunked upload as the browser does it. Returns the complete response. */
-async function upload(c: TestClient, sample: { id: string; sampleId: string }, pdf: Buffer, extra: Record<string, unknown> = {}) {
+async function upload(c: TestClient, sample: { id: string; kitId: string }, pdf: Buffer, extra: Record<string, unknown> = {}) {
   const start = await c.post('/lab/reports/uploads', {
-    sampleId: sample.id, confirmKitId: sample.sampleId, labTestId: 'LB000149EXP', reportDate: today(), physicianReviewRequired: false, toxicHigh: false,
+    sampleRecordId: sample.id, confirmKitId: sample.kitId, labTestId: 'LB000149EXP', reportDate: today(), physicianReviewRequired: false, toxicHigh: false,
     fileName: 'coded-report.pdf', sizeBytes: pdf.length, sha256: createHash('sha256').update(pdf).digest('hex'), ...extra,
   });
   if (start.status !== 201) return start;
@@ -173,6 +175,7 @@ describe('laboratory PDF upload (pilot storage)', () => {
   it('sample association: Kit ID must match, status must be analysis completed, a new version needs a reason and supersedes the old one', async () => {
     const { sample, code } = await analysed();
     expect((await upload(lab.c, sample, makePdf(), { confirmKitId: 'TRC-SA-01/26-99999-S01' })).body.error.code).toBe('KIT_ID_MISMATCH');
+    expect((await upload(lab.c, sample, makePdf(), { confirmKitId: 'TRC-SA-99999' })).body.error.code).toBe('KIT_ID_MISMATCH'); // another Kit ID
     const { sample: early, code: earlyCode } = await analysed();
     await act(lab.c, 'lab', earlyCode, 'report_available', 'analysis_completed', { reportDeliveryConfirmed: true });
     expect((await upload(lab.c, early, makePdf())).status).toBe(201); // report_available still accepts a report
@@ -190,6 +193,7 @@ describe('laboratory PDF upload (pilot storage)', () => {
     const cust = await customerWithRegistration(t, { branchId: branch['DEV-RUH-01'] });
     const qr = decodeQrPng((await getBinary(t, cust.c, `/me/registrations/${cust.registration.id}/qr.png`)).body)!;
     const v = (await staffRuh.c.post('/staff/qr/validate', { code: qr, branchId: branch['DEV-RUH-01'] })).body;
+    await linkTestKit(t, staffRuh.c, v.collectionSessionId);
     const ready = (await staffRuh.c.post(`/staff/collection-sessions/${v.collectionSessionId}/identity/dev`, { outcome: 'verified' })).body;
     const col = await staffRuh.c.post(`/staff/collection-sessions/${v.collectionSessionId}/collect`, { instructionsId: ready.collectionInstructions.id, checklist: ready.collectionInstructions.checklist.map((i: { id: string }) => i.id) });
     const res = await upload(lab.c, col.body.collection.sample, makePdf());
@@ -201,7 +205,7 @@ describe('laboratory PDF upload (pilot storage)', () => {
   it('upload sessions belong to their operator; damaged chunks and changed files are refused', async () => {
     const { sample } = await analysed();
     const pdf = makePdf();
-    const start = await lab.c.post('/lab/reports/uploads', { sampleId: sample.id, confirmKitId: sample.sampleId, labTestId: 'LB0001', reportDate: today(), physicianReviewRequired: null, toxicHigh: null, fileName: 'a.pdf', sizeBytes: pdf.length, sha256: createHash('sha256').update(pdf).digest('hex') });
+    const start = await lab.c.post('/lab/reports/uploads', { sampleRecordId: sample.id, confirmKitId: sample.kitId, labTestId: 'LB0001', reportDate: today(), physicianReviewRequired: null, toxicHigh: null, fileName: 'a.pdf', sizeBytes: pdf.length, sha256: createHash('sha256').update(pdf).digest('hex') });
     expect(start.status).toBe(201);
     const id = start.body.uploadId;
     expect((await lab2.c.post(`/lab/reports/uploads/${id}/chunks`, { index: 0, data: pdf.toString('base64') })).status).toBe(404);
@@ -239,7 +243,8 @@ describe('laboratory PDF upload (pilot storage)', () => {
     expect(list.status).toBe(200);
     expect(list.body.items.some((x: { id: string }) => x.id === id)).toBe(true);
     const detail = await admin.c.get(`/admin/lab-reports/${id}`);
-    expect(detail.body.report).toMatchObject({ id, status: 'validated', sampleId: sample.sampleId });
+    expect(detail.body.report).toMatchObject({ id, status: 'validated', kitId: sample.kitId });
+    expect(detail.body.report).not.toHaveProperty('sampleId');
     const storage = await admin.c.get('/admin/lab-reports/storage');
     expect(storage.body.storage.usedBytes).toBeGreaterThan(0);
     // Status and metadata only: no PDF bytes, no patient or contact data, no storage path.

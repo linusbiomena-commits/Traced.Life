@@ -82,9 +82,11 @@ export async function recordLisId(deps: Deps, actor: SessionInfo, sampleId: stri
         WHERE a.user_id = $1 AND a.revoked_at IS NULL AND l.active`, [actor.userId])).rows;
     if (labs.length !== 1) throw new AppError(403, 'LAB_NOT_ASSIGNED', 'Your account is not assigned to a laboratory. Ask an administrator.');
     const lab = labs[0]!;
-    const sample = (await tx.query<{ registration_id: string; status: string; laboratory_id: string | null }>('SELECT registration_id, status, laboratory_id FROM samples WHERE id = $1', [sampleId])).rows[0];
+    const sample = (await tx.query<{ registration_id: string; status: string; laboratory_id: string | null; kit_ref: string | null }>('SELECT registration_id, status, laboratory_id, kit_ref FROM samples WHERE id = $1', [sampleId])).rows[0];
     // K1: only a sample routed to the operator's own laboratory (another laboratory's or an unrouted sample looks unknown).
     if (!sample || sample.laboratory_id !== lab.laboratory_id) throw Errors.notFound();
+    // D10: the LIS ID is recorded against a sample with a permanent Kit ID (a quarantined legacy record cannot receive one).
+    if (!sample.kit_ref) throw new AppError(409, 'LEGACY_SAMPLE_QUARANTINED', 'This historical sample has no permanent Kit ID and is quarantined. Contact LinusBio MENA.');
     if (!['received_by_laboratory', 'analysis_in_progress', 'analysis_completed', 'report_available'].includes(sample.status)) {
       throw new AppError(409, 'LIS_NOT_ALLOWED', 'Enter the laboratory ID after the sample has been received.', { currentStatus: sample.status });
     }
@@ -128,8 +130,8 @@ export async function orderIdentifiers(db: Queryable, registrationId: string) {
   const kits = (await db.query<{ kit_code: string; status: string; assigned_at: Date; released_at: Date | null; release_reason: string | null }>(
     `SELECT k.kit_code, k.status, a.assigned_at, a.released_at, a.release_reason FROM kit_assignments a JOIN kits k ON k.id = a.kit_id
       WHERE a.registration_id = $1 ORDER BY a.id`, [registrationId])).rows;
-  const samples = (await db.query<{ id: string; sample_code: string; kit_code: string | null }>(
-    `SELECT s.id, s.sample_code, k.kit_code FROM samples s LEFT JOIN kits k ON k.id = s.kit_ref WHERE s.registration_id = $1 ORDER BY s.sample_seq`, [registrationId])).rows;
+  const samples = (await db.query<{ id: string; kit_code: string | null }>(
+    `SELECT s.id, k.kit_code FROM samples s LEFT JOIN kits k ON k.id = s.kit_ref WHERE s.registration_id = $1 ORDER BY s.collected_at, s.id`, [registrationId])).rows;
   const lis = (await db.query<{ sample_id: string; lis_id: string; code: string; entered_at: Date; superseded_at: Date | null; correction_reason: string | null }>(
     `SELECT a.sample_id, a.lis_id, l.code, a.entered_at, a.superseded_at, a.correction_reason FROM lab_accessions a JOIN laboratories l ON l.id = a.laboratory_id
       JOIN samples s ON s.id = a.sample_id WHERE s.registration_id = $1 ORDER BY a.id`, [registrationId])).rows;
@@ -140,7 +142,7 @@ export async function orderIdentifiers(db: Queryable, registrationId: string) {
     partnerRefs: refs.map((r) => ({ partner: r.code, partnerRef: r.external_ref, enteredAt: iso(r.entered_at), supersededAt: iso(r.superseded_at), correctionReason: r.correction_reason })),
     kits: kits.map((k) => ({ kitId: k.kit_code, status: k.status, assignedAt: iso(k.assigned_at), releasedAt: iso(k.released_at), releaseReason: k.release_reason })),
     samples: samples.map((s) => ({
-      sampleId: s.sample_code, kitId: s.kit_code,
+      kitId: s.kit_code, // D10: the permanent Kit ID identifies the sample (null only for a quarantined legacy record)
       lisIds: lis.filter((l) => l.sample_id === s.id).map((l) => ({ laboratory: l.code, lisId: l.lis_id, enteredAt: iso(l.entered_at), supersededAt: iso(l.superseded_at), correctionReason: l.correction_reason })),
     })),
   };

@@ -18,7 +18,7 @@
 | Function | Status | Evidence / note |
 |---|---|---|
 | Laboratory coded PDF upload | Passed | `reports.test.ts`; live P1 checks |
-| Association with the five identifiers | Passed | Report row → sample → order (Order ID, Customer ID); permanent Kit ID via `samples.kit_ref`; LIS ID must match the recorded one at upload; partner ID shown on the review record (`report-release.test.ts`, live M5) |
+| Association with the five identifiers (D10 final, 1 Dec: no Sample ID; migration 0024 local, pilot pending approval) | Passed locally | Report row → sample → order (Order ID, Customer ID); permanent Kit ID via `samples.kit_ref`; LIS ID must match the recorded one at upload; partner ID shown on the review record (`report-release.test.ts`, live M5) |
 | Malware scanning / quarantine / encrypted storage / integrity | Passed | ClamAV on the pilot; quarantine on identity or pending scan; AES-256-GCM; SHA-256; `vm_30` restore test 12/12 |
 | QA review / correction / replacement | Passed | `report-release.test.ts`; live M5 checks |
 | Physician review (under 18; flag yes or missing) | Passed | Tests + live (child routed and approved by the physician) |

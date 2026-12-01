@@ -264,9 +264,9 @@ export async function kitRecord(db: Queryable, kitId: string) {
        FROM kit_assignments a JOIN registrations r ON r.id = a.registration_id JOIN users u ON u.id = r.account_user_id JOIN patients p ON p.id = a.patient_id
       WHERE a.kit_id = $1 ORDER BY a.id`, [kitId])).rows;
   const samples = (await db.query(
-    `SELECT s.id, s.sample_code, s.status, (SELECT la.lis_id FROM lab_accessions la WHERE la.sample_id = s.id AND la.superseded_at IS NULL LIMIT 1) AS lis_id,
+    `SELECT s.id, s.status, (SELECT la.lis_id FROM lab_accessions la WHERE la.sample_id = s.id AND la.superseded_at IS NULL LIMIT 1) AS lis_id,
             (SELECT rf.status FROM report_files rf WHERE rf.sample_id = s.id ORDER BY rf.version DESC LIMIT 1) AS report_status
-       FROM samples s WHERE s.kit_ref = $1 ORDER BY s.sample_seq`, [kitId])).rows;
+       FROM samples s WHERE s.kit_ref = $1 ORDER BY s.collected_at, s.id`, [kitId])).rows;
   return {
     kit: {
       id: k.id, kitId: k.kit_code, status: k.status, statusReason: k.status_reason, createdAt: iso(k.created_at), statusChangedAt: iso(k.status_changed_at),
@@ -280,7 +280,7 @@ export async function kitRecord(db: Queryable, kitId: string) {
       registrationId: l.registration_id, orderId: l.tracking_id, customerId: l.customer_code, partnerRef: l.partner_ref, patientInitials: patientInitials(l.first_name, l.last_name),
       assignedAt: iso(l.assigned_at), releasedAt: iso(l.released_at), releaseReason: l.release_reason, provisional: l.provisional,
     })),
-    samples: samples.map((s) => ({ sampleId: s.sample_code, status: s.status, lisId: s.lis_id, reportStatus: s.report_status })),
+    samples: samples.map((s) => ({ kitId: k.kit_code, status: s.status, lisId: s.lis_id, reportStatus: s.report_status })),
   };
 }
 

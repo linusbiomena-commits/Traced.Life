@@ -10,6 +10,7 @@ import { patientInitials } from '../src/modules/identifiers/identifiers.service.
 import { generateKits, kitCode, kitToken, resolveKit } from '../src/modules/identifiers/kits.ts';
 import { assignBranch, customerWithRegistration, decodeQrPng, getBinary, register, yearsAgo } from './helpers/registration.ts';
 import { makePdf } from './helpers/pdf.ts';
+import { linkTestKit } from './helpers/kits.ts';
 import { setupTestApp, type TestClient, type TestEnv } from './helpers/test-app.ts';
 
 // Phase 9 Package 2A: five linked identifiers (owner approval I1-I8). Synthetic data only.
@@ -49,10 +50,11 @@ async function sessionFor(cust: { c: TestClient; registration: { id: string } })
 async function received() {
   const cust = await customerWithRegistration(t, { branchId: branch['DEV-RUH-01'] });
   const sid = await sessionFor(cust);
+  const kit = await linkTestKit(t, staffRuh.c, sid); // D10: a sample is always collected with a permanent kit
   const ready = (await staffRuh.c.post(`/staff/collection-sessions/${sid}/identity/dev`, { outcome: 'verified' })).body;
   const col = await staffRuh.c.post(`/staff/collection-sessions/${sid}/collect`, { instructionsId: ready.collectionInstructions.id, checklist: ready.collectionInstructions.checklist.map((i: { id: string }) => i.id) });
-  const sample = col.body.collection.sample as { id: string; sampleId: string };
-  const code = decodeQrPng((await getBinary(t, staffRuh.c, `/staff/samples/${sample.id}/qr.png`)).body)!;
+  const sample = col.body.collection.sample as { id: string; kitId: string };
+  const code = kit.qr;
   for (const [a, s, x] of [['package', 'collected', {}], ['ready_for_dispatch', 'packaged', {}], ['dispatch', 'ready_for_dispatch', { courier: 'Aramex', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'A-1' }]] as const) await act(staffRuh.c, 'staff', code, a, s, x);
   return { cust, sample, code, sid };
 }
@@ -176,7 +178,7 @@ describe('external LIS ID and the Package 1 upload', () => {
     await act(lab.c, 'lab', code, 'start_analysis', 'received_by_laboratory');
     await act(lab.c, 'lab', code, 'complete_analysis', 'analysis_in_progress');
     const pdf = makePdf();
-    const body = { sampleId: sample.id, confirmKitId: sample.sampleId, labTestId: 'LB000999XXX', reportDate: new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10),
+    const body = { sampleRecordId: sample.id, confirmKitId: sample.kitId, labTestId: 'LB000999XXX', reportDate: new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10),
       physicianReviewRequired: false, toxicHigh: false, fileName: 'r.pdf', sizeBytes: pdf.length, sha256: createHash('sha256').update(pdf).digest('hex') };
     expect((await lab.c.post('/lab/reports/uploads', body)).body.error.code).toBe('LIS_ID_MISMATCH');
     expect((await lab.c.post('/lab/reports/uploads', { ...body, labTestId: 'LB000149EXP' })).status).toBe(201);

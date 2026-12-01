@@ -9,6 +9,7 @@ import { CHUNK_BYTES } from '../src/modules/reports/reports.service.ts';
 import { routeFor } from '../src/modules/reports/review.service.ts';
 import { assignBranch, customerWithRegistration, decodeQrPng, getBinary, yearsAgo } from './helpers/registration.ts';
 import { makePdf } from './helpers/pdf.ts';
+import { linkTestKit } from './helpers/kits.ts';
 import { setupTestApp, totpCode, type TestClient, type TestEnv } from './helpers/test-app.ts';
 
 // Phase 9 Milestone 5: LinusBio MENA QA review → physician review → local personalisation → authorised release →
@@ -65,11 +66,12 @@ async function analysed(over: Record<string, unknown> = {}) {
   const cust = await customerWithRegistration(t, { branchId: branch['DEV-RUH-01'], ...over });
   const qr = decodeQrPng((await getBinary(t, cust.c, `/me/registrations/${cust.registration.id}/qr.png`)).body)!;
   const v = (await staffRuh.c.post('/staff/qr/validate', { code: qr, branchId: branch['DEV-RUH-01'] })).body;
+  const kit = await linkTestKit(t, staffRuh.c, v.collectionSessionId); // D10: collected with a permanent kit
   const ready = (await staffRuh.c.post(`/staff/collection-sessions/${v.collectionSessionId}/identity/dev`, { outcome: 'verified' })).body;
   const col = await staffRuh.c.post(`/staff/collection-sessions/${v.collectionSessionId}/collect`, {
     instructionsId: ready.collectionInstructions.id, checklist: ready.collectionInstructions.checklist.map((i: { id: string }) => i.id) });
-  const sample = col.body.collection.sample as { id: string; sampleId: string };
-  const code = decodeQrPng((await getBinary(t, staffRuh.c, `/staff/samples/${sample.id}/qr.png`)).body)!;
+  const sample = col.body.collection.sample as { id: string; kitId: string };
+  const code = kit.qr;
   for (const [a, s, x] of [['package', 'collected', {}], ['ready_for_dispatch', 'packaged', {}], ['dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'T-1' }]] as const) {
     expect((await act(staffRuh.c, 'staff', code, a, s, x)).status).toBe(200);
   }
@@ -83,8 +85,8 @@ const adult = (first = 'Noura', last = 'Harbi', years = 35) => ({ relationship: 
 async function chunks(c: TestClient, base: string, uploadId: string, pdf: Buffer, count: number) {
   for (let i = 0; i < count; i++) expect((await c.post(`${base}/${uploadId}/chunks`, { index: i, data: pdf.subarray(i * CHUNK_BYTES, (i + 1) * CHUNK_BYTES).toString('base64') })).status).toBe(200);
 }
-async function labUpload(sample: { id: string; sampleId: string }, pdf: Buffer, flags: { physicianReviewRequired: boolean | null; toxicHigh: boolean | null }, extra: Record<string, unknown> = {}) {
-  const start = await lab.c.post('/lab/reports/uploads', { sampleId: sample.id, confirmKitId: sample.sampleId, labTestId: 'LB000149EXP', reportDate: today(), ...flags,
+async function labUpload(sample: { id: string; kitId: string }, pdf: Buffer, flags: { physicianReviewRequired: boolean | null; toxicHigh: boolean | null }, extra: Record<string, unknown> = {}) {
+  const start = await lab.c.post('/lab/reports/uploads', { sampleRecordId: sample.id, confirmKitId: sample.kitId, labTestId: 'LB000149EXP', reportDate: today(), ...flags,
     fileName: 'coded-report.pdf', sizeBytes: pdf.length, sha256: sha(pdf), ...extra });
   expect(start.status, JSON.stringify(start.body)).toBe(201);
   await chunks(lab.c, '/lab/reports/uploads', start.body.uploadId, pdf, start.body.chunkCount);
@@ -168,8 +170,8 @@ describe('adult report: QA → personalisation → release → My Reports', () =
     expect(lf.headers?.get('cache-control')).toContain('no-store');
     // Association check: the Kit ID must match.
     expect((await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: 'TRC-SA-WRONG', associationVerified: true })).body.error.code).toBe('KIT_ID_MISMATCH');
-    expect((await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.sampleId, associationVerified: false })).status).toBe(422);
-    const ok = await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.sampleId, associationVerified: true, notes: 'Synthetic QA note' });
+    expect((await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.kitId, associationVerified: false })).status).toBe(422);
+    const ok = await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.kitId, associationVerified: true, notes: 'Synthetic QA note' });
     expect(ok.body).toMatchObject({ state: 'awaiting_personalisation', physicianRequired: false, consultationOffer: false });
     expect((await o.c.get(`/me/registrations/${o.registration.id}/progress`)).body.progress.report).toBe('under_review');
 
@@ -240,7 +242,7 @@ describe('physician routing', () => {
     const o = await analysed({ patient: { firstName: 'Layla', lastName: 'Harbi', dateOfBirth: yearsAgo(9, 40), gender: 'female' } });
     const rep = await labUpload(o.sample, makePdf(), { physicianReviewRequired: false, toxicHigh: false });
     await reviewer.c.post(`/admin/report-review/${rep.id}/start`);
-    const a = await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.sampleId, associationVerified: true });
+    const a = await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.kitId, associationVerified: true });
     expect(a.body).toMatchObject({ state: 'awaiting_physician', physicianRequired: true, reasons: ['under_18'] });
     expect((await o.c.get(`/me/registrations/${o.registration.id}/progress`)).body.progress.report).toBe('awaiting_physician');
     expect((await reviewer.c.post(`/admin/report-review/${rep.id}/physician-approve`, { reviewConfirmed: true })).status).toBe(403);
@@ -261,13 +263,13 @@ describe('physician routing', () => {
     const o = await analysed(adult('Huda', 'Zahrani', 44));
     const rep = await labUpload(o.sample, makePdf(), { physicianReviewRequired: false, toxicHigh: true });
     await reviewer.c.post(`/admin/report-review/${rep.id}/start`);
-    expect((await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.sampleId, associationVerified: true })).body)
+    expect((await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.kitId, associationVerified: true })).body)
       .toMatchObject({ state: 'awaiting_personalisation', physicianRequired: false, consultationOffer: true });
 
     const o2 = await analysed(adult('Reem', 'Otaibi', 52));
     const rep2 = await labUpload(o2.sample, makePdf(), { physicianReviewRequired: null, toxicHigh: null });
     await reviewer.c.post(`/admin/report-review/${rep2.id}/start`);
-    expect((await reviewer.c.post(`/admin/report-review/${rep2.id}/approve`, { confirmKitId: o2.sample.sampleId, associationVerified: true })).body)
+    expect((await reviewer.c.post(`/admin/report-review/${rep2.id}/approve`, { confirmKitId: o2.sample.kitId, associationVerified: true })).body)
       .toMatchObject({ state: 'awaiting_physician', reasons: ['lab_flag_missing', 'toxic_flag_missing'], consultationOffer: null });
     expect((await physician.c.post(`/admin/report-review/${rep2.id}/physician-approve`, { reviewConfirmed: true })).body.error.code).toBe('CONSULTATION_DECISION_REQUIRED');
     expect((await physician.c.post(`/admin/report-review/${rep2.id}/physician-approve`, { reviewConfirmed: true, consultationOffer: true })).body).toMatchObject({ consultationOffer: true });
@@ -290,8 +292,8 @@ describe('corrections, unsafe files, replacement and revocation', () => {
     const img = await labUpload(o2.sample, makePdf({ pages: [{ image: true }] }), { physicianReviewRequired: false, toxicHigh: false });
     expect(img.status).toBe('pending_review');
     await reviewer.c.post(`/admin/report-review/${img.id}/start`);
-    expect((await reviewer.c.post(`/admin/report-review/${img.id}/approve`, { confirmKitId: o2.sample.sampleId, associationVerified: true })).body.error.code).toBe('PRIVACY_REVIEW_REQUIRED');
-    expect((await reviewer.c.post(`/admin/report-review/${img.id}/approve`, { confirmKitId: o2.sample.sampleId, associationVerified: true, privacyReviewCleared: true })).status).toBe(200);
+    expect((await reviewer.c.post(`/admin/report-review/${img.id}/approve`, { confirmKitId: o2.sample.kitId, associationVerified: true })).body.error.code).toBe('PRIVACY_REVIEW_REQUIRED');
+    expect((await reviewer.c.post(`/admin/report-review/${img.id}/approve`, { confirmKitId: o2.sample.kitId, associationVerified: true, privacyReviewCleared: true })).status).toBe(200);
     expect((await t.db.query('SELECT status FROM report_files WHERE id = $1', [img.id])).rows[0].status).toBe('validated');
   });
 
@@ -313,7 +315,7 @@ describe('corrections, unsafe files, replacement and revocation', () => {
     const o = await analysed(adult('Dana', 'Mutairi'));
     const rep = await labUpload(o.sample, makePdf(), { physicianReviewRequired: false, toxicHigh: false });
     await reviewer.c.post(`/admin/report-review/${rep.id}/start`);
-    await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.sampleId, associationVerified: true });
+    await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.kitId, associationVerified: true });
     const p1 = await personalise(reviewer.c, rep.id, makePdf({ pages: [{ text: 'Final v1' }] }));
     // Before release, a corrected personalised file supersedes the first (versioned, nothing overwritten).
     const p2 = await personalise(reviewer.c, rep.id, makePdf({ pages: [{ text: 'Final v2' }] }));
@@ -342,7 +344,7 @@ describe('K2: separation of duties (D6) and revocation of a released laboratory 
     const rep = await labUpload(o.sample, makePdf(), { physicianReviewRequired: false, toxicHigh: false });
     const qa = await releaser(); // a report reviewer who will do the QA approval
     await qa.c.post(`/admin/report-review/${rep.id}/start`);
-    expect((await qa.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.sampleId, associationVerified: true })).status).toBe(200);
+    expect((await qa.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.kitId, associationVerified: true })).status).toBe(200);
     expect((await personalise(qa.c, rep.id, makePdf({ pages: [{ text: 'Final' }] }))).status).toBe(201);
     const same = await qa.c.post(`/admin/report-review/${rep.id}/release`, { code: qa.code });
     expect(same.status).toBe(409);
@@ -360,7 +362,7 @@ describe('K2: separation of duties (D6) and revocation of a released laboratory 
     const o = await analysed(adult('Reem', 'Alotaibi', 38));
     const rep = await labUpload(o.sample, makePdf(), { physicianReviewRequired: false, toxicHigh: false });
     await reviewer.c.post(`/admin/report-review/${rep.id}/start`);
-    await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.sampleId, associationVerified: true });
+    await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.kitId, associationVerified: true });
     const p = await personalise(reviewer.c, rep.id, makePdf({ pages: [{ text: 'Final' }] }));
     const rel = await releaser();
     expect((await rel.c.post(`/admin/report-review/${rep.id}/release`, { code: rel.code })).body.state).toBe('released');
@@ -375,7 +377,7 @@ describe('K2: separation of duties (D6) and revocation of a released laboratory 
     expect((await o.c.get('/me/reports')).body.items.find((i: { report: { id: string } | null }) => i.report?.id === pid)).toBeUndefined();
     const viewer = await t.mfaStaff(['partner_report_viewer']);
     await assignBranch(t, viewer.userId, branch['DEV-RUH-01']!);
-    expect(JSON.stringify((await viewer.c.get('/staff/reports')).body)).not.toContain(o.sample.sampleId);
+    expect(JSON.stringify((await viewer.c.get('/staff/reports')).body)).not.toContain(o.sample.kitId);
     // State, reason and history preserved; nothing deleted.
     const row = (await t.db.query(`SELECT rv.state, rv.revoke_reason, rf.status, rf.revoke_reason AS file_reason FROM report_reviews rv JOIN report_files rf ON rf.id = rv.report_file_id WHERE rv.report_file_id = $1`, [rep.id])).rows[0];
     expect(row).toMatchObject({ state: 'revoked', status: 'revoked', file_reason: 'Uploaded against the wrong sample (synthetic)' });
@@ -390,38 +392,49 @@ describe('K2: separation of duties (D6) and revocation of a released laboratory 
   });
 });
 
-describe('permanent Kit ID (UAT fix, 30 Nov 2026)', () => {
-  it('the laboratory and QA confirm the permanent Kit ID shown on screen; the sample ID stays accepted', async () => {
+describe('permanent Kit ID (D10 final: the only physical identifier)', () => {
+  it('the laboratory and QA confirm the permanent Kit ID; a sample-ID-shaped value or another kit is refused', async () => {
     const o = await analysed(adult('Kits', 'Permanent'));
-    const b = await admin.c.post('/admin/kits/batches', { quantity: 1, note: 'UAT kit-id regression' });
-    const kit = (await t.db.query<{ id: string; kit_code: string }>('SELECT id, kit_code FROM kits WHERE batch_id = $1', [b.body.batchId])).rows[0]!;
-    await t.db.query('UPDATE samples SET kit_ref = $2 WHERE id = $1', [o.sample.id, kit.id]); // test shortcut for a kit-linked sample
     const file = makePdf();
-    const start = await lab.c.post('/lab/reports/uploads', { sampleId: o.sample.id, confirmKitId: kit.kit_code, labTestId: 'LB000149EXP', reportDate: today(), physicianReviewRequired: false, toxicHigh: false,
+    const start = await lab.c.post('/lab/reports/uploads', { sampleRecordId: o.sample.id, confirmKitId: o.sample.kitId, labTestId: 'LB000149EXP', reportDate: today(), physicianReviewRequired: false, toxicHigh: false,
       fileName: 'coded-report.pdf', sizeBytes: file.length, sha256: sha(file) });
     expect(start.status, JSON.stringify(start.body)).toBe(201);
     await chunks(lab.c, '/lab/reports/uploads', start.body.uploadId, file, start.body.chunkCount);
     const rep = (await lab.c.post(`/lab/reports/uploads/${start.body.uploadId}/complete`)).body.report;
-    expect((await t.db.query('SELECT kit_id FROM report_files WHERE id = $1', [rep.id])).rows[0].kit_id).toBe(kit.kit_code);
+    expect((await t.db.query('SELECT kit_id FROM report_files WHERE id = $1', [rep.id])).rows[0].kit_id).toBe(o.sample.kitId);
     await reviewer.c.post(`/admin/report-review/${rep.id}/start`);
-    expect((await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.sampleId, associationVerified: true })).status).toBe(200);
-    // A Kit ID from another sample is still refused.
+    const detail = (await reviewer.c.get(`/admin/report-review/${rep.id}`)).body.review;
+    expect(Object.keys(detail.identifiers).sort()).toEqual(['customerId', 'kitId', 'lisId', 'orderId', 'partnerRef']);
+    expect(detail.kitAssociationValid).toBe(true);
+    // The retired Sample ID format is never accepted as a confirmation.
+    const orderId = (await t.db.query('SELECT tracking_id FROM registrations WHERE id = $1', [o.registration.id])).rows[0].tracking_id;
+    expect((await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: `${orderId}-S01`, associationVerified: true })).body.error.code).toBe('KIT_ID_MISMATCH');
+    expect((await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.kitId, associationVerified: true })).status).toBe(200);
+    // Another sample's Kit ID is refused at upload.
     const o2 = await analysed(adult('Other', 'Sample'));
-    expect((await lab.c.post('/lab/reports/uploads', { sampleId: o2.sample.id, confirmKitId: kit.kit_code, labTestId: 'LB000149EXP', reportDate: today(), physicianReviewRequired: false, toxicHigh: false,
+    expect((await lab.c.post('/lab/reports/uploads', { sampleRecordId: o2.sample.id, confirmKitId: o.sample.kitId, labTestId: 'LB000149EXP', reportDate: today(), physicianReviewRequired: false, toxicHigh: false,
       fileName: 'coded-report.pdf', sizeBytes: file.length, sha256: sha(file) })).body.error.code).toBe('KIT_ID_MISMATCH');
+  });
+
+  it('a report filed under a different Kit ID than its sample can be neither approved nor released', async () => {
+    const o = await analysed(adult('Wrong', 'Association'));
+    const rep = await labUpload(o.sample, makePdf(), { physicianReviewRequired: false, toxicHigh: false });
+    // Simulated corruption (the evidence columns are trigger-frozen, so the fixture bypasses triggers for this one row).
+    await t.db.query(`BEGIN; SET LOCAL session_replication_role = replica; UPDATE report_files SET kit_id = 'TRC-SA-99998' WHERE id = '${rep.id}'; COMMIT;`);
+    await reviewer.c.post(`/admin/report-review/${rep.id}/start`);
+    expect((await reviewer.c.get(`/admin/report-review/${rep.id}`)).body.review.kitAssociationValid).toBe(false);
+    expect((await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.kitId, associationVerified: true })).body.error.code).toBe('KIT_ID_MISMATCH');
+    expect((await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: 'TRC-SA-99998', associationVerified: true })).body.error.code).toBe('KIT_ID_MISMATCH');
   });
 
   it('K4: the laboratory can confirm by scanning the physical permanent kit label; another kit’s label is refused', async () => {
     const o = await analysed(adult('Scan', 'Label'));
-    const b = await admin.c.post('/admin/kits/batches', { quantity: 2, note: 'K4 scanned label check' });
-    const kits = (await t.db.query<{ id: string; kit_code: string }>('SELECT id, kit_code FROM kits WHERE batch_id = $1 ORDER BY kit_seq', [b.body.batchId])).rows;
-    await t.db.query('UPDATE samples SET kit_ref = $2 WHERE id = $1', [o.sample.id, kits[0]!.id]); // test shortcut for a kit-linked sample
-    const label = async (id: string) => decodeQrPng((await getBinary(t, admin.c, `/admin/kits/${id}/qr.png`)).body)!;
+    const o2 = await analysed(adult('Scan', 'Other'));
     const file = makePdf();
-    const body = (confirmKitId: string) => ({ sampleId: o.sample.id, confirmKitId, labTestId: 'LB000149EXP', reportDate: today(), physicianReviewRequired: false, toxicHigh: false, fileName: 'coded-report.pdf', sizeBytes: file.length, sha256: sha(file) });
-    const wrong = await lab.c.post('/lab/reports/uploads', body(await label(kits[1]!.id)));
+    const body = (confirmKitId: string) => ({ sampleRecordId: o.sample.id, confirmKitId, labTestId: 'LB000149EXP', reportDate: today(), physicianReviewRequired: false, toxicHigh: false, fileName: 'coded-report.pdf', sizeBytes: file.length, sha256: sha(file) });
+    const wrong = await lab.c.post('/lab/reports/uploads', body(o2.code));
     expect(wrong.body.error.code).toBe('KIT_ID_MISMATCH');
-    const ok = await lab.c.post('/lab/reports/uploads', body(await label(kits[0]!.id)));
+    const ok = await lab.c.post('/lab/reports/uploads', body(o.code));
     expect(ok.status, JSON.stringify(ok.body)).toBe(201);
   });
 });
@@ -431,7 +444,7 @@ describe('who can see what', () => {
     const o = await analysed(adult('Amal', 'Ghamdi'));
     const rep = await labUpload(o.sample, makePdf(), { physicianReviewRequired: false, toxicHigh: false });
     await reviewer.c.post(`/admin/report-review/${rep.id}/start`);
-    await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.sampleId, associationVerified: true });
+    await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.kitId, associationVerified: true });
     const p = await personalise(reviewer.c, rep.id, makePdf({ pages: [{ text: 'Final report Amal Ghamdi' }] }));
     const rel = await releaser();
     await rel.c.post(`/admin/report-review/${rep.id}/release`, { code: rel.code });

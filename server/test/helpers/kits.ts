@@ -15,3 +15,16 @@ export async function receivedKits(t: TestEnv, admin: TestClient, staff: TestCli
   for (const k of items) out.push({ ...k, qr: decodeQrPng((await getBinary(t, admin, `/admin/kits/${k.id}/qr.png`)).body)! });
   return out;
 }
+
+// D10 (final, 1 Dec 2026): a sample can only be collected with a permanent kit linked to the order. Tests that are not
+// about kits use this to link a fresh, received kit to an open collection session (one synthetic admin per test app).
+const kitAdmins = new WeakMap<TestEnv, Promise<TestClient>>();
+export async function linkTestKit(t: TestEnv, staff: TestClient, sessionId: string): Promise<{ id: string; kitId: string; qr: string }> {
+  if (!kitAdmins.has(t)) kitAdmins.set(t, t.mfaStaff(['admin']).then((a) => a.c));
+  const admin = await kitAdmins.get(t)!;
+  const branchId = (await t.db.query<{ branch_id: string }>('SELECT branch_id FROM collection_sessions WHERE id = $1', [sessionId])).rows[0]!.branch_id;
+  const [kit] = await receivedKits(t, admin, staff, branchId, 1);
+  const linked = await staff.post(`/staff/collection-sessions/${sessionId}/kit`, { code: kit!.qr });
+  if (linked.status !== 200) throw new Error(`kit link failed: ${JSON.stringify(linked.body)}`);
+  return kit!;
+}

@@ -53,12 +53,14 @@ describe('K3: central Kit Details', () => {
     expect(typed.details.orders[0].identifiers).toEqual(scanned.details.orders[0].identifiers);
     const d = scanned.details;
     expect(d.orders).toHaveLength(1);
-    expect(d.orders[0].identifiers).toEqual({ kitId: kit!.kitId, customerId: reg.customerId, orderId: reg.trackingId, partnerId: 'WRD-K3-0001', lisId: 'LBK3000001', trackingId: reg.trackingId });
+    // D10 (final): exactly the five business identifiers.
+    expect(d.orders[0].identifiers).toEqual({ kitId: kit!.kitId, customerId: reg.customerId, orderId: reg.trackingId, partnerId: 'WRD-K3-0001', lisId: 'LBK3000001' });
     expect(d.orders[0]).toMatchObject({ product: 'traced', collectionMethod: 'wareed_branch', branch: { code: 'DEV-RUH-01' },
       patient: { relationship: 'self', initials: 'M. A.', gender: 'female', firstName: 'Maha', lastName: 'Alzahrani' },
       indicators: { mandatoryConsent: { status: 'completed', given: 4, total: 4 }, requiredQuestionnaire: 'completed' },
       identityVerification: { patient: { status: 'verified' } } });
-    expect(d.samples[0]).toMatchObject({ sampleId: col.body.collection.sample.sampleId, collectionMode: 'staff_collected', collectionArea: 'back_of_head', laboratory: { code: 'DEV-LAB-01' }, lisId: 'LBK3000001', receipt: { condition: 'intact' } });
+    expect(d.samples[0]).not.toHaveProperty('sampleId');
+    expect(d.samples[0]).toMatchObject({ id: col.body.collection.sample.id, collectionMode: 'staff_collected', collectionArea: 'back_of_head', laboratory: { code: 'DEV-LAB-01' }, lisId: 'LBK3000001', receipt: { condition: 'intact' } });
     // Timeline: kit events, custody events and order changes, in time order.
     const kinds = new Set(d.timeline.map((e: { kind: string }) => e.kind));
     for (const k of ['kit', 'custody', 'order']) expect(kinds.has(k)).toBe(true);

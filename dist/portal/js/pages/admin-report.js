@@ -4,7 +4,7 @@ import { formatAge, t } from '../core/i18n.js';
 import { pageUrl } from '../core/paths.js';
 import { reportButtons } from '../core/report-file.js';
 import { alertBox, errorMessage, loading, setBusy } from '../core/ui.js';
-import { adminPage, card, checkbox, control, dl, genderText, input, ltr, select, textarea, when, yesNo } from './admin-common.js';
+import { adminPage, card, checkbox, control, dl, genderText, idOrPending, input, ltr, select, textarea, when, yesNo } from './admin-common.js';
 
 // Phase 9 Milestone 5: one laboratory report version through QA review, physician review, local personalisation and
 // authorised release. The server decides every step; this page only offers the actions the account may take.
@@ -147,10 +147,12 @@ export default async function render({ app, session }) {
     const age = r.patient.ageAtReportDate;
     mount(host, h('div', { class: 'p-stack' },
       h('p', {}, h('span', { class: 'p-badge' }, t(`rr.state.${s}`)), r.current ? null : h('span', { class: 'p-badge p-badge--muted' }, ` ${t('rr.notCurrent')}`)),
+      r.kitAssociationValid === false ? alertBox('warning', t('rr.kitAssociationInvalidTitle'), t('rr.kitAssociationInvalidBody')) : null,
       h('div', { class: 'p-grid' },
+        // D10 (final): exactly the five business identifiers.
         card(t('rr.identifiers'), dl([
-          [t('rr.col.order'), ltr(r.identifiers.orderId)], [t('rr.customerId'), ltr(r.identifiers.customerId)], [t('rr.col.kit'), ltr(r.identifiers.kitId)],
-          [t('rr.reportKit'), ltr(r.identifiers.reportKitId)], [t('rr.sampleId'), ltr(r.identifiers.sampleId)], [t('rr.partnerRef'), ltr(r.identifiers.partnerRef)], [t('rr.lisId'), ltr(r.identifiers.lisId)],
+          [t('rr.col.kit'), idOrPending(r.identifiers.kitId)], [t('rr.customerId'), idOrPending(r.identifiers.customerId)], [t('rr.col.order'), idOrPending(r.identifiers.orderId)],
+          [t('rr.partnerRef'), idOrPending(r.identifiers.partnerRef)], [t('rr.lisId'), idOrPending(r.identifiers.lisId)],
         ])),
         card(t('rr.patient'), dl([
           [t('rr.patientName'), `${r.patient.firstName} ${r.patient.lastName}`], [t('rr.birth'), ltr(r.patient.dateOfBirth)],

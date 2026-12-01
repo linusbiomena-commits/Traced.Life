@@ -25,7 +25,7 @@ Detailed staff-scanner steps: `docs/device-testing.md`. This checklist adds the 
 | 2 | Same, low light / glare / cracked screen protector | decodes or manual entry works | |
 | 3 | Printed customer QR (A4, home printer) | decodes | |
 | 4 | Sample label QR (50 × 30 mm) on a sample bag, curved surface | decodes | |
-| 5 | Sample label QR after handling (crease, moisture, cold chain) | decodes, or sample ID typed manually works | |
+| 5 | Kit label QR after handling (crease, moisture, cold chain) | decodes, or the Kit ID typed manually works | |
 | 6 | Non-TRACED QR / tracking ID typed | refused, no navigation | |
 | 7 | Camera permission denied / no camera | clear message; manual entry works | |
 | 8 | Arabic portal (RTL) | messages and layout correct | |
@@ -42,7 +42,7 @@ Labels are HTML pages printed through the browser with CSS page sizes (default 5
 | 1 | Direct thermal / thermal transfer label printer (e.g. the model Wareed uses), 50 × 30 mm media | one label per page, no scaling, no blank second page | | |
 | 2 | Browser print settings: margins none, scale 100%, headers/footers off | settings remembered per printer | | |
 | 3 | Printed QR module size and quiet zone | scans reliably at arm's length with every approved device | | |
-| 4 | Sample ID text `TRC-SA-MM/YY-XXXXX-SXX` | fully legible, not truncated, no patient data on the label | | |
+| 4 | Kit ID text `TRC-SA-00001` (D10 final: no Sample ID) | fully legible, not truncated, no patient data on the label | | |
 | 5 | Resolution 203 dpi vs 300 dpi | QR still scans at 203 dpi | | |
 | 6 | A4 label sheet on an office laser printer (fallback) | alignment within the label cells | | |
 | 7 | Durability: freezer/fridge, alcohol wipe, 7 days | QR and text readable | | |

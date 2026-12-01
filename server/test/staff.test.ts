@@ -3,6 +3,7 @@ import { createApp } from '../src/app.ts';
 import { loadConfig } from '../src/config.ts';
 import { randomBytes } from 'node:crypto';
 import { assignBranch, customerWithRegistration, decodeQrPng, getBinary, register, yearsAgo } from './helpers/registration.ts';
+import { linkTestKit } from './helpers/kits.ts';
 import { GOOD_PASSWORD, setupTestApp, TestClient, type TestEnv } from './helpers/test-app.ts';
 import { extractCustomerToken, newCustomerToken } from '../src/modules/qr/qr.service.ts';
 
@@ -40,11 +41,13 @@ const verify = (c: TestClient, sessionId: string, outcome: 'pending' | 'verified
 const collect = (c: TestClient, sessionId: string, view: { collectionInstructions: { id: string; checklist: { id: string }[] } }) =>
   c.post(`/staff/collection-sessions/${sessionId}/collect`, { instructionsId: view.collectionInstructions.id, checklist: view.collectionInstructions.checklist.map((i) => i.id) });
 
-/** Scans, verifies (dev) and returns the ready-to-collect view. */
-async function readyToCollect(staff: TestClient, text: string) {
+/** Scans, verifies (dev), links a received kit (D10: a sample needs the order's kit) and returns the ready-to-collect view. */
+async function readyToCollect(staff: TestClient, text: string, withKit = true) {
   const v = (await scan(staff, text)).body;
   expect(v.qrValid).toBe(true);
-  return (await verify(staff, v.collectionSessionId, 'verified')).body;
+  const ready = (await verify(staff, v.collectionSessionId, 'verified')).body;
+  if (withKit) ready.kit = await linkTestKit(t, staff, v.collectionSessionId);
+  return ready;
 }
 
 describe('staff authentication and authorisation', () => {
@@ -263,8 +266,11 @@ describe('sample collection confirmation', () => {
     const res = await collect(s.c, ready.collectionSessionId, ready);
     expect(res.status).toBe(200);
     expect(Object.keys(res.body.collection).sort()).toEqual(['branch', 'collectedAt', 'sample', 'status', 'trackingId']);
-    expect(Object.keys(res.body.collection.sample).sort()).toEqual(['id', 'sampleId']); // Phase 6: physical sample for the label
+    // D10: the sample carries the linked permanent Kit ID; no separate sample ID or sample QR exists.
+    expect(Object.keys(res.body.collection.sample).sort()).toEqual(['id', 'kitId']);
+    expect(res.body.collection.sample.kitId).toBe(ready.kit.kitId);
     expect(res.body.collection).toMatchObject({ trackingId: registration.trackingId, status: 'sample_collected' });
+    expect((await t.db.query('SELECT status FROM kits WHERE id = $1', [ready.kit.id])).rows[0]!.status).toBe('consumed');
 
     const sample = (await t.db.query(
       `SELECT s.registration_id, s.branch_id, s.collected_by, s.checklist, i.version, v.status AS verification, v.method
@@ -284,6 +290,20 @@ describe('sample collection confirmation', () => {
     expect(mine.statusHistory.at(-1).status).toBe('sample_collected');
     expect((await getBinary(t, c, `/me/registrations/${registration.id}/qr.png`)).status).toBe(404);
     expect((await c.post(`/me/registrations/${registration.id}/qr/regenerate`, {})).body.error.code).toBe('QR_LOCKED');
+  });
+
+  it('D10: refuses collection until a kit is linked to the order', async () => {
+    const { text, registration } = await registrationWithQr();
+    const s = await staffAt(['DEV-RUH-01']);
+    const ready = await readyToCollect(s.c, text, false);
+    const refused = await collect(s.c, ready.collectionSessionId, ready);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.code).toBe('KIT_REQUIRED');
+    expect((await t.db.query('SELECT count(*)::int AS n FROM samples WHERE registration_id = $1', [registration.id])).rows[0]!.n).toBe(0);
+    const kit = await linkTestKit(t, s.c, ready.collectionSessionId);
+    const ok = await collect(s.c, ready.collectionSessionId, ready);
+    expect(ok.status).toBe(200);
+    expect(ok.body.collection.sample.kitId).toBe(kit.kitId);
   });
 
   it('requires the complete checklist of the current instructions', async () => {
@@ -312,7 +332,7 @@ describe('sample collection confirmation', () => {
     const s1 = await staffAt(['DEV-RUH-01']);
     const s2 = await staffAt(['DEV-RUH-01']);
     const r1 = await readyToCollect(s1.c, text);
-    const r2 = await readyToCollect(s2.c, text);
+    const r2 = await readyToCollect(s2.c, text, false); // one active kit per order: linked through s1's session
     const results = await Promise.all([
       ...Array.from({ length: 4 }, () => collect(s1.c, r1.collectionSessionId, r1)),
       ...Array.from({ length: 4 }, () => collect(s2.c, r2.collectionSessionId, r2)),
@@ -372,6 +392,7 @@ describe('collection history and dashboard', () => {
       const r = await registrationWithQr({ branchId: branch['DEV-JED-01'], patient: { firstName: ['Canaryone', 'Canarytwo', 'Canarythree'][i]!, lastName: 'Secretname', dateOfBirth: yearsAgo(30 + i), gender: i % 2 ? 'male' : 'female' }, relationship: 'authorized_dependent' });
       const v = (await scan(s.c, r.text, branch['DEV-JED-01'])).body;
       const ready = (await verify(s.c, v.collectionSessionId, 'verified')).body;
+      await linkTestKit(t, s.c, v.collectionSessionId);
       expect((await collect(s.c, v.collectionSessionId, ready)).status).toBe(200);
       regs.push(r);
     }
@@ -413,7 +434,10 @@ describe('privacy sweep across all staff responses', () => {
     bodies.push((await s.c.get(`/staff/collection-sessions/${v.body.collectionSessionId}`)).body);
     bodies.push((await collect(s.c, v.body.collectionSessionId, v.body)).body); // error: not verified
     const ready = await verify(s.c, v.body.collectionSessionId, 'verified'); bodies.push(ready.body);
-    bodies.push((await collect(s.c, v.body.collectionSessionId, ready.body)).body);
+    await linkTestKit(t, s.c, v.body.collectionSessionId);
+    const collected = await collect(s.c, v.body.collectionSessionId, ready.body);
+    expect(collected.status).toBe(200);
+    bodies.push(collected.body);
     bodies.push((await scan(s.c, r.text)).body); // already collected
     bodies.push((await scan(s.c, r.text, branch['DEV-JED-01'])).body); // error: branch
     bodies.push((await s.c.get('/staff/history')).body);

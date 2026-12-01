@@ -25,13 +25,13 @@ export async function kitDetails(db: Queryable, session: SessionInfo, kitId: str
   const links = (await db.query<{ registration_id: string; assigned_at: Date; released_at: Date | null; release_reason: string | null; replaces_assignment_id: string | null; assigned_by: string | null }>(
     `SELECT a.registration_id, a.assigned_at, a.released_at, a.release_reason, a.replaces_assignment_id::text, u.email AS assigned_by
        FROM kit_assignments a LEFT JOIN users u ON u.id = a.assigned_by WHERE a.kit_id = $1 ORDER BY a.id DESC`, [kitId])).rows;
-  const samples = (await db.query<{ id: string; registration_id: string; sample_code: string; sample_type: string; status: string; collected_at: Date; collection_mode: string;
+  const samples = (await db.query<{ id: string; registration_id: string; sample_type: string; status: string; collected_at: Date; collection_mode: string;
     collection_area: string | null; collected_by: string | null; branch_code: string; branch_en: string; lab_code: string | null; lab_name: string | null; lis_id: string | null }>(
-    `SELECT s.id, s.registration_id, s.sample_code, s.sample_type, s.status, s.collected_at, s.collection_mode, s.collection_area, u.email AS collected_by,
+    `SELECT s.id, s.registration_id, s.sample_type, s.status, s.collected_at, s.collection_mode, s.collection_area, u.email AS collected_by,
             b.code AS branch_code, b.name_en AS branch_en, l.code AS lab_code, l.name AS lab_name,
             (SELECT la.lis_id FROM lab_accessions la WHERE la.sample_id = s.id AND la.superseded_at IS NULL LIMIT 1) AS lis_id
        FROM samples s JOIN collection_branches b ON b.id = s.branch_id LEFT JOIN users u ON u.id = s.collected_by LEFT JOIN laboratories l ON l.id = s.laboratory_id
-      WHERE s.kit_ref = $1 ORDER BY s.sample_seq`, [kitId])).rows;
+      WHERE s.kit_ref = $1 ORDER BY s.collected_at, s.id`, [kitId])).rows;
   const regIds = [...new Set([...links.map((l) => l.registration_id), ...samples.map((s) => s.registration_id)])];
 
   const orders = [];
@@ -53,7 +53,7 @@ export async function kitDetails(db: Queryable, session: SessionInfo, kitId: str
     const link = links.find((l) => l.registration_id === regId);
     orders.push({
       registrationId: regId,
-      identifiers: { kitId: kitCode, customerId: r.customer_code, orderId: r.tracking_id, partnerId: ind.identifiers.partnerRef, lisId: ind.identifiers.lisId, trackingId: r.tracking_id },
+      identifiers: { kitId: kitCode, customerId: r.customer_code, orderId: r.tracking_id, partnerId: ind.identifiers.partnerRef, lisId: ind.identifiers.lisId },
       product: r.product, orderStatus: r.status, orderedAt: iso(r.created_at), collectionMethod: r.collection_method,
       partner: r.partner_code ? { code: r.partner_code, name: r.partner_en } : null, branch: { code: r.branch_code, name: r.branch_en },
       link: link ? { assignedAt: iso(link.assigned_at), assignedBy: link.assigned_by, releasedAt: iso(link.released_at), releaseReason: link.release_reason, replacesEarlierLink: Boolean(link.replaces_assignment_id) } : null,
@@ -86,7 +86,7 @@ export async function kitDetails(db: Queryable, session: SessionInfo, kitId: str
          LEFT JOIN users qa ON qa.id = rv.qa_by LEFT JOIN users rl ON rl.id = rv.released_by
         WHERE rf.sample_id = $1 ORDER BY rf.version DESC`, [s.id])).rows;
     sampleOut.push({
-      id: s.id, sampleId: s.sample_code, sampleType: s.sample_type, status: s.status, collectedAt: iso(s.collected_at), collectionMode: s.collection_mode,
+      id: s.id, sampleType: s.sample_type, status: s.status, collectedAt: iso(s.collected_at), collectionMode: s.collection_mode,
       collectionArea: s.collection_area, collectedBy: s.collected_by, branch: { code: s.branch_code, name: s.branch_en },
       laboratory: s.lab_code ? { code: s.lab_code, name: s.lab_name } : null, lisId: s.lis_id,
       receipt: receipt ? { at: iso(receipt.occurred_at), condition: receipt.condition, by: receipt.email } : null,
@@ -108,11 +108,11 @@ export async function kitDetails(db: Queryable, session: SessionInfo, kitId: str
     tl.push({ at: iso(e.occurred_at), kind: 'kit', event: e.event_type, from: e.from_status, to: e.to_status, by: e.email, role: e.actor_role, reason: e.reason, ref: kitCode });
   }
   if (sampleIds.length) {
-    for (const e of (await db.query<{ occurred_at: Date; event_type: string; from_status: string | null; to_status: string; email: string | null; actor_role: string; remarks: string | null; reason_category: string | null; sample_code: string; location_type: string }>(
-      `SELECT e.occurred_at, e.event_type, e.from_status, e.to_status, u.email, e.actor_role, e.remarks, e.reason_category, s.sample_code, e.location_type
+    for (const e of (await db.query<{ occurred_at: Date; event_type: string; from_status: string | null; to_status: string; email: string | null; actor_role: string; remarks: string | null; reason_category: string | null; location_type: string }>(
+      `SELECT e.occurred_at, e.event_type, e.from_status, e.to_status, u.email, e.actor_role, e.remarks, e.reason_category, e.location_type
          FROM custody_events e JOIN samples s ON s.id = e.sample_id LEFT JOIN users u ON u.id = e.recorded_by WHERE e.sample_id = ANY($1::uuid[]) ORDER BY e.id`, [sampleIds])).rows) {
       tl.push({ at: iso(e.occurred_at), kind: 'custody', event: e.event_type === 'correction' ? 'correction' : e.to_status, from: e.from_status, to: e.to_status, by: e.email, role: e.actor_role,
-        reason: e.reason_category ?? e.remarks, ref: `${e.sample_code} · ${e.location_type}` });
+        reason: e.reason_category ?? e.remarks, ref: `${kitCode} · ${e.location_type}` });
     }
   }
   if (reportIds.length) {

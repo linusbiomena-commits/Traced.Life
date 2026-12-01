@@ -6,10 +6,9 @@ import { audit, auditSafe } from '../audit/audit.service.ts';
 import { customerTokenHmac, extractCustomerToken } from '../qr/qr.service.ts';
 import { ageParts, riyadhToday } from '../registrations/rules.ts';
 import { currentInstructions, type CollectionInstructions } from './instructions.ts';
-import { allocateSampleCode, recordInitialCustody } from '../custody/custody.service.ts';
-import { issueSampleQr } from '../custody/sample-qr.ts';
+import { recordInitialCustody } from '../custody/custody.service.ts';
 import { CHECK_ERRORS, orderChecks, type OrderChecks } from '../consents/pack.ts';
-import { consumeKitForSample } from '../identifiers/kit-link.ts';
+import { activeKit, consumeKit } from '../identifiers/kit-link.ts';
 import { guardianVerification } from '../operations/operations.service.ts';
 
 // Sample collection by staff. PRIVACY: everything returned to staff is produced by the
@@ -248,7 +247,7 @@ export async function recordDevVerification(deps: Deps, staff: SessionInfo, sess
  */
 export async function confirmCollection(
   deps: Deps, staff: SessionInfo, sessionId: string, input: { instructionsId: string; checklist: string[]; collectionArea?: 'back_of_head' | 'other'; collectionAreaNote?: string }, meta: AuditMeta,
-): Promise<{ trackingId: string; status: 'sample_collected'; collectedAt: string; branch: BranchView; sample: { id: string; sampleId: string } }> {
+): Promise<{ trackingId: string; status: 'sample_collected'; collectedAt: string; branch: BranchView; sample: { id: string; kitId: string } }> {
   try {
     return await withTx(deps.db, async (tx) => {
       const s0 = await ownSession(tx, staff.userId, sessionId);
@@ -307,22 +306,22 @@ export async function confirmCollection(
         throw new AppError(422, 'CHECKLIST_INCOMPLETE', 'Complete every item on the collection checklist.', { required });
       }
 
-      // Phase 6: the physical sample gets its ID (tracking ID + -SXX, allocated under the
-      // registration lock), its own QR token and its initial custody event, in this transaction.
-      const code = await allocateSampleCode(tx, reg.id, reg.tracking_id);
+      // D10 (final, 1 Dec 2026): the permanent Kit ID is the sample's only physical identifier. A sample can only be
+      // recorded with the order's linked kit; no separate sample ID or sample QR is generated. The kit is consumed
+      // (never reused) in this transaction.
+      const kit = await activeKit(tx, reg.id);
+      if (!kit) throw new AppError(409, 'KIT_REQUIRED', 'Scan the permanent kit QR to link the kit to this order before collecting the sample.');
       const sample = await tx.query<{ id: string; collected_at: Date }>(
-        `INSERT INTO samples (registration_id, branch_id, collected_by, collection_session_id, identity_verification_id, instructions_id, checklist, sample_seq, sample_code, collection_area, collection_area_note)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id, collected_at`,
-        [reg.id, s.branch_id, staff.userId, s.id, verification.id, instructions.id, JSON.stringify(given), code.seq, code.code, input.collectionArea ?? null,
+        `INSERT INTO samples (registration_id, branch_id, collected_by, collection_session_id, identity_verification_id, instructions_id, checklist, kit_ref, collection_area, collection_area_note)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id, collected_at`,
+        [reg.id, s.branch_id, staff.userId, s.id, verification.id, instructions.id, JSON.stringify(given), kit.kit_id, input.collectionArea ?? null,
           input.collectionArea === 'other' ? input.collectionAreaNote!.trim().slice(0, 200) : null],
       );
       const sampleRowId = sample.rows[0]!.id;
-      // Package 2C: the order's linked kit goes with this sample and is consumed (never reused).
-      await consumeKitForSample(tx, reg.id, sampleRowId, staff.userId, meta.actorRole);
+      await consumeKit(tx, kit, staff.userId, meta.actorRole);
       if (reg.collection_method === 'wareed_home') {
         await tx.query(`INSERT INTO home_visit_events (registration_id, status, actor_user_id, actor_role) VALUES ($1, 'completed', $2, 'collection_staff')`, [reg.id, staff.userId]);
       }
-      await issueSampleQr(tx, deps, sampleRowId, staff.userId);
       await recordInitialCustody(tx, { id: sampleRowId, registrationId: reg.id, branchId: s.branch_id }, staff.userId);
       await tx.query(`UPDATE registrations SET status = 'sample_collected' WHERE id = $1`, [reg.id]);
       await tx.query(
@@ -335,13 +334,13 @@ export async function confirmCollection(
       await tx.query('UPDATE collection_sessions SET completed_at = now() WHERE id = $1', [s.id]);
       await audit(tx, {
         ...meta, action: 'sample.collected', outcome: 'success', targetType: 'registration', targetId: reg.id,
-        metadata: { trackingId: reg.tracking_id, sampleId: code.code, branchId: s.branch_id, collectionSessionId: s.id, instructionsVersion: instructions.version, identityMethod: verification.method },
+        metadata: { trackingId: reg.tracking_id, kitId: kit.kit_code, branchId: s.branch_id, collectionSessionId: s.id, instructionsVersion: instructions.version, identityMethod: verification.method },
       });
       const branch = (await tx.query<{ id: string; name_en: string; name_ar: string; city_en: string; city_ar: string }>(
         'SELECT id, name_en, name_ar, city_en, city_ar FROM collection_branches WHERE id = $1', [s.branch_id])).rows[0]!;
       return {
         trackingId: reg.tracking_id, status: 'sample_collected' as const, collectedAt: sample.rows[0]!.collected_at.toISOString(), branch: branchView(branch),
-        sample: { id: sampleRowId, sampleId: code.code },
+        sample: { id: sampleRowId, kitId: kit.kit_code },
       };
     });
   } catch (err) {

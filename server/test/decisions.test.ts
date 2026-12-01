@@ -85,7 +85,9 @@ describe('patient corrections', () => {
     await t.db.query(`UPDATE registrations SET status = 'sample_collected' WHERE id = $1`, [first.body.registration.id]);
     const second = await register(me.c, { relationship: 'self', patient: { firstName: 'Omer', lastName: 'Saleh', dateOfBirth: yearsAgo(30), gender: 'male' } });
     expect(second.status).toBe(409);
-    expect(second.body.error.code).toBe('PATIENT_LOCKED');
+    // P0 fix (1 Dec 2026): a new registration gets the specific code naming the differing field; still never modified.
+    expect(second.body.error).toMatchObject({ code: 'PATIENT_DETAILS_DIFFER', details: { fields: ['firstName'] } });
+    expect((await t.db.query(`SELECT first_name FROM patients WHERE account_user_id = $1 AND relationship = 'self'`, [me.userId])).rows[0]!.first_name).toBe('Omar');
   });
 
   it('corrections are validated (a child cannot become 18+) and only the owner can correct', async () => {

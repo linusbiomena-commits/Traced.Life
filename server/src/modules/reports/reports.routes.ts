@@ -25,8 +25,8 @@ const enabled = (deps: Deps) => {
 };
 
 const uploadBody = z.strictObject({
-  sampleId: uuid,
-  confirmKitId: z.string().trim().min(4).max(300), // K4: typed Kit ID / sample ID, or the scanned permanent kit label
+  sampleRecordId: uuid, // internal record reference of the sample (not a business identifier)
+  confirmKitId: z.string().trim().min(4).max(300), // K4: the scanned permanent kit label or the Kit ID typed from it
   labTestId: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9-]{3,39}$/),
   reportDate: z.iso.date(),
   physicianReviewRequired: z.boolean().nullable(),
@@ -54,7 +54,7 @@ export function labReportRoutes(deps: Deps) {
     const body = await parseBody(c, uploadBody);
     await enforceRateLimit(deps.db, { key: `report_upload:user:${c.get('session')!.userId}`, limit: 30, windowSeconds: 3600 });
     // K1: only a sample routed to one of the operator's laboratories (others look unknown).
-    await assertLabAccess(deps.db, c.get('session')!.userId, { id: body.sampleId });
+    await assertLabAccess(deps.db, c.get('session')!.userId, { id: body.sampleRecordId });
     return c.json(await createUpload(deps, c.get('session')!, body, actorFrom(c)), 201);
   });
 
@@ -90,14 +90,14 @@ export function labReportRoutes(deps: Deps) {
 }
 
 /** Administrator view: status and metadata only. No route here returns or opens a report file. */
-function adminView(r: ReportRow & { sample_code?: string; tracking_id?: string; uploader_email?: string }) {
+function adminView(r: ReportRow & { tracking_id?: string; uploader_email?: string }) {
   return {
-    ...labReportView(r), sampleId: r.sample_code ?? null, trackingId: r.tracking_id ?? null, kitId: r.kit_id, sha256: r.sha256,
+    ...labReportView(r), trackingId: r.tracking_id ?? null, kitId: r.kit_id, sha256: r.sha256,
     storedBytes: r.stored_bytes, scanEngine: r.scan_engine, scannedAt: iso(r.scanned_at), processing: r.processing, replaceReason: r.replace_reason,
     uploadedBy: r.uploader_email ?? null, statusChangedAt: iso(r.status_changed_at), revokeReason: r.revoke_reason,
   };
 }
-const ADMIN_SELECT = `SELECT rf.*, rf.report_date::text AS report_date, s.sample_code, r.tracking_id, u.email AS uploader_email
+const ADMIN_SELECT = `SELECT rf.*, rf.report_date::text AS report_date, r.tracking_id, u.email AS uploader_email
   FROM report_files rf JOIN samples s ON s.id = rf.sample_id JOIN registrations r ON r.id = rf.registration_id JOIN users u ON u.id = rf.uploaded_by`;
 
 export function adminLabReportRoutes(deps: Deps) {
@@ -106,10 +106,10 @@ export function adminLabReportRoutes(deps: Deps) {
 
   r.get('/lab-reports', view, async (c) => {
     enabled(deps);
-    const q = check(z.strictObject({ status: z.enum(REPORT_STATUSES).optional(), sampleId: z.string().trim().max(40).optional() }), c.req.query());
+    const q = check(z.strictObject({ status: z.enum(REPORT_STATUSES).optional(), q: z.string().trim().max(40).optional() }), c.req.query());
     const { rows } = await deps.db.query(
-      `${ADMIN_SELECT} WHERE ($1::text IS NULL OR rf.status = $1) AND ($2::text IS NULL OR s.sample_code = upper($2))
-        ORDER BY rf.uploaded_at DESC LIMIT 200`, [q.status ?? null, q.sampleId ?? null]);
+      `${ADMIN_SELECT} WHERE ($1::text IS NULL OR rf.status = $1) AND ($2::text IS NULL OR rf.kit_id = upper($2) OR r.tracking_id = upper($2))
+        ORDER BY rf.uploaded_at DESC LIMIT 200`, [q.status ?? null, q.q ?? null]);
     const counts = (await deps.db.query<{ status: string; n: number }>('SELECT status, count(*)::int AS n FROM report_files GROUP BY status')).rows;
     const states = await reviewStates(deps.db, rows.map((x) => x.id as string));
     return c.json({ items: rows.map((x) => ({ ...adminView(x), reviewState: states[x.id as string] ?? null })), counts: Object.fromEntries(counts.map((x) => [x.status, x.n])) });

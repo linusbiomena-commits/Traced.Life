@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-12-01 morning Riyadh. K1 + K2 + K3 DEPLOYED to the restricted pilot (backend `traced-api:c2222e1`, website `dpl_B2WYCfnvYTBNB1hWTJWE7UkscC3R`, `traced_preview` 0001–0023, production 0001–0011 untouched). **K4 committed (`581d5d5`) and pushed, NOT deployed**, plus a UAT-seed fix and the UAT guide (docs commit after it). The OCI session expired, so the next steps wait for the owner's Oracle sign-in (see *Exact next action*).
+**Last updated:** 2026-12-01 afternoon Riyadh. Pilot: backend `traced-api:c2222e1` (K3; K4 was switched on briefly and rolled back), website `dpl_B2WYCfnvYTBNB1hWTJWE7UkscC3R`, `traced_preview` 0001–0023, production 0001–0011 untouched. **Committed, not deployed:** K4 + five-identifier correction (migration 0024) + P0 registration fix. **STOPPED at the owner's deployment-approval checkpoint.**
 
 | Item | State |
 |---|---|
@@ -56,22 +56,13 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
-**1 Dec (morning): K4 + UAT preparation done locally; everything below needs the owner's Oracle sign-in.** Pilot now: backend `traced-api:c2222e1`, website `dpl_B2WYCfnvYTBNB1hWTJWE7UkscC3R`. Rollback: `vm_23_preview_set_ref.sh f3ade3a` + Vercel `dpl_7aU2KSwkbhEeo4Wei6FjRD2j16x8` (K2), or `c2222e1` + `dpl_B2WYCfnvYTBNB1hWTJWE7UkscC3R` after K4 is deployed.
+**1 Dec (afternoon): WAITING FOR THE OWNER'S EXPLICIT DEPLOYMENT APPROVAL.** Everything is local, committed and pushed. Do **not** deploy, migrate or run the UAT seed without that approval (Oracle sign-in is not approval).
 
-1. Owner signs in: `& "C:\Users\muzza\oci-cli-venv\Scripts\oci.exe" session authenticate --region me-riyadh-1 --profile-name TRACED`. Then `V=<vault OCID>` (`source deploy/oci/lib.sh; vault_id`).
-2. **K3 leftover:** `deploy/oci/vmrun.sh vm/vm_28_phase9_journey.sh $V` (expect 21/21).
-3. **K4 deployment** (no migration; `<K4>` = the latest pushed commit, which contains `581d5d5` and the UAT-seed fix):
-   - `deploy/oci/vmrun.sh vm/vm_22_preview_backup.sh` (backup first)
-   - `deploy/oci/vmrun.sh vm/vm_02_migrate.sh $V <K4> traced_preview` (expect 0 applied, 23 present)
-   - `deploy/oci/vmrun.sh vm/vm_23_preview_set_ref.sh <K4>`
-   - upload `deploy/oci/e2e/preview-journey.mjs` and `phase9-registration-journey.mjs` to `traced-db-backups/ops/`, then `vm_13_e2e.sh $V` (expect 183/183) and `vm_28_phase9_journey.sh $V` (21/21)
-   - website: `npx vercel deploy --prod --yes --scope linus-bio-mena > <file>` (do not pipe to tail); confirm the pilot gate still answers 401 on portals and `/api/v1`
-   - `vm_27_pilot_flags.sh` (read-only flags check), `vm_31_report_metrics.sh`
-4. **UAT seed (once):** upload `deploy/oci/e2e/uat-seed.mjs` to `ops/`, then `deploy/oci/vmrun.sh vm/vm_38_uat_seed.sh $V`. Record the printed identifiers in the UAT guide. Any FAIL: stop and restore the step-3 backup before a rerun (the wrapper refuses a second run).
-5. `vm_30_report_store_backup.sh` to confirm the nightly backup and report-store restore after K4.
-6. **Owner UAT:** `docs/milestone-k/uat-guide.md` (passwords via `vm_18_captured_link.sh`; never in chat or Git). Afterwards deactivate `uat-seed-admin`.
-
-Local evidence: backend 434/434, browser 33/33, local UAT seed dry run 105 OK / 0 FAIL. After the dry run, Scenario D's QA approval moved to the seed-only reviewer: otherwise `uat-reviewer` (QA approver) could not release D under D6. That change was syntax-checked only, and the seed checks it itself (`uat-reviewer is not blocked…`). Open decisions: D3, D11 (DECISIONS → Unresolved).
+- What is ready: K4 (`581d5d5`), five-identifier correction (D10 final; `docs/milestone-k/five-identifiers.md`, migration `0024_five_identifiers.sql`), P0 registration fix (`docs/milestone-k/p0-registration-fix.md`), UAT seed with scenarios A, A2, B, C1, C2, D, E (`docs/milestone-k/uat-guide.md`).
+- Local evidence: backend 445/445, browser 33/33, UAT dry run 124 OK / 0 failed, Scenario D released by `uat-reviewer` (local).
+- **Deployment and rollback plan:** `docs/milestone-k/deployment-plan-five-identifiers.md`. Key points: (1) `vm_40` read-only inventory, (2) `vm_22` backup = rollback point, (3) `vm_02 <vault> <APP> traced_preview` applies 0024, (4) `vm_23 <APP>`, journeys `vm_13` + `vm_28`, Vercel, gate, `vm_27`/`vm_31`/`vm_30`, (5) UAT seed `vm_38` **in a different clock hour from `vm_13`** (account-setup limit 20/IP/hour; K4 makes internal containers one IP; `vm_39` shows counters). 0024 drops columns: rollback = restore the pre-0024 backup into a NEW database with `vm_41` and switch with approval — switching the image back alone is NOT a rollback.
+- Morning facts: `vm_22` backup `db/preview/traced_preview-20261201T035658Z.dump.gpg` (861 KB); image `traced-api:78c394f` built on the server (unused); `vm_40` inventory did not complete (session expired) — rerun first.
+- Open decisions: D3, D11; physical label/scanner tests; real-inbox tests; approvals register.
 
 ### Earlier entries
 

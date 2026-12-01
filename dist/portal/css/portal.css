@@ -185,6 +185,10 @@ fieldset[aria-invalid="true"] .p-choice { border-color: var(--color-error); }
 .p-alert--error { background: var(--color-error-bg); border-color: var(--color-error-line); color: var(--color-dark-secondary); }
 .p-alert--success { background: var(--color-success-bg); border-color: var(--color-primary); }
 .p-alert--info { background: var(--color-light); border-color: var(--color-line); }
+/* Review and Submit information note (neutral, never an error or warning). */
+.p-reg-note { margin-top: 1.25rem; }
+.p-reg-note > svg { flex: 0 0 auto; width: 1.25rem; height: 1.25rem; margin-top: .125rem; color: var(--color-dark-secondary); }
+.p-reg-note p { margin: .25rem 0 0; }
 .p-alert--warning { background: #fdf6ea; border-color: var(--color-tertiary-70); }
 .p-alert__title { font-weight: 500; display: block; margin-bottom: .125rem; }
 .p-alert ul { margin: .375rem 0 0; padding-inline-start: 1.25rem; }

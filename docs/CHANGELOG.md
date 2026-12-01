@@ -1,5 +1,11 @@
 # TRACED: Changelog
 
+## 2026-12-01: Five-identifier correction (D10 final) + P0 registration fix (local; deployment awaits approval)
+- Exactly five business identifiers. Sample ID and sample QR removed: generation, `samples.sample_code`/`sample_seq`/interim `kit_id` (migration 0024; old values archived read-only in `sample_legacy_refs`; kit-less historical samples quarantined, no invented Kit IDs), sample label pages/endpoints, API fields (`sampleId` → `kitId`; upload `sampleRecordId`), search (Kit ID or Order ID), exports (`current_kit_id`). Collection requires a permanent kit. Reports must be filed under the sample's Kit ID (approval and release refused otherwise). Recollection: same Order ID, new Kit ID.
+- P0: a returning customer's new registration was refused with the collected-sample message although nothing changed (strict comparison against the reused "Myself" record; pilot birth-month form vs stored full date; letter case). Same-person details now never modify the record; a real difference after collection gives `PATIENT_DETAILS_DIFFER` naming the fields. Neutral "Important information" note above Submit (EN/AR).
+- Test-harness fix: cluster-wide role setup serialised (pre-existing parallel race). UAT seed: scenarios A2 (returning customer) and E (rejected kit + replacement kit). Backend 445/445, browser 33/33, UAT dry run 124 OK / 0 failed + Scenario D released by `uat-reviewer` locally.
+- Morning: K4 backend was switched on the pilot (`78c394f`) and rolled back to `c2222e1` at the owner's request; pilot DB unchanged (0001–0023).
+
 ## 2026-12-01: K4 (local; deployment waits for the owner's Oracle sign-in)
 - Laboratory confirms the Kit ID from the physical label (scan the kit QR or type it; paste blocked). Client IP: without the proxy secret only the socket peer is used. Super-admin MFA reset needs a fresh authenticator code. Every report file part read is audited. Commit `581d5d5`; backend 434/434, browser 33/33.
 - UAT seed: Scenario D is QA-approved by the seed-only reviewer so the owner's `uat-reviewer` can release it under D6 (found while writing the UAT guide). UAT guide `docs/milestone-k/uat-guide.md`.

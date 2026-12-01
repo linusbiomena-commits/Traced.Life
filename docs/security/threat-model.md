@@ -8,7 +8,7 @@ Method: assets → actors → trust boundaries → STRIDE per component → cont
 |---|---|
 | Patient identity (name, date of birth, gender) and guardian contact (name, email, phone) | Health-related personal data under Saudi PDPL; children are the main patients |
 | Customer QR token (`c1_`) | Bearer credential: whoever holds it can present the registration for collection |
-| Sample QR token (`s1_`) and sample ID | Identifies a physical sample; scanning never changes custody by itself |
+| Kit QR token (`k1_`) and Kit ID (D10 final: the sample QR and Sample ID are retired) | Identifies the physical kit and its sample; scanning never changes custody by itself |
 | Chain-of-custody records, consent records, audit log | Evidence; must be complete and unaltered |
 | Sessions, passwords, MFA secrets, recovery codes | Account takeover |
 | Keys: `TOKEN_HMAC_KEY`, `DATA_ENCRYPTION_KEY`, `AUDIT_CHECKPOINT_KEY`, Resend key, DB credentials | Compromise of any defeats a control layer |

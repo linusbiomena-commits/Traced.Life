@@ -16,7 +16,7 @@ export default async function render({ app, session }) {
   const perms = session?.permissions ?? [];
   const params = new URLSearchParams(location.search);
   const status = select([['', t('admin.filter.any')], ...STATUSES.map((s) => [s, t(`report.status.${s}`)])], params.get('status') || '');
-  const sampleId = input({ dir: 'ltr', autocomplete: 'off', placeholder: 'TRC-SA-…' });
+  const q = input({ dir: 'ltr', autocomplete: 'off', maxlength: 40, placeholder: t('search.kitOrOrder') });
   const counts = h('div', { class: 'p-grid p-grid--stats' });
   const storage = h('div', {});
   const list = h('div', {}, loading());
@@ -66,12 +66,12 @@ export default async function render({ app, session }) {
   async function run() {
     mount(list, loading());
     try {
-      const res = await api('GET', `/admin/lab-reports${qs({ status: status.value, sampleId: sampleId.value.trim() })}`);
+      const res = await api('GET', `/admin/lab-reports${qs({ status: status.value, q: q.value.trim() })}`);
       mount(counts, STATUSES.map((s) => h('div', { class: 'p-card p-stat' }, h('p', { class: 'p-stat__value' }, String(res.counts[s] ?? 0)), h('p', { class: 'p-muted p-small' }, t(`report.status.${s}`)))));
       mount(list, table(
-        [t('admin.col.time'), t('report.sampleId'), t('report.version'), t('admin.col.status'), t('report.scan'), t('report.privacy'), t('report.labTestId'), t('report.reportDate'), t('report.size'), t('report.uploadedBy'), t('report.actions')],
+        [t('admin.col.time'), t('m4.kitId'), t('admin.col.trackingId'), t('report.version'), t('admin.col.status'), t('report.scan'), t('report.privacy'), t('report.labTestId'), t('report.reportDate'), t('report.size'), t('report.uploadedBy'), t('report.actions')],
         res.items.map((r) => [
-          when(r.uploadedAt), ltr(r.sampleId), String(r.version), t(`report.status.${r.status}`),
+          when(r.uploadedAt), ltr(r.kitId), ltr(r.trackingId), String(r.version), t(`report.status.${r.status}`),
           t(`report.scan.${r.scanStatus}`), h('span', {}, t(`report.privacy.${r.privacyStatus}`), r.reasonCodes.length ? h('br') : null, r.reasonCodes.length ? h('span', { class: 'p-small p-muted' }, reasonText(r.reasonCodes)) : null),
           ltr(r.labTestId), r.reportDate || '–', mb(r.sizeBytes), ltr(r.uploadedBy), actions(r),
         ]), { caption: t('report.adminTitle') }));
@@ -89,7 +89,7 @@ export default async function render({ app, session }) {
     }
   }
 
-  const filters = h('form', { class: 'p-filter-grid', novalidate: true }, control(t('admin.col.status'), status), control(t('report.sampleId'), sampleId),
+  const filters = h('form', { class: 'p-filter-grid', novalidate: true }, control(t('admin.col.status'), status), control(t('admin.search.label'), q),
     h('div', { class: 'p-actions' }, h('button', { type: 'submit', class: 'p-btn p-btn--ghost' }, t('admin.filter.apply'))));
   filters.addEventListener('submit', (e) => {
     e.preventDefault();

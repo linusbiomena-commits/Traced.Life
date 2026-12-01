@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { linkTestKit } from './helpers/kits.ts';
 import { assignBranch, customerWithRegistration, decodeQrPng, getBinary } from './helpers/registration.ts';
 import { setupTestApp, totpCode, type TestClient, type TestEnv } from './helpers/test-app.ts';
 
@@ -38,13 +39,13 @@ describe('application running as traced_app', () => {
     const text = decodeQrPng((await getBinary(t, cust.c, `/me/registrations/${cust.registration.id}/qr.png`)).body)!;
     const v = (await staff.c.post('/staff/qr/validate', { code: text, branchId })).body;
     const ready = (await staff.c.post(`/staff/collection-sessions/${v.collectionSessionId}/identity/dev`, { outcome: 'verified' })).body;
+    const kit = await linkTestKit(t, staff.c, v.collectionSessionId); // D10: the permanent kit QR is the sample's only physical code
     const collected = await staff.c.post(`/staff/collection-sessions/${v.collectionSessionId}/collect`, {
       instructionsId: ready.collectionInstructions.id, checklist: ready.collectionInstructions.checklist.map((i: { id: string }) => i.id),
     });
     expect(collected.status).toBe(200);
-    const sampleRowId = collected.body.collection.sample.id;
-    expect((await staff.c.post(`/staff/samples/${sampleRowId}/label-print`, { size: '50x30' })).status).toBe(200);
-    const code = decodeQrPng((await getBinary(t, staff.c, `/staff/samples/${sampleRowId}/qr.png`)).body)!;
+    expect(collected.body.collection.sample.kitId).toBe(kit.kitId);
+    const code = kit.qr;
     expect((await act(staff.c, 'staff', code, 'package', 'collected')).status).toBe(200);
     expect((await act(staff.c, 'staff', code, 'ready_for_dispatch', 'packaged')).status).toBe(200);
     expect((await act(staff.c, 'staff', code, 'dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'TEST-1' })).status).toBe(200);
@@ -65,7 +66,7 @@ describe('application running as traced_app', () => {
 
 describe('PostgreSQL refuses everything outside the grants', () => {
   it('no UPDATE, DELETE or TRUNCATE on evidence tables', async () => {
-    for (const table of ['audit_logs', 'custody_events', 'consent_records', 'registration_status_history', 'identity_verifications', 'sample_label_prints', 'audit_checkpoints', 'audit_verifications', 'recollection_authorizations', 'registration_branch_transfers', 'patient_revisions']) {
+    for (const table of ['audit_logs', 'custody_events', 'consent_records', 'registration_status_history', 'identity_verifications', 'sample_label_prints', 'audit_checkpoints', 'audit_verifications', 'recollection_authorizations', 'registration_branch_transfers', 'patient_revisions', 'sample_legacy_refs']) {
       const col = (await t.db.query<{ c: string }>(`SELECT column_name AS c FROM information_schema.columns WHERE table_name = $1 AND is_identity = 'NO' AND is_generated = 'NEVER' ORDER BY ordinal_position LIMIT 1`, [table])).rows[0]!.c;
       await denied(t.appDb.query(`UPDATE ${table} SET ${col} = ${col} WHERE false`));
       await denied(t.appDb.query(`DELETE FROM ${table} WHERE false`));
@@ -82,6 +83,9 @@ describe('PostgreSQL refuses everything outside the grants', () => {
     await denied(t.appDb.query(`INSERT INTO role_permissions (role_key, permission_key) VALUES ('auditor', 'admin.manage')`));
     await denied(t.appDb.query('DELETE FROM users WHERE false'));
     await denied(t.appDb.query('DELETE FROM registrations WHERE false'));
+    // D10: the retired Sample IDs are archived with no application grant at all (never read, searched or issued).
+    await denied(t.appDb.query('SELECT * FROM sample_legacy_refs LIMIT 1'));
+    await denied(t.appDb.query(`INSERT INTO sample_legacy_refs (sample_id, legacy_sample_code, legacy_sample_seq) VALUES (gen_random_uuid(), 'x', 1)`));
   });
 
   it('cannot create roles or read other databases’ settings that need superuser', async () => {

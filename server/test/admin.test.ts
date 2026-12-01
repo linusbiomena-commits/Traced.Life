@@ -5,6 +5,7 @@ import { riyadhToday } from '../src/modules/registrations/rules.ts';
 import { assertNotLastSuperAdmin } from '../src/modules/admin/staff.routes.ts';
 import type { RoleKey } from '../src/modules/rbac/catalogue.ts';
 import { extractCustomerToken } from '../src/modules/qr/qr.service.ts';
+import { linkTestKit } from './helpers/kits.ts';
 import { assignBranch, customerWithRegistration, decodeQrPng, getBinary, yearsAgo } from './helpers/registration.ts';
 import { GOOD_PASSWORD, ORIGIN, setupTestApp, type TestClient, type TestEnv } from './helpers/test-app.ts';
 
@@ -40,6 +41,7 @@ const scan = (c: TestClient, code: string, branchId = branch['DEV-RUH-01']) => c
 async function collectSample(staff: TestClient, text: string, branchId = branch['DEV-RUH-01']) {
   const v = (await scan(staff, text, branchId)).body;
   const ready = (await staff.post(`/staff/collection-sessions/${v.collectionSessionId}/identity/dev`, { outcome: 'verified' })).body;
+  if (v.collectionSessionId) await linkTestKit(t, staff, v.collectionSessionId); // D10: a sample needs the order's kit
   return staff.post(`/staff/collection-sessions/${v.collectionSessionId}/collect`, {
     instructionsId: ready.collectionInstructions.id, checklist: ready.collectionInstructions.checklist.map((i: { id: string }) => i.id),
   });

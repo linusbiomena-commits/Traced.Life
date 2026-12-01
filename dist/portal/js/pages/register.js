@@ -1,5 +1,5 @@
 import { api, ApiError, newIdempotencyKey } from '../core/api.js';
-import { h, mount, nextId } from '../core/dom.js';
+import { h, icon, mount, nextId } from '../core/dom.js';
 import { formatAge, formatDate, lang, t } from '../core/i18n.js';
 import { go, pageUrl } from '../core/paths.js';
 import {
@@ -557,7 +557,11 @@ export default async function render({ app, session }) {
       !qDone || !consentDone ? alertBox('error', t('pack.q.reviewIncomplete')) : null);
     if (!qDone || !consentDone) next.disabled = true;
 
-    const f = form([body, row], async () => {
+    // Owner instruction (1 Dec 2026): a permanently visible, neutral information note directly above Submit. It is not a
+    // validation error, needs no checkbox and never blocks submission.
+    const note = h('div', { class: 'p-alert p-alert--info p-reg-note', role: 'note' }, icon('info'),
+      h('div', {}, h('strong', { class: 'p-alert__title' }, t('reg.importantTitle')), h('p', {}, t('reg.importantBody'))));
+    const f = form([body, note, row], async () => {
       setBusy(next, true, t('reg.submitting'));
       mount(status);
       const payload = {
@@ -594,6 +598,15 @@ export default async function render({ app, session }) {
           config = await api('GET', `/me/registration-form?locale=${lang}`);
           state.branchId = null;
           state.idempotencyKey = newIdempotencyKey();
+        }
+        if (err instanceof ApiError && err.code === 'PATIENT_DETAILS_DIFFER') {
+          // A real validation error: name the details that differ and offer the patient step to fix them.
+          const label = { firstName: t('reg.firstName'), lastName: t('reg.lastName'), dateOfBirth: t('reg.dob'), gender: t('reg.gender') };
+          const fields = (err.details?.fields || []).map((f) => label[f] || f).join(lang === 'ar' ? '، ' : ', ');
+          mount(status, alertBox('error', t('error.PATIENT_DETAILS_DIFFER.title'), t('error.PATIENT_DETAILS_DIFFER', { fields }),
+            h('p', { class: 'p-mt-s' }, h('button', { type: 'button', class: 'p-btn p-btn--ghost', onclick: () => show('patient') }, t('reg.editPatient')))));
+          status.scrollIntoView({ block: 'center' });
+          return;
         }
         mount(status, alertBox('error', errorMessage(err)));
         status.scrollIntoView({ block: 'center' });

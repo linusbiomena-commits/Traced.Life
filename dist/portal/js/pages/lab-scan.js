@@ -7,7 +7,7 @@ import { reportUploadSection } from './lab-report-upload.js';
 
 const REASONS = ['damaged_packaging', 'missing_sample', 'unreadable_label', 'identification_mismatch', 'insufficient_sample', 'other'];
 
-// Laboratory scanner: identify a sample by its label, then explicitly confirm receipt (with the
+// Laboratory scanner: identify a sample by its permanent kit label (or typed Kit ID), then explicitly confirm receipt (with the
 // sample's condition), reject (provisional reason categories), or record analysis progress and
 // report availability. Scanning alone never changes anything. Of the patient, only the age (whole
 // years, ≈ when only the birth month is known) and gender are shown (Phase 9 D12).
@@ -56,7 +56,7 @@ export default async function render({ app }) {
       h('fieldset', {}, h('legend', { class: 'p-label' }, t('lab.condition')), h('div', { class: 'p-choices--inline p-row' }, radio(name, 'intact', t('sample.condition.intact')), radio(name, 'damaged', t('sample.condition.damaged')))),
       h('fieldset', {}, h('legend', { class: 'p-label' }, t('lab.decision')), h('div', { class: 'p-row' }, radio(outcome, 'accept', t('lab.accept'), true), radio(outcome, 'reject', t('lab.reject')))),
       rejectFields,
-      h('label', { class: 'p-check' }, confirm, h('span', {}, t('lab.confirmPhysical', { id: sample.sampleId }))),
+      h('label', { class: 'p-check' }, confirm, h('span', {}, t('lab.confirmPhysical', { id: sample.kitId || '–' }))),
       status, h('div', { class: 'p-actions' }, submit));
     form.addEventListener('change', () => { rejectFields.hidden = picked(form, outcome) !== 'reject'; });
     form.addEventListener('submit', (e) => {
@@ -80,7 +80,7 @@ export default async function render({ app }) {
     const submit = h('button', { type: 'submit', class: 'p-btn p-btn--dark' }, t(`sample.action.${action}`));
     const form = h('form', { novalidate: true, class: 'p-stack p-details' }, h('h3', { class: 'p-h3' }, t(`sample.action.${action}`)),
       needsReportConfirmation ? alertBox('info', null, t('lab.reportNote')) : null,
-      h('label', { class: 'p-check' }, confirm, h('span', {}, needsReportConfirmation ? t('lab.confirmReport') : t('lab.confirmPhysical', { id: sample.sampleId }))),
+      h('label', { class: 'p-check' }, confirm, h('span', {}, needsReportConfirmation ? t('lab.confirmReport') : t('lab.confirmPhysical', { id: sample.kitId || '–' }))),
       status, h('div', { class: 'p-actions' }, submit));
     form.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -139,7 +139,7 @@ export default async function render({ app }) {
     if (sample.allowedActions.includes('reject') && !sample.allowedActions.includes('receive')) forms.push(rejectForm(sample));
     mount(current, h('section', { class: 'p-card p-stack', 'aria-labelledby': 'lab-sample-title' },
       message ? alertBox('success', message) : null,
-      h('div', { class: 'p-row p-row--between' }, h('h2', { class: 'p-h2 p-ltr', dir: 'ltr', id: 'lab-sample-title' }, sample.sampleId), sampleBadge(sample.status)),
+      h('div', { class: 'p-row p-row--between' }, h('h2', { class: 'p-h2 p-ltr', dir: 'ltr', id: 'lab-sample-title' }, sample.kitId || '–'), sampleBadge(sample.status)),
       h('dl', { class: 'p-dl p-dl--strong' },
         // Milestone 4: linked identifiers and initials (never a name, birth data, contacts or any consent information).
         sample.identifiers ? [h('dt', {}, t('m4.kitId')), h('dd', { class: 'p-ltr', dir: 'ltr' }, sample.identifiers.kitId || '—'),

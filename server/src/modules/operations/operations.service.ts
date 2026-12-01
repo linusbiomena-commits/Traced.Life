@@ -19,8 +19,7 @@ import { activeLisId, patientInitials } from '../identifiers/identifiers.service
 import { resolveKit } from '../identifiers/kits.ts';
 import { activeKit } from '../identifiers/kit-link.ts';
 import { ageParts, riyadhToday } from '../registrations/rules.ts';
-import { allocateSampleCode, recordInitialCustody } from '../custody/custody.service.ts';
-import { issueSampleQr } from '../custody/sample-qr.ts';
+import { recordInitialCustody } from '../custody/custody.service.ts';
 
 type AuditMeta = { actorUserId: string | null; actorRole: string | null; ip: string | null; userAgent: string | null; requestId: string };
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
@@ -362,15 +361,13 @@ export async function receiveReturnedHomeKit(deps: Deps, actor: SessionInfo, cod
     const checks = await orderChecks(tx, reg.id);
     if (!checks.canCollect) throw conflict(checks.problems[0]!, 'The order is not eligible for laboratory processing.', { problems: checks.problems });
     if (reg.status !== 'awaiting_sample_collection') throw conflict('REGISTRATION_INACTIVE', 'This order can no longer receive a sample.');
-    const kit = (await tx.query<{ id: string; status: string }>('SELECT id, status FROM kits WHERE id = $1 FOR UPDATE', [k.id])).rows[0]!;
+    const kit = (await tx.query<{ id: string; status: string; kit_code: string }>('SELECT id, status, kit_code FROM kits WHERE id = $1 FOR UPDATE', [k.id])).rows[0]!;
     if (kit.status !== 'assigned') throw conflict('KIT_CONSUMED', 'This kit was already used for a sample and can never be reused.');
-    const code2 = await allocateSampleCode(tx, reg.id, reg.tracking_id);
     const declared = st.declaredCollectionAt ? new Date(st.declaredCollectionAt) : new Date();
     const sample = (await tx.query<{ id: string }>(
-      `INSERT INTO samples (registration_id, branch_id, collected_by, collected_at, collection_mode, declared_collected_at, checklist, sample_seq, sample_code, kit_ref)
-       VALUES ($1, $2, $3, $4, 'customer_declared', $4, '[]'::jsonb, $5, $6, $7) RETURNING id`,
-      [reg.id, reg.branch_id, actor.userId, declared, code2.seq, code2.code, kit.id])).rows[0]!;
-    await issueSampleQr(tx, deps, sample.id, actor.userId);
+      `INSERT INTO samples (registration_id, branch_id, collected_by, collected_at, collection_mode, declared_collected_at, checklist, kit_ref)
+       VALUES ($1, $2, $3, $4, 'customer_declared', $4, '[]'::jsonb, $5) RETURNING id`,
+      [reg.id, reg.branch_id, actor.userId, declared, kit.id])).rows[0]!;
     await recordInitialCustody(tx, { id: sample.id, registrationId: reg.id, branchId: reg.branch_id }, actor.userId);
     await tx.query(`UPDATE kits SET status = 'consumed', status_changed_at = now() WHERE id = $1`, [kit.id]);
     await tx.query(`INSERT INTO kit_events (kit_id, event_type, from_status, to_status, branch_id, actor_user_id, actor_role, reason) VALUES ($1, 'consumed', 'assigned', 'consumed', $2, $3, $4, 'home kit returned')`,
@@ -380,8 +377,8 @@ export async function receiveReturnedHomeKit(deps: Deps, actor: SessionInfo, cod
       [reg.id, actor.userId, primaryRole(actor.roles)]);
     await tx.query(`UPDATE customer_qr_tokens SET status = 'used', used_at = now() WHERE registration_id = $1 AND status = 'active'`, [reg.id]);
     await homeKitEvent(tx, reg.id, 'sample_returned', { userId: actor.userId, role: primaryRole(actor.roles) });
-    await audit(tx, { ...meta, action: 'home_kit.sample_returned', outcome: 'success', targetType: 'registration', targetId: reg.id, metadata: { sampleId: code2.code, collectionMode: 'customer_declared' } });
-    return { orderId: reg.tracking_id, sample: { id: sample.id, sampleId: code2.code }, collectionMode: 'customer_declared' as const };
+    await audit(tx, { ...meta, action: 'home_kit.sample_returned', outcome: 'success', targetType: 'registration', targetId: reg.id, metadata: { kitId: kit.kit_code, collectionMode: 'customer_declared' } });
+    return { orderId: reg.tracking_id, sample: { id: sample.id, kitId: kit.kit_code }, collectionMode: 'customer_declared' as const };
   });
 }
 
@@ -409,7 +406,7 @@ export async function staffOrderIndicators(db: Queryable, registrationId: string
   const checks = await orderChecks(db, registrationId);
   const q = consent ? await readAnswersStatus(db, registrationId) : null;
   const sample = (await db.query<{ id: string; status: string; collected_at: Date; kit_code: string | null }>(
-    `SELECT s.id, s.status, s.collected_at, k.kit_code FROM samples s LEFT JOIN kits k ON k.id = s.kit_ref WHERE s.registration_id = $1 ORDER BY s.sample_seq DESC LIMIT 1`, [registrationId])).rows[0];
+    `SELECT s.id, s.status, s.collected_at, k.kit_code FROM samples s LEFT JOIN kits k ON k.id = s.kit_ref WHERE s.registration_id = $1 ORDER BY s.collected_at DESC, s.id DESC LIMIT 1`, [registrationId])).rows[0];
   const kit = await activeKit(db, registrationId);
   const report = sample ? (await db.query<{ status: string }>('SELECT status FROM report_files WHERE sample_id = $1 ORDER BY version DESC LIMIT 1', [sample.id])).rows[0] : undefined;
   const patientIdentity = sessionId ? (await db.query<{ status: string }>(
@@ -465,7 +462,7 @@ export async function customerOrderProgress(deps: Deps, registrationId: string) 
   const consent = await consentState(db, registrationId);
   const q = consent ? await readAnswers(db, deps, registrationId, ['sample', 'lifestyle']) : null;
   const sample = (await db.query<{ id: string; status: string; collected_at: Date; collection_mode: string }>(
-    'SELECT id, status, collected_at, collection_mode FROM samples WHERE registration_id = $1 ORDER BY sample_seq DESC LIMIT 1', [registrationId])).rows[0];
+    'SELECT id, status, collected_at, collection_mode FROM samples WHERE registration_id = $1 ORDER BY collected_at DESC, id DESC LIMIT 1', [registrationId])).rows[0];
   const dispatched = sample ? (await db.query<{ occurred_at: Date }>(`SELECT occurred_at FROM custody_events WHERE sample_id = $1 AND to_status = 'dispatched' ORDER BY id DESC LIMIT 1`, [sample.id])).rows[0] : undefined;
   const received = sample ? (await db.query<{ occurred_at: Date }>(`SELECT occurred_at FROM custody_events WHERE sample_id = $1 AND to_status = 'received_by_laboratory' ORDER BY id DESC LIMIT 1`, [sample.id])).rows[0] : undefined;
   return {

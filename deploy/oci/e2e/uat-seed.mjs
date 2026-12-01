@@ -112,12 +112,16 @@ async function main() {
   step('Customer ID issued', /^CUS-SA-\d{5,}$/.test(customerId ?? ''), customerId);
 
   // ---- Kits (pilot inventory, batch note "UAT") ------------------------------------------------------------------------
-  const batch = await sa.post('/admin/kits/batches', { quantity: 6, note: 'UAT synthetic test kits (pilot only)' });
-  const kitIds = ((await sa.get(`/admin/kits?batchId=${batch.body?.batchId}`)).body?.items ?? []).map((k) => ({ id: k.id, kitId: k.kitId ?? k.kit_code }));
-  step('UAT kit batch generated', kitIds.length === 6, `${batch.body?.firstKitId} .. ${batch.body?.lastKitId}`);
+  const batch = await sa.post('/admin/kits/batches', { quantity: 8, note: 'UAT synthetic test kits (pilot only)' });
+  const kitIds = ((await sa.get(`/admin/kits?batchId=${batch.body?.batchId}`)).body?.items ?? []).map((k) => ({ id: k.id, kitId: k.kitId ?? k.kit_code })).sort((a, b) => a.kitId.localeCompare(b.kitId));
+  step('UAT kit batch generated', kitIds.length === 8, `${batch.body?.firstKitId} .. ${batch.body?.lastKitId}`);
   await sa.post('/admin/kits/allocate', { kitIds: kitIds.slice(0, 5).map((k) => k.id), branchId: ruh.id });
   await sa.post('/admin/kits/dispatch', { kitIds: kitIds.slice(0, 5).map((k) => k.id), shipmentRef: 'UAT-DISPATCH-001' });
   step('partner received 4 kits at DEV-RUH-01 (one stays dispatched for the receipt demo)', (await A.collector.c.post('/staff/kits/receive', { kitIds: kitIds.slice(0, 4).map((k) => k.id) })).status === 200);
+  // Kits 7 and 8 serve Scenario E (rejected kit + replacement kit).
+  await sa.post('/admin/kits/allocate', { kitIds: kitIds.slice(6, 8).map((k) => k.id), branchId: ruh.id });
+  await sa.post('/admin/kits/dispatch', { kitIds: kitIds.slice(6, 8).map((k) => k.id), shipmentRef: 'UAT-DISPATCH-002' });
+  step('partner received 2 more kits for the rejection/replacement scenario', (await A.collector.c.post('/staff/kits/receive', { kitIds: kitIds.slice(6, 8).map((k) => k.id) })).status === 200);
   const kitQr = async (k) => qrText((await sa.get(`/admin/kits/${k.id}/qr.png`)).buf);
 
   // ---- Order helper ----------------------------------------------------------------------------------------------------
@@ -159,8 +163,8 @@ async function main() {
     step('  payment recorded (paid)', (await A.collector.c.post(`/staff/collection-sessions/${sid}/payment`, { status: 'paid', reference: `UAT-POS-${partnerRef}` })).status === 200);
     const ready = v.collectionInstructions;
     const col = await A.collector.c.post(`/staff/collection-sessions/${sid}/collect`, { instructionsId: ready?.id, checklist: (ready?.checklist ?? []).map((i) => i.id), collectionArea: 'back_of_head' });
-    step('  sample collected (staff-verified)', col.status === 200, `status ${col.status} ${col.body?.error?.code ?? ''}`);
-    const sample = col.body?.collection?.sample;
+    step('  sample collected (staff-verified) under the permanent Kit ID; no Sample ID', col.status === 200 && col.body?.collection?.sample?.kitId === kit.kitId && !('sampleId' in (col.body?.collection?.sample ?? {})),
+      `status ${col.status} ${col.body?.error?.code ?? ''}`);
     for (const [a, s, x] of [['package', 'collected', {}], ['ready_for_dispatch', 'packaged', {}], ['dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: `UAT-SMSA-${partnerRef}`, laboratoryId: devLab?.id }]]) {
       step(`  ${a} (kit QR)`, (await act(A.collector.c, 'staff', kq, a, s, x)).status === 200);
     }
@@ -169,13 +173,14 @@ async function main() {
     step(`  LIS ID ${lisId}`, (await A.lab.c.post(`/lab/samples/${scan?.id}/lis-id`, { lisId })).status === 200);
     step('  analysis started/completed', (await act(A.lab.c, 'lab', kq, 'start_analysis', 'received_by_laboratory')).status === 200 && (await act(A.lab.c, 'lab', kq, 'complete_analysis', 'analysis_in_progress')).status === 200);
     // The Kit ID the laboratory confirms at upload is the sample's effective kit id as shown on the lab sample view.
-    const confirmKit = scan?.identifiers?.kitId ?? scan?.sampleId; // the permanent Kit ID shown to the laboratory
-    log(`  lab view identifiers: ${JSON.stringify(scan?.identifiers ?? {})} sampleId=${scan?.sampleId}`);
-    return { sampleRowId: scan?.id, sampleCode: sample?.sampleId, kq, confirmKit };
+    const confirmKit = scan?.kitId; // D10: the permanent Kit ID (the only physical identifier)
+    step('  laboratory sees the Order ID and Kit ID, and no Sample ID', scan?.kitId === kit.kitId && scan?.trackingId === reg.trackingId && !('sampleId' in (scan ?? {})));
+    log(`  lab view identifiers: ${JSON.stringify(scan?.identifiers ?? {})}`);
+    return { sampleRowId: scan?.id, kq, confirmKit };
   };
   const upload = async (sampleRowId, confirmKitId, lisId, flags, text) => {
     const file = pdf(text);
-    const s = await A.lab.c.post('/lab/reports/uploads', { sampleId: sampleRowId, confirmKitId, labTestId: lisId, reportDate: today, ...flags, fileName: 'uat-coded-report.pdf', sizeBytes: file.length, sha256: createHash('sha256').update(file).digest('hex') });
+    const s = await A.lab.c.post('/lab/reports/uploads', { sampleRecordId: sampleRowId, confirmKitId, labTestId: lisId, reportDate: today, ...flags, fileName: 'uat-coded-report.pdf', sizeBytes: file.length, sha256: createHash('sha256').update(file).digest('hex') });
     await A.lab.c.post(`/lab/reports/uploads/${s.body?.uploadId}/chunks`, { index: 0, data: file.toString('base64') });
     const d = await A.lab.c.post(`/lab/reports/uploads/${s.body?.uploadId}/complete`);
     step('  coded PDF uploaded (validated, scanned)', d.status === 201, `${d.body?.report?.status ?? d.body?.error?.code}`);
@@ -210,6 +215,11 @@ async function main() {
   const relA = await A['seed-releaser'].c.post(`/admin/report-review/${repA.id}/release`, { code: totpAt(A['seed-releaser'].secret, 1) });
   step('  released with a fresh authenticator code (seed releaser)', relA.status === 200 && relA.body?.state === 'released', relA.body?.error?.code ?? '');
   summary.push({ scenario: 'A adult in-store (released)', ...(await ids(regA.id)), kit: kitIds[0].kitId, lis: 'LBUATA001', partner: 'WRD-UAT-A001' });
+  // P0 (1 Dec 2026): the same customer registers "Myself" again after the sample was collected and the report released,
+  // with the same details: accepted, a new Order ID, the protected patient record unchanged.
+  const regA2 = await order({ relationship: 'self', first: 'Noura', last: 'UAT-Adult', dobMonths: 34 * 12 + 3, lifestyle: false });
+  step('  returning customer: a new "Myself" order after a collected sample and released report is accepted (P0 fix)', !!regA2?.id && regA2.trackingId !== regA.trackingId && regA2.customerId === regA.customerId);
+  summary.push({ scenario: 'A2 returning customer, new order (awaiting collection)', ...(await ids(regA2.id)) });
 
   // ---- Scenario B: child, guardian, physician review pending --------------------------------------------------------------
   log('== Scenario B (child, guardian, awaiting physician review)');
@@ -257,6 +267,42 @@ async function main() {
   step('  branch received the returned kit (customer-declared sample, not staff-verified)', ret.status === 200, ret.body?.error?.code ?? '');
   summary.push({ scenario: 'C2 adult home kit (returned, customer-declared)', ...(await ids(regC2.id)), kit: kitIds[3].kitId });
 
+  // ---- Scenario E: rejected kit and replacement kit (same Customer ID and Order ID, new permanent Kit ID) -----------------
+  log('== Scenario E (adult, in-store: kit rejected by the laboratory, recollection with a NEW kit)');
+  const regE = await order({ relationship: 'authorized_dependent', first: 'Amal', last: 'UAT-Recollect', dobMonths: 29 * 12 + 5, guardian: true, lifestyle: false });
+  const collectE = async (kit) => {
+    const qr = qrText((await cust.get(`/me/registrations/${regE.id}/qr.png`)).buf);
+    const v = (await A.collector.c.post('/staff/qr/validate', { code: qr, branchId: ruh.id })).body;
+    const sid = v.collectionSessionId;
+    const kq = await kitQr(kit);
+    const link = await A.collector.c.post(`/staff/collection-sessions/${sid}/kit`, { code: kq });
+    step(`  kit ${kit.kitId} linked`, link.status === 200, link.body?.error?.code ?? '');
+    const [y, m] = monthsAgo(29 * 12 + 5).split('-').map(Number);
+    await A.collector.c.post(`/staff/collection-sessions/${sid}/identity/check`, { subject: 'patient', documentType: 'national_id', photoMatches: true, firstName: 'Amal', lastName: 'UAT-Recollect', birthYear: y, birthMonth: m });
+    await A.collector.c.post(`/staff/collection-sessions/${sid}/identity/check`, { subject: 'guardian', documentType: 'national_id', photoMatches: true, fullName: 'UAT Customer Synthetic', relationshipConfirmed: true });
+    await A.collector.c.post(`/staff/collection-sessions/${sid}/payment`, { status: 'paid', reference: 'UAT-POS-E' });
+    const col = await A.collector.c.post(`/staff/collection-sessions/${sid}/collect`, { instructionsId: v.collectionInstructions?.id, checklist: (v.collectionInstructions?.checklist ?? []).map((i) => i.id), collectionArea: 'back_of_head' });
+    return { col, kq, sid };
+  };
+  const e1 = await collectE(kitIds[6]);
+  step('  first sample collected with kit 7', e1.col.status === 200 && e1.col.body?.collection?.sample?.kitId === kitIds[6].kitId, `${e1.col.status} ${e1.col.body?.error?.code ?? ''}`);
+  for (const [a, s, x] of [['package', 'collected', {}], ['ready_for_dispatch', 'packaged', {}], ['dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: 'UAT-SMSA-E1', laboratoryId: devLab?.id }]]) {
+    step(`  ${a} (kit QR)`, (await act(A.collector.c, 'staff', e1.kq, a, s, x)).status === 200);
+  }
+  const rejE = await act(A.lab.c, 'lab', e1.kq, 'reject', 'dispatched', { reasonCategory: 'damaged_packaging', condition: 'damaged', remarks: 'UAT synthetic: tube cracked in transit' });
+  step('  laboratory rejected the sample on receipt (damaged packaging)', rejE.status === 200 && rejE.body?.status === 'rejected', rejE.body?.error?.code ?? '');
+  const recE = await sa.post(`/admin/registrations/${regE.id}/recollection`, { reason: 'UAT synthetic: replacement sample needed after damaged packaging' });
+  step('  recollection authorised (rejected Kit ID kept, same Order ID)', recE.status === 200 && recE.body?.rejectedKitId === kitIds[6].kitId && recE.body?.trackingId === regE.trackingId, recE.body?.error?.code ?? '');
+  const e2 = await collectE(kitIds[7]);
+  step('  replacement sample collected with a NEW permanent kit (kit 8); same Order ID; no Sample ID', e2.col.status === 200 && e2.col.body?.collection?.sample?.kitId === kitIds[7].kitId
+    && e2.col.body?.collection?.trackingId === regE.trackingId && !('sampleId' in (e2.col.body?.collection?.sample ?? {})), `${e2.col.status} ${e2.col.body?.error?.code ?? ''}`);
+  const reuse = await A.collector.c.post('/staff/kits/lookup', { code: e1.kq });
+  step('  the rejected kit stays consumed (never reusable) and keeps its history', reuse.body?.kit?.status === 'consumed');
+  const kdE = (await sa.post('/admin/kits/scan', { code: e1.kq })).body?.details;
+  step('  Kit Details of the rejected kit show the rejected sample and the five identifiers only', kdE?.samples?.[0]?.status === 'rejected'
+    && Object.keys(kdE?.orders?.[0]?.identifiers ?? {}).sort().join() === 'customerId,kitId,lisId,orderId,partnerId');
+  summary.push({ scenario: 'E rejected kit + replacement kit (awaiting dispatch)', ...(await ids(regE.id)), kit: kitIds[7].kitId, rejectedKit: kitIds[6].kitId });
+
   // ---- Part D request (data-rights queue) ------------------------------------------------------------------------------
   const dr = await cust.post('/me/data-rights', { registrationId: regC1.id, requesterRole: 'guardian', requests: ['copy'], replyChannel: 'account_email', signatureName: 'UAT Customer Synthetic', confirm: true });
   step('Part D data-rights request queued', dr.status === 201, dr.body?.request?.reference);
@@ -276,8 +322,8 @@ async function main() {
   step('seed-only releaser account deactivated', rel.status === 200, rel.body?.error?.code ?? '');
 
   log('== IDENTIFIERS');
-  for (const s of summary) log(JSON.stringify({ scenario: s.scenario, kitId: s.kit ?? s.kits?.[0]?.kitId ?? null, customerId: s.customerId, orderId: s.orderId, partnerId: s.partner ?? s.partnerRefs?.[0]?.partnerRef ?? null, lisId: s.lis ?? null }));
-  log(`== UAT kit batch: ${batch.body?.firstKitId} .. ${batch.body?.lastKitId} (kit 5 dispatched to the branch, not yet received; kit 6 generated only)`);
+  for (const s of summary) log(JSON.stringify({ scenario: s.scenario, kitId: s.kit ?? s.kits?.[0]?.kitId ?? null, customerId: s.customerId, orderId: s.orderId, partnerId: s.partner ?? s.partnerRefs?.[0]?.partnerRef ?? null, lisId: s.lis ?? null, ...(s.rejectedKit ? { rejectedKitId: s.rejectedKit } : {}) }));
+  log(`== UAT kit batch: ${batch.body?.firstKitId} .. ${batch.body?.lastKitId} (kit 5 dispatched to the branch, not yet received; kit 6 generated only; kits 7-8 scenario E)`);
   log(`RESULT: ${failures === 0 ? 'all steps OK' : `${failures} step(s) FAILED`}`);
   process.exit(failures ? 1 : 0);
 }

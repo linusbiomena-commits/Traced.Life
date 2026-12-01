@@ -81,7 +81,7 @@ export function reportUploadSection(sample, limits, onDone) {
     try {
       const sha256 = hex(await crypto.subtle.digest('SHA-256', await f.arrayBuffer()));
       const start = await api('POST', '/lab/reports/uploads', {
-        sampleId: sample.id, confirmKitId: kit.value.trim(), labTestId: testId.value.trim(), reportDate: date.value,
+        sampleRecordId: sample.id, confirmKitId: kit.value.trim(), labTestId: testId.value.trim(), reportDate: date.value,
         physicianReviewRequired: pr === 'yes', toxicHigh: tx === 'yes', ...(isReplacement ? { replaceReason: reason.value.trim() } : {}),
         fileName: f.name.slice(0, 200), sizeBytes: f.size, sha256,
       });

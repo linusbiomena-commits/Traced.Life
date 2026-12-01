@@ -1,12 +1,11 @@
 import { api } from '../core/api.js';
 import { h, mount } from '../core/dom.js';
 import { formatAge, formatDateTime, t } from '../core/i18n.js';
-import { pageUrl } from '../core/paths.js';
 import { alertBox, errorMessage, focusTitle, loading, pageHeading, setBusy } from '../core/ui.js';
 import { genderLabel } from './staff-common.js';
 import { branchShort, newKey, sampleBadge, sampleScanner, stepsList } from './sample-common.js';
 
-// Branch custody for collection staff: scan a sample label, confirm the sample, then package,
+// Branch custody for collection staff: scan the permanent kit label (or type the Kit ID), confirm the sample, then package,
 // mark ready for dispatch and dispatch (courier + shipment tracking number). A scan never changes
 // anything by itself. Patient information shown: age and gender only.
 export default async function render({ app }) {
@@ -41,7 +40,7 @@ export default async function render({ app }) {
         h('div', { class: 'p-field' }, h('label', { class: 'p-label' }, t('sample.shipmentTracking'), tracking)),
         h('div', { class: 'p-field' }, h('label', { class: 'p-label' }, t('m4.destinationLab'), labSel)),
         h('div', { class: 'p-field' }, h('label', { class: 'p-label' }, t('m4.shipmentRef'), shipRef))) : null,
-      h('label', { class: 'p-check' }, confirm, h('span', {}, t('sample.confirmLabel', { id: sample.sampleId }))),
+      h('label', { class: 'p-check' }, confirm, h('span', {}, t('sample.confirmLabel', { id: sample.kitId || '–' }))),
       h('p', { class: 'p-small p-muted' }, t('sample.packagingNote')),
       status, h('div', { class: 'p-actions' }, submit));
     form.addEventListener('submit', async (e) => {
@@ -68,17 +67,16 @@ export default async function render({ app }) {
   function show(sample, message) {
     mount(current, h('section', { class: 'p-card p-stack', 'aria-labelledby': 'sample-title' },
       message ? alertBox('success', message) : null,
-      h('div', { class: 'p-row p-row--between' }, h('h2', { class: 'p-h2 p-ltr', id: 'sample-title', dir: 'ltr' }, sample.sampleId), sampleBadge(sample.status)),
+      h('div', { class: 'p-row p-row--between' }, h('h2', { class: 'p-h2 p-ltr', id: 'sample-title', dir: 'ltr' }, sample.kitId || '–'), sampleBadge(sample.status)),
       h('dl', { class: 'p-dl p-dl--strong' },
-        h('dt', {}, t('staff.trackingId')), h('dd', { class: 'p-ltr', dir: 'ltr' }, sample.trackingId),
         h('dt', {}, t('m4.kitId')), h('dd', { class: 'p-ltr', dir: 'ltr' }, sample.kitId || '–'),
+        h('dt', {}, t('staff.trackingId')), h('dd', { class: 'p-ltr', dir: 'ltr' }, sample.trackingId),
         h('dt', {}, t('staff.age')), h('dd', {}, formatAge(sample.patientAge)),
         h('dt', {}, t('staff.gender')), h('dd', {}, genderLabel(sample.patientGender)),
         h('dt', {}, t('staff.sampleType')), h('dd', {}, t('staff.sampleHair')),
         h('dt', {}, t('staff.branch')), h('dd', {}, branchShort(sample.branch)),
         h('dt', {}, t('staff.collectedAt')), h('dd', {}, formatDateTime(sample.collectedAt)),
         sample.dispatch ? [h('dt', {}, t('sample.courier')), h('dd', {}, `${sample.dispatch.courier} · `, h('span', { class: 'p-ltr', dir: 'ltr' }, sample.dispatch.shipmentTrackingNumber))] : null),
-      h('p', {}, h('a', { href: pageUrl('staff-label', { id: sample.id }) }, t('sample.printLabel'))),
       sample.allowedActions.length ? sample.allowedActions.map((a) => actionForm(sample, a)) : alertBox('info', null, t('sample.noBranchAction')),
       h('details', { class: 'p-details' }, h('summary', {}, t('sample.history')), stepsList(sample.steps))));
     current.querySelector('h2')?.focus?.();
@@ -89,12 +87,11 @@ export default async function render({ app }) {
       const { items } = await api('GET', '/staff/samples');
       mount(list, items.length
         ? h('ul', { class: 'p-list' }, items.map((s) => h('li', { class: 'p-item' },
-          h('div', {}, h('p', { class: 'p-item__title p-ltr', dir: 'ltr' }, s.sampleId),
-            h('p', { class: 'p-item__meta' }, h('span', {}, branchShort(s.branch)), h('span', {}, formatDateTime(s.statusChangedAt)))),
+          h('div', {}, h('p', { class: 'p-item__title p-ltr', dir: 'ltr' }, s.kitId || '–'),
+            h('p', { class: 'p-item__meta' }, h('span', { class: 'p-ltr', dir: 'ltr' }, s.trackingId), h('span', {}, branchShort(s.branch)), h('span', {}, formatDateTime(s.statusChangedAt)))),
           sampleBadge(s.status),
-          h('div', { class: 'p-item__actions p-row' },
-            h('a', { href: pageUrl('staff-label', { id: s.id }) }, t('sample.printLabel')),
-            h('button', { type: 'button', class: 'p-linkbtn', onclick: () => { scanner.prefill(s.sampleId); scanner.submit(); } }, t('sample.open'))))))
+          s.kitId ? h('div', { class: 'p-item__actions p-row' },
+            h('button', { type: 'button', class: 'p-linkbtn', onclick: () => { scanner.prefill(s.kitId); scanner.submit(); } }, t('sample.open'))) : null)))
         : h('p', { class: 'p-muted' }, t('sample.noneWaiting')));
     } catch (err) {
       mount(list, alertBox('error', errorMessage(err)));

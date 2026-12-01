@@ -103,11 +103,21 @@ export async function setupTestApp(opts: { appRole?: boolean } = {}) {
   await seedDevData(db, 'test');
   let appDb: Pool = db;
   if (opts.appRole) {
-    await db.query(readFileSync(path.resolve('server/sql/production-roles.sql'), 'utf8'));
+    // Cluster-wide roles: test files set up in parallel and the script's "create if missing" is check-then-create, so
+    // serialise it. Advisory locks are per database, so the lock is taken in the shared `postgres` database.
+    const lock = new pg.Client({ connectionString: `${base}/postgres` });
+    await lock.connect();
+    try {
+      await lock.query('SELECT pg_advisory_lock(7270031)');
+      await db.query(readFileSync(path.resolve('server/sql/production-roles.sql'), 'utf8'));
+      await db.query(`ALTER ROLE traced_app PASSWORD '${createHash('sha256').update(`traced_app|${base}`).digest('hex').slice(0, 32)}'`);
+    } finally {
+      await lock.query('SELECT pg_advisory_unlock(7270031)').catch(() => {});
+      await lock.end();
+    }
     // traced_app is a cluster-wide role shared by every test file of this run: derive ONE password per run
     // (from the run's database credentials) so files running in parallel never overwrite each other's.
-    const pw = createHash('sha256').update(`traced_app|${base}`).digest('hex').slice(0, 32);
-    await db.query(`ALTER ROLE traced_app PASSWORD '${pw}'`);
+    const pw = createHash('sha256').update(`traced_app|${base}`).digest('hex').slice(0, 32); // set inside the lock above
     appDb = createPool(`${base.replace(/\/\/[^@]+@/, `//traced_app:${pw}@`)}/${dbName}`, 20);
   }
   const config: Config = {

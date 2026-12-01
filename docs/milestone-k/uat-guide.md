@@ -25,7 +25,7 @@ All accounts use the captured domain `@preview.tracedmena.test`. Mail to these a
 
 | Account | Role | Portal (sign-in) | You set the password? |
 |---|---|---|---|
-| `uat-customer` | customer (orders A, B, C1, C2, D) | `/traced/account/sign-in/` | yes |
+| `uat-customer` | customer (orders A, A2, B, C1, C2, D, E) | `/traced/account/sign-in/` | yes |
 | `uat-collector` | collection staff, DEV-RUH-01 | `/traced/staff/sign-in/` | yes |
 | `uat-coordinator` | home-visit coordinator, DEV-RUH-01 | `/traced/staff/sign-in/` | yes |
 | `uat-lab` | laboratory operator, DEV-LAB-01 | `/traced/lab/sign-in/` | yes |
@@ -52,11 +52,15 @@ All scenarios belong to the one synthetic customer. Identifiers are from the **l
 
 | Scenario | Tested person | State after seeding | Kit ID | Order ID | Partner ID | LIS ID |
 |---|---|---|---|---|---|---|
-| A | Noura UAT-Adult, adult, in store | report **released** | TRC-SA-00025 | TRC-SA-12/26-00001 | WRD-UAT-A001 | LBUATA001 |
-| B | Layla UAT-Child, child, guardian | report **awaiting physician** (mandatory under 18) | TRC-SA-00024 | TRC-SA-12/26-00002 | WRD-UAT-B001 | LBUATB001 |
-| D | Huda UAT-Dependent, adult dependent | report **ready for release** | TRC-SA-00023 | TRC-SA-12/26-00003 | WRD-UAT-D001 | LBUATD001 |
-| C1 | Reem UAT-HomeVisit, child, home visit | visit scheduled, staff assigned, not collected | — | TRC-SA-12/26-00004 | — | — |
-| C2 | Sara UAT-HomeKit, adult dependent, home kit | kit returned and received; customer-declared sample | TRC-SA-00022 | TRC-SA-12/26-00005 | — | — |
+| A | Noura UAT-Adult, adult (Myself), in store | report **released** | TRC-SA-00001 | TRC-SA-12/26-00001 | WRD-UAT-A001 | LBUATA001 |
+| A2 | Noura UAT-Adult again (returning customer, P0 fix) | new order awaiting collection | — | TRC-SA-12/26-00002 | — | — |
+| B | Layla UAT-Child, child, guardian | report **awaiting physician** (mandatory under 18) | TRC-SA-00002 | TRC-SA-12/26-00003 | WRD-UAT-B001 | LBUATB001 |
+| D | Huda UAT-Dependent, adult dependent | report **ready for release** | TRC-SA-00003 | TRC-SA-12/26-00004 | WRD-UAT-D001 | LBUATD001 |
+| C1 | Reem UAT-HomeVisit, child, home visit | visit scheduled, staff assigned, not collected | — | TRC-SA-12/26-00005 | — | — |
+| C2 | Sara UAT-HomeKit, adult dependent, home kit | kit returned and received; customer-declared sample | TRC-SA-00004 | TRC-SA-12/26-00006 | — | — |
+| E | Amal UAT-Recollect, adult dependent, in store | first kit **rejected** by the laboratory (TRC-SA-00007, history kept); recollection with a **new** kit TRC-SA-00008, same Order ID; awaiting dispatch | TRC-SA-00008 | TRC-SA-12/26-00007 | — | — |
+
+These are the identifiers of the **final local dry run** (fresh database). The pilot will give different numbers: use the ones the pilot seed prints. There is **no Sample ID** (D10 final): the Kit ID identifies each sample.
 
 The batch also contains two spare kits: one dispatched to the branch but not received, and one generated only.
 
@@ -65,11 +69,12 @@ The batch also contains two spare kits: one dispatched to the branch but not rec
 Record each item as Pass, Fail or Not tested, with the date. **Do not mark an item passed unless you did it yourself.**
 
 **Customer (`uat-customer`, EN and AR)**
-- [ ] My Orders lists the five orders with Customer ID, Order ID, date and status.
+- [ ] My Orders lists the seven orders with Customer ID, Order ID, date and status.
+- [ ] A new *Myself* registration with the same details is accepted (P0 fix); the Review page shows the **Important information** note directly above *Submit registration* (EN and AR, mobile and desktop).
 - [ ] Scenario A: My Reports shows the released report and it opens. B and D do not show a report.
 
 **Collection staff (`uat-collector`)**
-- [ ] Sample lists show Kit ID, Customer ID, Order ID, Partner ID, LIS ID and Sample ID, with **initials, age and gender only**. No full name, date of birth or questionnaire answers appear.
+- [ ] Sample lists show the five identifiers (Kit ID, Customer ID, Order ID, Partner ID, LIS ID; no Sample ID), with **initials, age and gender only**. No full name, date of birth or questionnaire answers appear.
 - [ ] Dispatch cannot be completed without choosing a destination laboratory.
 - [ ] Released reports are not visible (staff reports page refused).
 
@@ -77,8 +82,8 @@ Record each item as Pass, Fail or Not tested, with the date. **Do not mark an it
 - [ ] C1 shows the visit, the assigned staff member and the minimum contact details for telephone coordination. No home address is stored (D11).
 
 **Laboratory (`uat-lab`)**
-- [ ] The dashboard and history show only samples routed to DEV-LAB-01, with all six identifiers.
-- [ ] Searching history by Kit ID or Sample ID works.
+- [ ] The dashboard and history show only samples routed to DEV-LAB-01, with the five identifiers.
+- [ ] Searching history by Kit ID or Order ID works.
 - [ ] Report upload: the Kit ID confirmation field **refuses paste**.
 - [ ] Report upload: typing the Kit ID from the label, or scanning the kit QR (camera button or USB scanner), is accepted. Another kit's label is refused.
 
@@ -98,6 +103,7 @@ Record each item as Pass, Fail or Not tested, with the date. **Do not mark an it
 - [ ] The same page in Arabic (right to left).
 - [ ] C2's kit shows the customer-declared collection and the return.
 - [ ] Quarantine and recovery: recovery needs a reason and both confirmations (D9).
+- [ ] Scenario E: Kit Details of TRC-SA-00007 (pilot number may differ) show the rejected sample and its history; the replacement kit belongs to the same Order ID; the rejected kit cannot be linked again.
 
 **Physical checks (owner and site staff)**
 - [ ] Print a 45 × 25 mm label on the real label printer. Check it is readable and scans with the branch USB scanner and a phone camera.

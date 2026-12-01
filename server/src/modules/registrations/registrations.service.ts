@@ -10,7 +10,7 @@ import { checkPackConsent, normaliseLifestyle, normaliseResidence, normaliseSamp
 import { enqueueEmail } from '../mail/outbox.ts';
 import { issueCustomerQr } from '../qr/qr.service.ts';
 import { allocateTrackingId } from '../tracking/tracking.ts';
-import { ageParts, dateOfBirthProblem, isBirthMonth, requiredConsentTypes, riyadhToday, type Gender, type Relationship } from './rules.ts';
+import { ageParts, dateOfBirthProblem, isBirthMonth, normaliseName, requiredConsentTypes, riyadhToday, type Gender, type Relationship } from './rules.ts';
 
 export type NewRegistration = {
   relationship: Relationship;
@@ -237,6 +237,22 @@ async function checkConsents(tx: Queryable, deps: Deps, input: NewRegistration):
 type PatientRow = { id: string; relationship: Relationship; first_name: string; last_name: string; date_of_birth: string; gender: Gender };
 const FIELD_MAP = { first_name: 'firstName', last_name: 'lastName', date_of_birth: 'dateOfBirth', gender: 'gender' } as const;
 
+/**
+ * P0 fix (1 Dec 2026): "the same details" for a NEW registration. Names match regardless of letter case and spacing; a
+ * birth MONTH (YYYY-MM, the pilot form) matches a full date in that month (YYYY-MM-DD) and vice versa. Such submissions
+ * describe the same person and never modify the stored record.
+ */
+const sameName = (a: string, b: string) => normaliseName(a).toLocaleLowerCase('en-US') === normaliseName(b).toLocaleLowerCase('en-US');
+const sameBirth = (a: string, b: string) => a === b || (a.length !== b.length && a.slice(0, 7) === b.slice(0, 7));
+function inconsistentFields(current: PatientRow, next: PatientDetails): (keyof typeof FIELD_MAP)[] {
+  const out: (keyof typeof FIELD_MAP)[] = [];
+  if (!sameName(current.first_name, next.firstName)) out.push('first_name');
+  if (!sameName(current.last_name, next.lastName)) out.push('last_name');
+  if (!sameBirth(current.date_of_birth, next.dateOfBirth)) out.push('date_of_birth');
+  if (current.gender !== next.gender) out.push('gender');
+  return out;
+}
+
 /** Reuses an identical existing patient; the single "myself" patient is corrected (protected). */
 async function resolvePatient(tx: Queryable, deps: Deps, userId: string, input: NewRegistration, meta: AuditMeta): Promise<string> {
   const p = input.patient;
@@ -247,15 +263,16 @@ async function resolvePatient(tx: Queryable, deps: Deps, userId: string, input: 
       [userId],
     );
     if (self.rows[0]) {
-      await applyPatientCorrection(tx, deps, self.rows[0], p, { meta, registrationId: null, reason: 'updated during a new registration' });
+      await applyPatientCorrection(tx, deps, self.rows[0], p, { meta, registrationId: null, reason: 'updated during a new registration', newRegistration: true });
       return self.rows[0].id;
     }
   } else {
+    // The same dependent again (also when one record holds a full date and the other the birth month): reuse it.
     const same = await tx.query<{ id: string }>(
-      `SELECT id FROM patients
-        WHERE account_user_id = $1 AND relationship = $2 AND lower(first_name) = lower($3) AND lower(last_name) = lower($4)
-          AND patient_birth_text(date_of_birth, birth_year, birth_month, dob_precision) = $5 AND gender = $6
-        LIMIT 1`,
+      `SELECT id FROM (SELECT id, patient_birth_text(date_of_birth, birth_year, birth_month, dob_precision) AS b FROM patients
+                         WHERE account_user_id = $1 AND relationship = $2 AND lower(first_name) = lower($3) AND lower(last_name) = lower($4) AND gender = $6) x
+        WHERE b = $5 OR (length(b) <> length($5) AND left(b, 7) = left($5, 7))
+        ORDER BY (b = $5) DESC LIMIT 1`,
       [userId, input.relationship, p.firstName, p.lastName, p.dateOfBirth, p.gender],
     );
     if (same.rows[0]) return same.rows[0].id;
@@ -276,8 +293,11 @@ async function resolvePatient(tx: Queryable, deps: Deps, userId: string, input: 
  */
 export async function applyPatientCorrection(
   tx: Queryable, deps: Deps, current: PatientRow, next: PatientDetails,
-  ctx: { meta: AuditMeta; registrationId: string | null; reason: string | null },
+  ctx: { meta: AuditMeta; registrationId: string | null; reason: string | null; newRegistration?: boolean },
 ): Promise<string[]> {
+  // A new registration that describes the same person (case, spacing, birth-month form) never touches the stored record,
+  // locked or not (P0 fix: identical details used to be refused as a "change" after an earlier collection).
+  if (ctx.newRegistration && !inconsistentFields(current, next).length) return [];
   const changed = (Object.keys(FIELD_MAP) as (keyof typeof FIELD_MAP)[]).filter((col) => current[col] !== next[FIELD_MAP[col]]);
   if (!changed.length) return [];
 
@@ -286,6 +306,12 @@ export async function applyPatientCorrection(
     [current.id, PRE_COLLECTION_STATUSES],
   );
   if (locked.rowCount) {
+    if (ctx.newRegistration) {
+      // A genuinely different detail for a person whose earlier sample was collected: the historical record stays as it
+      // is (no new policy), and the customer is told exactly which details differ.
+      throw new AppError(409, 'PATIENT_DETAILS_DIFFER', 'These details differ from the details used for an earlier collected sample of this person.',
+        { fields: inconsistentFields(current, next).map((c) => FIELD_MAP[c]) });
+    }
     throw new AppError(409, 'PATIENT_LOCKED', 'Patient details can’t be changed after a sample has been collected. Please contact support.');
   }
   assertBirthPrecisionAllowed(deps, next.dateOfBirth);

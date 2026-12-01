@@ -11,7 +11,7 @@
 
 | Data | Collection staff | Laboratory (own laboratory's samples only) | Home-visit coordinator | Partner report roles |
 |---|---|---|---|---|
-| Kit ID, Customer ID, Order ID, Partner ID, LIS ID, Sample ID | ✅ when available | ✅ when available | Order ID, Customer ID | Kit ID only |
+| The five identifiers: Kit ID, Customer ID, Order ID, Partner ID, LIS ID (D10 final: no Sample ID) | ✅ when available | ✅ when available | Order ID, Customer ID | Kit ID only |
 | Initials (`M. A.` / `م. أ.`, D4) | ✅ | ✅ (the tested person's, never the representative's) | ✅ | ❌ |
 | Age, gender | ✅ | ✅ (age in whole years) | – | ❌ |
 | Consent completion indicators and count | ✅ | ❌ | indicators | ❌ |
@@ -45,12 +45,12 @@ The laboratory questionnaire and geographic access applies to the restricted syn
 
 ## 3. Decisions
 
-### D10: the Sample ID contains the Order ID — CLOSED (accepted by the owner, 1 Dec 2026)
+### D10: Sample ID — FINAL (owner, 1 Dec 2026; supersedes the earlier "kept" decision of the same day)
 
 | | |
 |---|---|
-| Decision | The format `TRC-SA-MM/YY-NNNNN-SNN` is kept. Collection and laboratory staff are authorised to see the Order ID and Sample ID of their authorised records. |
-| What is not done | No redesign, no regeneration of historical identifiers, no new QR. |
+| Decision | The separate human-readable Sample ID (`TRC-SA-MM/YY-NNNNN-SNN`) is **rejected and removed** (generation, columns, APIs, UI, labels, search, exports). There are exactly five business identifiers; the permanent Kit ID is the primary physical identifier. The Order ID stays visible to authorised collection and laboratory staff. Details: `five-identifiers.md`. |
+| What is not done | No new identifier, no new QR, no invented Kit IDs for historical records (those are quarantined). |
 | Still applies | Record-level authorisation stays: branch and laboratory isolation. Overseas real-patient disclosure stays subject to the privacy and international-transfer approvals. |
 
 ### D3: the laboratory's access to questionnaire and geographic answers — OPEN for real patients; pilot behaviour set by the owner
@@ -86,7 +86,7 @@ The laboratory questionnaire and geographic access applies to the restricted syn
   - laboratory B gets 404 on every lab endpoint for laboratory A's sample;
   - a revoked assignment stops an upload;
   - an unrouted sample is invisible until an admin routes it, once and audited;
-  - staff see the Order ID and Sample ID but no names, contacts, consent choices or answers;
+  - staff see the Order ID and Kit ID (D10 final: no Sample ID) but no names, contacts, consent choices or answers;
   - the lab sees the Order ID, plus `M. A.` for the tested person (not the representative) and `ع. ا.` for an Arabic name.
 - Updated tests:
   - `initials` format tests in `identifiers.test.ts` (Arabic, English, compound, Unicode and missing names);

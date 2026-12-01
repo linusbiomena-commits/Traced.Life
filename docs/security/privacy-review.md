@@ -23,7 +23,7 @@ Not legal advice and not a compliance certificate. It records what the system do
 ## 2. Minimisation checks done in Phase 7
 
 - Staff and lab response allowlists re-verified (authorization sweep + privacy tests).
-- Personal-data export: super admin only, columns opt-in (tracking ID, date, status, branch, sample ID always; personal fields only when ticked), 31-day / 2,000-row default limits, refuses instead of truncating, reason + step-up TOTP, audit records columns, row count and file SHA-256 — never the content. No server copy. Arabic preserved (UTF-8 BOM).
+- Personal-data export: super admin only, columns opt-in (tracking ID, date, status, branch, current Kit ID always; personal fields only when ticked), 31-day / 2,000-row default limits, refuses instead of truncating, reason + step-up TOTP, audit records columns, row count and file SHA-256 — never the content. No server copy. Arabic preserved (UTF-8 BOM).
 - Auditors see redacted audit metadata; email filter needs full-access permission.
 - Checkpoints and integrity pages contain only hashes, counts and sequence numbers.
 

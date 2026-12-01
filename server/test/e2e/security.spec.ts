@@ -99,7 +99,7 @@ test('personal-data export: needs columns, reason and a current code; downloads 
   const [download] = await Promise.all([sa.page.waitForEvent('download'), sa.page.getByRole('button', { name: 'Download CSV' }).click()]);
   expect(download.suggestedFilename()).toMatch(/^traced-personal-data-\d{4}-\d{2}-\d{2}-to-\d{4}-\d{2}-\d{2}\.csv$/);
   const text = readFileSync((await download.path())!, 'utf8');
-  expect(text.split('\r\n')[0]).toBe('﻿tracking_id,registered_date_riyadh,status,branch_code,current_sample_id,patient_gender');
+  expect(text.split('\r\n')[0]).toBe('﻿tracking_id,registered_date_riyadh,status,branch_code,current_kit_id,patient_gender');
   await expect(sa.page.getByText(/Downloaded \d+ registrations\./)).toBeVisible();
   // The same code cannot be used twice.
   await sa.page.getByLabel('Reason').fill('E2E synthetic export check again');

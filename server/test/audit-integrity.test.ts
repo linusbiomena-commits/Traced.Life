@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { resetJwksCache, verifyGoogleIdToken } from '../src/lib/scheduler-auth.ts';
+import { linkTestKit } from './helpers/kits.ts';
 import { assignBranch, customerWithRegistration, decodeQrPng, getBinary } from './helpers/registration.ts';
 import { setupTestApp, type TestEnv } from './helpers/test-app.ts';
 
@@ -42,6 +43,7 @@ async function oneCustodyEvent(t: TestEnv) {
   const text = decodeQrPng((await getBinary(t, cust.c, `/me/registrations/${cust.registration.id}/qr.png`)).body)!;
   const v = (await staff.c.post('/staff/qr/validate', { code: text, branchId })).body;
   const ready = (await staff.c.post(`/staff/collection-sessions/${v.collectionSessionId}/identity/dev`, { outcome: 'verified' })).body;
+  await linkTestKit(t, staff.c, v.collectionSessionId); // D10: a sample needs the order's kit
   const res = await staff.c.post(`/staff/collection-sessions/${v.collectionSessionId}/collect`, {
     instructionsId: ready.collectionInstructions.id, checklist: ready.collectionInstructions.checklist.map((i: { id: string }) => i.id),
   });
@@ -100,7 +102,9 @@ describe('checkpoints and verification (untampered)', () => {
     await expect(t.db.query('UPDATE audit_checkpoints SET custody_count = 0')).rejects.toThrow(/append-only/);
     await expect(t.db.query('DELETE FROM audit_verifications')).rejects.toThrow(/append-only/);
     await expect(t.db.query('TRUNCATE audit_checkpoints')).rejects.toThrow(/append-only/);
-    await expect(t.db.query('TRUNCATE sample_label_prints')).rejects.toThrow(/append-only/);
+    await expect(t.db.query('TRUNCATE sample_label_prints')).rejects.toThrow(/append-only/); // retired with D10; history kept
+    await expect(t.db.query('TRUNCATE sample_legacy_refs')).rejects.toThrow(/append-only/);
+    await expect(t.db.query('DELETE FROM sample_legacy_refs')).resolves.toBeTruthy(); // no rows here; the row trigger is covered in custody.test.ts
   });
 
   it('range verification anchors on the previous row', async () => {

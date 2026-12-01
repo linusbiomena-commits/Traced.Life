@@ -11,6 +11,7 @@ import { createPool } from '../../src/db/pool.ts';
 import { decryptSecret } from '../../src/modules/auth/mfa.ts';
 import { MemoryMailer } from '../../src/modules/mail/mailer.ts';
 import { enqueueEmail } from '../../src/modules/mail/outbox.ts';
+import { linkTestKit } from '../helpers/kits.ts';
 import { assignBranch, customerWithRegistration, decodeQrPng, getBinary } from '../helpers/registration.ts';
 import { GOOD_PASSWORD, setupTestApp, TestClient, totpCode } from '../helpers/test-app.ts';
 
@@ -98,6 +99,7 @@ describe('backup and restore drill (synthetic data)', () => {
       const text = decodeQrPng((await getBinary(t, cu.c, `/me/registrations/${cu.registration.id}/qr.png`)).body)!;
       const v = (await staff.c.post('/staff/qr/validate', { code: text, branchId })).body;
       const ready = (await staff.c.post(`/staff/collection-sessions/${v.collectionSessionId}/identity/dev`, { outcome: 'verified' })).body;
+      await linkTestKit(t, staff.c, v.collectionSessionId); // D10: a sample needs the order's permanent kit
       expect((await staff.c.post(`/staff/collection-sessions/${v.collectionSessionId}/collect`, {
         instructionsId: ready.collectionInstructions.id, checklist: ready.collectionInstructions.checklist.map((x: { id: string }) => x.id),
       })).status).toBe(200);

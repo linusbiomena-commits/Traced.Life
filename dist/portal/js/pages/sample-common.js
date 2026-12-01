@@ -4,23 +4,11 @@ import { QrScanner, ScannerError } from '../core/scanner.js';
 import { alertBox, setBusy } from '../core/ui.js';
 import { kitCodeFrom } from './kit-common.js';
 
-// Shared pieces for physical samples (Phase 6): the label scanner (camera, USB or typed sample ID),
+// Shared pieces for physical samples (Phase 6): the kit label scanner (camera, USB or typed Kit ID),
 // status badges and the operational step list. The scanned code is kept only in memory for the
 // next confirmed action; it is never stored, logged or shown.
-
-export const SAMPLE_TOKEN_RE = /(?:^|#)(s1_[A-Za-z0-9_-]{43})$/;
-export const SAMPLE_ID_RE = /^TRC-SA-(0[1-9]|1[0-2])\/\d{2}-\d{5}-S\d{2}$/i;
-
-/** Accepts a sample QR (URL or bare token) or a typed physical sample ID; anything else is refused locally. */
-export function sampleCodeFrom(text) {
-  const value = (text || '').trim();
-  if (!value || value.length > 300) return null;
-  const token = SAMPLE_TOKEN_RE.exec(value);
-  if (token) return token[1];
-  if (SAMPLE_ID_RE.test(value)) return value.toUpperCase();
-  // Milestone 4: the permanent Kit QR (or typed Kit ID) identifies the sample everywhere.
-  return kitCodeFrom(value);
-}
+// D10 (1 Dec 2026): the permanent kit QR (or the typed Kit ID) is the only physical tracking code.
+// There is no separate sample label or sample ID; anything else is refused locally.
 
 export const sampleStatus = (s) => t(`admin.sampleStatus.${s}`);
 export function sampleBadge(status) {
@@ -34,10 +22,10 @@ export function stepsList(steps) {
 }
 
 /**
- * Camera + manual/USB entry. `onCode(code)` receives a validated sample code. Returns
- * { el, stop } so the page can release the camera.
+ * Camera + manual/USB entry. `onCode(code)` receives a validated kit code (kit QR token or Kit ID).
+ * Returns { el, stop } so the page can release the camera.
  */
-export function sampleScanner(onCode, parse = sampleCodeFrom, labels = {}) {
+export function sampleScanner(onCode, parse = kitCodeFrom, labels = {}) {
   const video = h('video', { class: 'p-scanner__video', playsinline: true, muted: true, 'aria-label': t('scan.videoLabel') });
   let busy = false;
   const status = h('div', { 'aria-live': 'polite' });

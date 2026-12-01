@@ -35,6 +35,8 @@ export function dl(pairs) {
 }
 
 export const ltr = (text) => (text ? h('span', { class: 'p-ltr', dir: 'ltr' }, text) : '–');
+/** One of the five business identifiers (D10): the value, or a clear "not entered yet" placeholder. */
+export const idOrPending = (text) => (text ? ltr(text) : h('span', { class: 'p-muted' }, t('ids.notEntered')));
 export const when = (iso) => (iso ? formatDateTime(iso) : '–');
 export const ageText = (age) => formatAge(age) || '–';
 export const yesNo = (v) => t(v ? 'admin.yes' : 'admin.no');

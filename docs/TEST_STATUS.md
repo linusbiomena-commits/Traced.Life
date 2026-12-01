@@ -1,12 +1,14 @@
 # TRACED: Test Status
 
-Last updated: **2026-12-01**, K1–K3 deployed to the pilot, K4 local (earlier: 29 Nov Phase 9 D12).
+Last updated: **2026-12-01**, five-identifier correction + P0 registration fix verified locally (pilot still K3).
 
 **Final UAT (28 Nov, real browser on www.tracedmena.life, all six roles):** passed; details, observations and not-tested items in `docs/deploy/final-user-acceptance-report.md`. Deployed journey `vm_13`: 61/61. Phase 8D (28 Nov): production DB read-only inspection passed (`vm_20`); physical devices still **not tested**.
 
 | Check | Command | Result |
 |---|---|---|
 | TypeScript | `npm run typecheck` | clean |
+| Five identifiers + P0 (local, 1 Dec) | `npm run typecheck` / `npm test` / `npm run test:e2e` / UAT seed dry run | typecheck clean; **445 / 445** (46 files; new `five-identifiers.test.ts` incl. migration-0024 test on a 0023 database, `registration-p0.test.ts` 14 scenarios); browser **33 / 33** in one full run. Initial runs: 62 backend failures (kit-less collection, `sampleId` expectations) → tests rewritten to the D10 flow; then 3 failures: portal page count (112, label pages removed), and 2 load/timing flakes (passed in isolation); then `decisions.test` (expected code now `PATIENT_DETAILS_DIFFER`) and a pre-existing parallel role-setup race in the test harness (fixed with a cluster-wide lock, 3× parallel runs green). Browser initial: 4 failures — export column rename (fixed) and 3 flakes (page-load timeouts, camera decode) that passed on rerun. UAT seed (fresh throwaway database): **124 OK / 0 failed**, scenarios A, A2, B, C1, C2, D, E; Scenario D then **released by `uat-reviewer`** with password via reset link + authenticator (local) |
+| Pilot after the morning K4 switch (1 Dec) | `vm_13` | 182/183 on `78c394f` (journey not yet sending the K4 MFA-reset code; journey fixed); rerun hit the account-setup rate limit (K4 internal-IP effect, 21/20 in one clock hour); backend rolled back to `c2222e1` |
 | K4 (local, 1 Dec) | `npm test` / `npm run test:e2e` / local UAT seed dry run | **434 / 434**; browser **33 / 33** (MFA-reset spec fixed and rerun); UAT seed dry run **105 OK / 0 FAIL** (before the Scenario D QA-actor fix, which was syntax-checked only) |
 | Deployed journeys after K3 (1 Dec) | `vm_13` | **183 / 183** on `traced-api:c2222e1`; `vm_28` **not run** (OCI session expired) |
 | Deployed journeys after K2 / K1 (30 Nov–1 Dec) | `vm_13` / `vm_28` | K2 **183 / 183** + **21 / 21** (`f3ade3a`); K1 **177 / 177** + **21 / 21** (`09473eb`) |

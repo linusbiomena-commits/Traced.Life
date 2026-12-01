@@ -43,14 +43,12 @@ const ACCESS = {
   // Phase 6: physical samples (staff), laboratory portal, admin custody pages.
   'sample-info': 'any',
   'staff-samples': 'staff',
-  'staff-label': 'staff',
   'lab-sign-in': 'lab-guest',
   'lab-dashboard': 'lab',
   'lab-scan': 'lab',
   'lab-history': 'lab',
   'admin-samples': 'admin',
   'admin-sample': 'admin',
-  'admin-sample-label': 'admin',
   // Phase 7: audit integrity and personal-data export.
   'admin-integrity': 'admin',
   'admin-exports': 'admin',
@@ -102,7 +100,6 @@ const ADMIN_PAGE_PERMS = {
   'admin-customer': ['registration.read_full'],
   'admin-staff-member': ['staff.manage', 'admin.manage'],
   'admin-sample': ['registration.read_full'],
-  'admin-sample-label': ['registration.read_full'],
   'admin-kit': ['kit.manage'],
   'admin-kit-scan': ['kit.manage'],
   'admin-kit-labels': ['kit.manage'],
@@ -122,7 +119,7 @@ export function adminHome(session) {
   return pageUrl(first ? first[0] : 'admin-settings');
 }
 
-const STAFF_PAGES = new Set(['staff-sign-in', 'staff-dashboard', 'staff-scan', 'staff-samples', 'staff-kits', 'staff-label', 'staff-history', 'staff-settings', 'staff-accept-invite', 'staff-home-visits', 'staff-reports']);
+const STAFF_PAGES = new Set(['staff-sign-in', 'staff-dashboard', 'staff-scan', 'staff-samples', 'staff-kits', 'staff-history', 'staff-settings', 'staff-accept-invite', 'staff-home-visits', 'staff-reports']);
 const LAB_PAGES = new Set(['lab-sign-in', 'lab-dashboard', 'lab-scan', 'lab-history']);
 
 /** UI routing only; every staff API call is authorised again on the server. */

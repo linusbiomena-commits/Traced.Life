@@ -37,7 +37,7 @@
 - Camera, USB or manual QR scanning; age and gender only.
 - Identity-verification framework (development simulation only).
 - Versioned instructions and checklist; collection.
-- Sample ID and label printing; packaging, ready for dispatch, dispatch.
+- Kit linking (the permanent kit label is the only label; D10 final); packaging, ready for dispatch, dispatch.
 
 **Laboratory:**
 - Receipt, accept or reject with a reason, analysis statuses, report-available status.
@@ -186,7 +186,7 @@ Record device model, OS, browser, date and result for each step. Use the pilot (
 **7.4 Laboratory camera scanning:**
 1. Lab → Scan sample → camera.
 2. Scan a printed sample label on a curved bag: decodes, and nothing changes until you confirm.
-3. Scan a creased or wet label: decodes, or the sample ID can be typed.
+3. Scan a creased or wet kit label: decodes, or the Kit ID can be typed.
 
 **7.5 USB QR scanner (keyboard wedge):**
 1. Click the manual field on staff Scan.
@@ -205,7 +205,7 @@ Record device model, OS, browser, date and result for each step. Use the pilot (
 **7.8 Label dimensions:**
 1. Measure the printed label with a ruler (target 50 × 30 mm ± 1 mm).
 2. QR quiet zone visible.
-3. The sample ID `TRC-SA-MM/YY-XXXXX-SXX` is fully legible.
+3. The Kit ID `TRC-SA-00001` is fully legible (D10 final: no Sample ID).
 4. No personal data on the label.
 
 **7.9 Packaging and dispatch:**

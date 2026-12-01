@@ -78,13 +78,13 @@ export function adminExportRoutes(deps: Deps) {
     const piiSql = fields.flatMap((f) => PII_FIELDS[f].sql);
     const { rows } = await db.query<Record<string, unknown>>(
       `SELECT r.tracking_id, to_char(r.created_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD') AS registered, r.status, b.code AS branch,
-              (SELECT s.sample_code FROM samples s WHERE s.registration_id = r.id ORDER BY s.sample_seq DESC NULLS LAST LIMIT 1) AS sample_id
+              (SELECT k.kit_code FROM samples s JOIN kits k ON k.id = s.kit_ref WHERE s.registration_id = r.id ORDER BY s.collected_at DESC, s.id DESC LIMIT 1) AS kit_id
               ${piiSql.map((x, i) => `, ${x} AS f${i}`).join('')}
          FROM registrations r JOIN patients p ON p.id = r.patient_id JOIN collection_branches b ON b.id = r.branch_id
         WHERE ${where}
         ORDER BY r.created_at, r.id`, params);
-    const header = ['tracking_id', 'registered_date_riyadh', 'status', 'branch_code', 'current_sample_id', ...fields.flatMap((f) => PII_FIELDS[f].header)];
-    const file = csv([header, ...rows.map((x) => [x.tracking_id, x.registered, x.status, x.branch, x.sample_id, ...piiSql.map((_, i) => x[`f${i}`])])]);
+    const header = ['tracking_id', 'registered_date_riyadh', 'status', 'branch_code', 'current_kit_id', ...fields.flatMap((f) => PII_FIELDS[f].header)];
+    const file = csv([header, ...rows.map((x) => [x.tracking_id, x.registered, x.status, x.branch, x.kit_id, ...piiSql.map((_, i) => x[`f${i}`])])]);
     const sha256 = createHash('sha256').update(file, 'utf8').digest('hex');
     await audit(db, {
       ...meta, action: 'report.exported_pii', outcome: 'success', targetType: 'report', targetId: 'personal_data',

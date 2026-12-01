@@ -85,22 +85,20 @@ async function expireSessions(deps: Deps, store: ReportStore) {
   await store.sweepTmp(2 * 3600 * 1000);
 }
 
-type SampleForUpload = { id: string; registration_id: string; sample_code: string; kit_id: string | null; kit_code: string | null; status: string; collected_day: string };
+type SampleForUpload = { id: string; registration_id: string; kit_code: string | null; status: string; collected_day: string };
 async function sampleForUpload(db: Queryable, sampleId: string): Promise<SampleForUpload> {
   const { rows } = await db.query<SampleForUpload>(
-    `SELECT s.id, s.registration_id, s.sample_code, s.kit_id, k.kit_code, s.status, (s.collected_at AT TIME ZONE 'Asia/Riyadh')::date::text AS collected_day
+    `SELECT s.id, s.registration_id, k.kit_code, s.status, (s.collected_at AT TIME ZONE 'Asia/Riyadh')::date::text AS collected_day
        FROM samples s LEFT JOIN kits k ON k.id = s.kit_ref WHERE s.id = $1`, [sampleId]);
   if (!rows[0]) throw Errors.notFound();
+  // D10 (final, 1 Dec 2026): a report is always associated with the sample's permanent Kit ID. A historical sample
+  // without one is quarantined (migration 0024) and cannot receive reports.
+  if (!rows[0].kit_code) throw new AppError(409, 'LEGACY_SAMPLE_QUARANTINED', 'This historical sample has no permanent Kit ID and is quarantined. Contact LinusBio MENA.');
   return rows[0];
 }
-// UAT fix (30 Nov 2026): the laboratory sees the PERMANENT Kit ID (TRC-SA-00001) on kit-linked samples, so that is the
-// Kit ID the report carries and the one the operator confirms. The sample ID stays accepted (historical samples and
-// samples without a permanent kit), so nothing that worked before is refused.
-const effectiveKit = (s: { kit_id: string | null; kit_code?: string | null; sample_code: string }) => s.kit_id ?? s.kit_code ?? s.sample_code;
-const acceptedKitIds = (s: { kit_id: string | null; kit_code?: string | null; sample_code: string }) => [s.kit_id, s.kit_code, s.sample_code].filter((x): x is string => Boolean(x));
 
 export type UploadInput = {
-  sampleId: string; confirmKitId: string; labTestId: string; reportDate: string; physicianReviewRequired: boolean | null; toxicHigh: boolean | null;
+  sampleRecordId: string; confirmKitId: string; labTestId: string; reportDate: string; physicianReviewRequired: boolean | null; toxicHigh: boolean | null;
   replaceReason?: string; fileName: string; sizeBytes: number; sha256: string;
 };
 
@@ -109,15 +107,15 @@ export async function createUpload(deps: Deps, actor: SessionInfo, input: Upload
   if (!cfg) throw new AppError(404, 'REPORTS_DISABLED', 'Report upload is not available.');
   const store = reportStore(deps);
   await expireSessions(deps, store);
-  const s = await sampleForUpload(deps.db, input.sampleId);
+  const s = await sampleForUpload(deps.db, input.sampleRecordId);
   if (!UPLOADABLE.includes(s.status)) {
     throw new AppError(409, 'REPORT_NOT_ALLOWED', 'A report can be uploaded only after the analysis is marked complete.', { currentStatus: s.status });
   }
-  // K4: the operator confirms from the PHYSICAL label: a scanned permanent kit QR (resolved here to its Kit ID) or the
-  // Kit ID / legacy sample ID typed from the label. Only identifiers of this same sample match.
+  // K4 + D10: the operator confirms the PHYSICAL permanent kit: its scanned QR (resolved here to its Kit ID) or the Kit ID
+  // typed from the label. Only this sample's own Kit ID matches; nothing else (no sample ID) is accepted.
   const scannedKit = /k1_/.test(input.confirmKitId) ? await resolveKit(deps.db, deps, input.confirmKitId) : null;
   const typed = scannedKit ? scannedKit.kit_code : input.confirmKitId.trim().toUpperCase();
-  if (!acceptedKitIds(s).includes(typed)) {
+  if (typed !== s.kit_code) {
     await audit(deps.db, { ...meta, action: 'report.kit_mismatch', outcome: 'failure', targetType: 'sample', targetId: s.id });
     throw new AppError(422, 'KIT_ID_MISMATCH', 'The Kit ID you typed does not match this sample.');
   }
@@ -254,7 +252,7 @@ export async function completeUpload(deps: Deps, actor: SessionInfo, uploadId: s
            replace_reason, uploaded_by)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'pilot_local', $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
          RETURNING ${REPORT_COLS}`,
-        [reportId, sample.id, sample.registration_id, effectiveKit(sample), version, status, sess.lab_test_id, sess.report_date, sess.flag_physician_review,
+        [reportId, sample.id, sample.registration_id, sample.kit_code!, version, status, sess.lab_test_id, sess.report_date, sess.flag_physician_review,
           sess.flag_toxic_high, sess.file_name, sess.size_bytes, put.sha256, put.storageKey, put.storedBytes, scanStatus,
           scan.status === 'clean' ? scan.engine : null, scan.status === 'clean' ? new Date() : null, privacy, findings, processing, sess.replace_reason, actor.userId])).rows[0]!;
       // Milestone 5: a new laboratory version replaces every unreleased review of the earlier versions (history kept).
@@ -277,7 +275,7 @@ export async function completeUpload(deps: Deps, actor: SessionInfo, uploadId: s
   const totalMs = Date.now() - started;
   log.info('report processed', { reportId, version: row.version, status, sizeBytes: sess.size_bytes, ...processing, totalMs });
   const auditBase = { ...meta, targetType: 'report', targetId: row.id };
-  await audit(deps.db, { ...auditBase, action: 'report.uploaded', outcome: 'success', metadata: { sampleId: sample.id, version: row.version, sha256: row.sha256, sizeBytes: row.size_bytes, replaced: row.version > 1 } });
+  await audit(deps.db, { ...auditBase, action: 'report.uploaded', outcome: 'success', metadata: { kitId: sample.kit_code, version: row.version, sha256: row.sha256, sizeBytes: row.size_bytes, replaced: row.version > 1 } });
   await audit(deps.db, { ...auditBase, action: `report.${status}`, outcome: 'success', metadata: { scanStatus, privacyStatus: privacy, findings, totalMs } });
   return row;
 }

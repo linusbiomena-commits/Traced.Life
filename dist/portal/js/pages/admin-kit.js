@@ -3,7 +3,7 @@ import { h, mount } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { pageUrl } from '../core/paths.js';
 import { alertBox, errorMessage, focusTitle, setBusy } from '../core/ui.js';
-import { adminPage, card, control, dl, select, table, textarea } from './admin-common.js';
+import { adminPage, card, control, dl, idOrPending, select, table, textarea } from './admin-common.js';
 import { branchName, kitBadge, kitStatus, ltr, when } from './kit-common.js';
 
 /**
@@ -25,10 +25,15 @@ function kitDetailsView(d, k) {
 
   const orderCards = d.orders.map((o) => card(`${t('kd.order')} ${o.identifiers.orderId}`, h('div', { class: 'p-stack' },
     o.link && o.link.releasedAt ? alertBox('info', null, t('kd.linkReleased', { at: when(o.link.releasedAt), reason: o.link.releaseReason || '' })) : null,
+    // D10 (final): exactly the five business identifiers, with a clear placeholder when one is not entered yet.
     h('h3', { class: 'p-h3' }, t('kd.identifiers')),
     dl([
-      [t('kit.kitId'), ltr(o.identifiers.kitId)], [t('admin.ids.customerId'), ltr(o.identifiers.customerId)], [t('admin.ids.orderId'), h('a', { href: pageUrl('admin-registration', { id: o.registrationId }), class: 'p-ltr', dir: 'ltr' }, o.identifiers.orderId)],
-      [t('admin.ids.partnerRef'), ltr(o.identifiers.partnerId)], [t('admin.ids.lisId'), ltr(o.identifiers.lisId)],
+      [t('kit.kitId'), idOrPending(o.identifiers.kitId)], [t('admin.ids.customerId'), idOrPending(o.identifiers.customerId)],
+      [t('admin.ids.orderId'), o.identifiers.orderId ? h('a', { href: pageUrl('admin-registration', { id: o.registrationId }), class: 'p-ltr', dir: 'ltr' }, o.identifiers.orderId) : idOrPending(null)],
+      [t('admin.ids.partnerRef'), idOrPending(o.identifiers.partnerId)], [t('admin.ids.lisId'), idOrPending(o.identifiers.lisId)],
+    ]),
+    h('h3', { class: 'p-h3' }, t('kd.order')),
+    dl([
       [t('kd.product'), 'TRACED'], [t('admin.col.status'), t(`status.${o.orderStatus}`)], [t('kd.orderedAt'), when(o.orderedAt)],
       [t('orders.method'), t(`orders.method.${o.collectionMethod}`)], [t('kit.partner'), o.partner ? `${o.partner.code} · ${o.partner.name}` : '–'], [t('admin.col.branch'), `${o.branch.code} · ${o.branch.name}`],
       o.link ? [t('kit.linkedAt'), `${when(o.link.assignedAt)} · ${o.link.assignedBy || ''}${o.link.replacesEarlierLink ? ` · ${t('kd.replacement')}` : ''}`] : null,
@@ -51,16 +56,16 @@ function kitDetailsView(d, k) {
       o.homeVisit ? [t('hv.appointment'), o.homeVisit.appointmentAt ? when(o.homeVisit.appointmentAt) : t(`hv.status.${o.homeVisit.status}`)] : null,
     ]))));
 
-  const sampleCards = d.samples.map((s) => card(`${t('label.sampleId')} ${s.sampleId}`, h('div', { class: 'p-stack' },
+  const sampleCards = d.samples.map((s) => card(t('kd.sample'), h('div', { class: 'p-stack' },
     h('h3', { class: 'p-h3' }, t('kd.collection')),
     dl([
-      [t('label.sampleId'), ltr(s.sampleId)], [t('staff.sampleType'), t('staff.sampleHair')], [t('admin.col.status'), t(`admin.sampleStatus.${s.status}`)],
+      [t('staff.sampleType'), t('staff.sampleHair')], [t('admin.col.status'), t(`admin.sampleStatus.${s.status}`)],
       [t('kd.collectedAt'), when(s.collectedAt)], [t('kd.collectedBy'), ltr(s.collectedBy)], [t('admin.col.branch'), `${s.branch.code} · ${s.branch.name}`],
       [t('kd.mode'), t(`kd.mode.${s.collectionMode}`)], [t('m4.area.label'), s.collectionArea ? t(`m4.area.${s.collectionArea}`) : '–'],
     ]),
     h('h3', { class: 'p-h3' }, t('kd.laboratory')),
     dl([
-      [t('kd.lab'), s.laboratory ? `${s.laboratory.code} · ${s.laboratory.name}` : t('kd.notRouted')], [t('admin.ids.lisId'), ltr(s.lisId)],
+      [t('kd.lab'), s.laboratory ? `${s.laboratory.code} · ${s.laboratory.name}` : t('kd.notRouted')], [t('admin.ids.lisId'), idOrPending(s.lisId)],
       [t('kd.receivedAt'), s.receipt ? `${when(s.receipt.at)} · ${s.receipt.by || ''}` : '–'], [t('kd.condition'), s.receipt?.condition ? t(`kd.cond.${s.receipt.condition}`) : '–'],
       s.rejection ? [t('kd.rejected'), `${when(s.rejection.at)} · ${s.rejection.reason || ''}`] : null,
     ]),
@@ -97,8 +102,8 @@ export function kitRecordView(rec, onChanged) {
         o.patientInitials, when(o.assignedAt), o.releasedAt ? `${when(o.releasedAt)} · ${o.releaseReason || ''}` : '–']), { caption: t('kit.ordersTitle') })
     : alertBox('info', null, none);
   const samples = rec.samples.length
-    ? table([t('label.sampleId'), t('admin.col.status'), t('admin.ids.lisId'), t('kit.report')],
-      rec.samples.map((s) => [ltr(s.sampleId), t(`admin.sampleStatus.${s.status}`), ltr(s.lisId), s.reportStatus ? t(`report.status.${s.reportStatus}`) : '–']), { caption: t('kit.samplesTitle') })
+    ? table([t('admin.col.status'), t('admin.ids.lisId'), t('kit.report')],
+      rec.samples.map((s) => [t(`admin.sampleStatus.${s.status}`), ltr(s.lisId), s.reportStatus ? t(`report.status.${s.reportStatus}`) : '–']), { caption: t('kit.samplesTitle') })
     : h('p', { class: 'p-muted p-small' }, t('kit.noSample'));
   const history = table([t('admin.col.time'), t('kit.event'), t('admin.col.status'), t('admin.col.branch'), t('kit.shipmentRef'), t('admin.col.reason'), t('kit.by')],
     rec.history.map((e) => [when(e.at), t(`kit.event.${e.event}`), e.to ? kitStatus(e.to) : '–', e.branch || '–', ltr(e.shipmentRef), e.reason || '–', ltr(e.by)]), { caption: t('kit.historyTitle') });

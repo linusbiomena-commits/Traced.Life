@@ -8,8 +8,9 @@ import { branchShort, sampleBadge, sampleStatus } from './sample-common.js';
 
 const STATUSES = ['collected', 'packaged', 'ready_for_dispatch', 'dispatched', 'in_transit', 'received_by_laboratory', 'analysis_in_progress', 'analysis_completed', 'report_available', 'rejected'];
 
-// One physical sample: complete custody timeline (append-only), dispatch and receipt details,
-// label prints, corrections (appended, never edits) and recollection authorisation.
+// One physical sample, identified by its permanent Kit ID (D10): complete custody timeline (append-only),
+// dispatch and receipt details, corrections (appended, never edits) and recollection authorisation.
+// The internal record id is used only in links and API paths, never shown.
 export default async function render({ app }) {
   const id = new URLSearchParams(location.search).get('id');
   if (!id) return mount(app, adminPage(t('admin.sample.title'), null, alertBox('error', t('error.NOT_FOUND'))));
@@ -50,27 +51,26 @@ function draw(app, { sample: s, permissions }) {
     h('p', {}, h('a', { href: pageUrl('admin-samples') }, t('admin.sample.back'))),
     h('div', { id: 'action-result', 'aria-live': 'polite' }),
     card(null,
-      h('div', { class: 'p-row p-row--between' }, h('p', { class: 'p-tracking-id', dir: 'ltr' }, s.sampleId), sampleBadge(s.status)),
+      h('div', { class: 'p-row p-row--between' }, h('p', { class: 'p-tracking-id', dir: 'ltr' }, s.kitId || t('admin.sample.noKit')), sampleBadge(s.status)),
+      s.quarantined ? alertBox('warning', t('admin.sample.quarantinedTitle'), t('admin.sample.quarantinedBody', { at: when(s.quarantined.at) })) : null,
       h('div', { class: 'p-mt-m' }, dl([
+        [t('m4.kitId'), s.kitId ? ltr(s.kitId) : t('admin.sample.noKit')],
         [t('admin.col.trackingId'), h('a', { href: pageUrl('admin-registration', { id: s.registrationId }) }, ltr(s.trackingId))],
         [t('staff.sampleType'), t('staff.sampleHair')],
         [t('admin.col.branch'), branchShort(s.branch)],
         [t('staff.collectedAt'), when(s.collectedAt)],
         [t('lab.since'), when(s.statusChangedAt)],
-        [t('admin.sample.otherSamples'), s.registrationSamples.map((x) => (x.id === s.id ? x.sampleId : `${x.sampleId} (${sampleStatus(x.status)})`)).join(' · ')],
+        [t('admin.sample.otherSamples'), h('span', {}, s.registrationSamples.map((x, i) => [i ? ' · ' : '',
+          x.id === s.id ? ltr(x.kitId || t('admin.sample.noKit')) : h('a', { href: pageUrl('admin-sample', { id: x.id }) }, ltr(x.kitId || t('admin.sample.noKit'))),
+          x.id === s.id ? '' : ` (${sampleStatus(x.status)})`]))],
         s.recollection ? [t('admin.sample.recollection'), `${when(s.recollection.at)} · ${s.recollection.by} · ${s.recollection.reason}`] : null,
-      ])),
-      h('p', { class: 'p-mt-s' }, h('a', { href: pageUrl('admin-sample-label', { id: s.id }) }, t('sample.printLabel')))),
+      ]))),
     actions.length ? card(t('admin.regd.actions'), actions) : null,
     card(t('admin.sample.timeline'), table([t('admin.col.time'), t('admin.sample.step'), t('admin.sample.location'), t('admin.audit.actor'), t('admin.sample.details'), t('sample.remarks')],
       s.events.map((e) => [when(e.at),
         h('span', {}, e.type === 'correction' ? `${t('admin.sample.correction')} #${e.correctsEventId} → ` : '', sampleStatus(e.to), e.from ? h('span', { class: 'p-small p-muted' }, ` (${t('admin.sample.from')} ${sampleStatus(e.from)})`) : null),
         `${t(`admin.sample.loc.${e.locationType}`)}${e.branchCode ? ` · ${e.branchCode}` : ''}${e.identifiedBy ? ` · ${t(`admin.sample.id.${e.identifiedBy}`)}` : ''}`,
         h('span', {}, roleLabel(e.actorRole), h('br'), ltr(e.recordedBy)), handover(e), e.remarks || '–'])),
-      h('p', { class: 'p-small p-muted p-mt-s' }, t('admin.sample.appendOnly'))),
-    card(t('admin.sample.prints'), table([t('admin.col.time'), t('label.sizeLabel'), t('admin.sample.reprint'), t('admin.col.reason'), t('admin.regd.by')],
-      s.labelPrints.map((p) => [when(p.at), p.size.replace('x', ' × '), t(p.reprint ? 'admin.yes' : 'admin.no'), p.reason || '–', p.by]))),
-    card(t('admin.sample.qr'), table([t('admin.col.status'), t('admin.regd.issued'), t('admin.regd.revokedAt')], s.qr.map((q) => [t(`admin.qr.${q.status}`), when(q.issuedAt), when(q.revokedAt)])),
-      h('p', { class: 'p-small p-muted p-mt-s' }, t('admin.regd.noTokens')))));
+      h('p', { class: 'p-small p-muted p-mt-s' }, t('admin.sample.appendOnly')))));
   focusTitle();
 }
