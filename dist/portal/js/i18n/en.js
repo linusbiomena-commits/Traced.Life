@@ -2323,4 +2323,10 @@ export default {
   "report.confirmedBySecondScan": "Confirmed by your second scan of this kit's QR label.",
   "lab.confirmLabReceipt": "Confirm Laboratory receipt",
   "m4.c.preparation": "Received for shipment preparation",
+  "lab.assignedTo": "Your laboratory:",
+  "lab.noLabTitle": "Your account is not assigned to a laboratory",
+  "lab.noLabBody": "Samples are shown only to operators of the laboratory they were shipped to. Ask a LinusBio MENA administrator to assign your account to your laboratory (Admin portal → Staff → your account).",
+  "admin.staffd.labs": "Laboratories",
+  "admin.staffd.labsIntro": "A laboratory operator sees only samples shipped to the laboratories ticked here. Without one, no sample is ever visible.",
+  "admin.staffd.labsSubmit": "Save laboratories",
 };

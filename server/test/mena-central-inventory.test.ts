@@ -166,6 +166,10 @@ describe('Wareed → LinusBio MENA → laboratory', () => {
     await mena.post(`/admin/mena/shipments/${sh.body.shipment.id}/dispatch`, {});
     expect((await labA.c.post('/lab/samples/scan', { code: s.kit.qr })).body.error.code).toBe('SAMPLE_NOT_RECOGNISED');
     expect(JSON.stringify((await labA.c.get('/lab/dashboard')).body)).not.toContain(s.kit.kitId);
+    // The portal tells an operator which laboratory the account works for, or that it has none (owner report 1 Dec).
+    expect((await labA.c.get('/lab/me')).body.laboratories.map((l: { code: string }) => l.code)).toContain('DEV-LAB-01');
+    const unassigned = await t.mfaStaff(['lab_operator']);
+    expect((await unassigned.c.get('/lab/me')).body.laboratories).toEqual([]);
   });
 
   it('rejection at MENA needs a reason, keeps the Kit ID and history, and the order can be recollected with a new kit', async () => {

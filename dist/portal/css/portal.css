@@ -58,7 +58,7 @@ a:hover { color: var(--color-dark-secondary); }
 .visually-hidden { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* ---- Header (mirrors the floating rounded bar of the public site) --------------------- */
-.p-header { position: sticky; top: 0; z-index: 20; padding: .75rem 1rem 0; }
+.p-header { position: sticky; top: 0; z-index: 20; padding: .75rem 1rem 0; background: var(--color-light, #f5f5f5); } /* opaque strip above the bar: scrolled content no longer shows through */
 .p-header__bar {
   max-width: 1040px; margin: 0 auto; min-height: 56px;
   display: flex; align-items: center; justify-content: space-between; gap: 1rem;

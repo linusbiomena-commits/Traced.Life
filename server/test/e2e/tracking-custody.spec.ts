@@ -171,7 +171,7 @@ async function menaInBrowser(browser: Browser, kitId: string, courier: string, a
   if (shotPrefix) {
     await shot(mena.page, `${shotPrefix}-mena-shipment-dispatched`);
     // Arabic (RTL) views of the same pages.
-    for (const [path, name] of [['/ar/traced/admin/central-inventory/?view=dispatched', 'inventory'], ['/ar/traced/admin/shipments/', 'shipments']]) {
+    for (const [path, name] of [['/ar/traced/admin/central-inventory/?view=dispatched', 'inventory'], ['/ar/traced/admin/shipments/', 'shipments']] as const) {
       await mena.page.goto(path);
       await expect(mena.page.locator('html')).toHaveAttribute('dir', 'rtl');
       await mena.page.waitForLoadState('networkidle');

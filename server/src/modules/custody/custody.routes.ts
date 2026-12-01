@@ -96,8 +96,13 @@ export function labRoutes(deps: Deps) {
     const s = c.get('session')!;
     const { rows } = await db.query<{ full_name: string | null }>('SELECT full_name FROM users WHERE id = $1', [s.userId]);
     const reports = deps.config.reports;
+    // K1: the laboratories this operator is assigned to (an operator without one sees no samples at all).
+    const labs = (await db.query<{ code: string; name: string }>(
+      `SELECT l.code, l.name FROM staff_lab_assignments a JOIN laboratories l ON l.id = a.laboratory_id
+        WHERE a.user_id = $1 AND a.revoked_at IS NULL AND l.active ORDER BY l.code`, [s.userId])).rows;
     return c.json({
       operator: { name: rows[0]?.full_name ?? null, email: s.email, locale: s.locale },
+      laboratories: labs,
       // Phase 9 Package 1: whether this operator can upload PDF reports here, and the limits.
       reportUpload: reports && s.permissions.has('report.upload') ? { maxBytes: reports.maxBytes, chunkBytes: CHUNK_BYTES } : null,
     });

@@ -23,8 +23,13 @@ export default async function render({ app, session }) {
       branches = [];
     }
   }
+  // K1: laboratory assignments of laboratory operators (org.manage; the server checks again).
+  if (can(session, 'org.manage')) {
+    try { labs = (await api('GET', '/admin/laboratories')).items; } catch { labs = []; }
+  }
   draw(app, await api('GET', `/admin/staff/${encodeURIComponent(id)}`), branches, session);
 }
+let labs = [];
 
 function draw(app, { staff: s, activity, canManage, grantableRoles }, branches, session) {
   const after = async (message) => {
@@ -51,6 +56,23 @@ function draw(app, { staff: s, activity, canManage, grantableRoles }, branches, 
         fields: [h('div', { class: 'p-checks' }, boxes.map((b) => b.wrap))],
         run: async (reason) => {
           await api('PUT', `/admin/staff/${s.id}/branches`, { branchIds: boxes.filter((b) => b.box.checked).map((b) => b.id), reason });
+          return after(t('admin.staffd.saved'));
+        },
+      }));
+    }
+    // Owner report (1 Dec 2026): an operator sees ONLY samples shipped to the laboratories ticked here (K1).
+    if (s.roles.includes('lab_operator') && labs.length) {
+      const mine = new Set(labs.filter((l) => (l.operators ?? []).some((o) => o.userId === s.id)).map((l) => l.id));
+      const boxes = labs.filter((l) => l.active || mine.has(l.id)).map((l) => ({ id: l.id, ...checkbox(`${l.code} · ${l.name} (${l.country})`, mine.has(l.id)) }));
+      actions.push(actionForm({
+        summary: t('admin.staffd.labs'), intro: t('admin.staffd.labsIntro'), submitLabel: t('admin.staffd.labsSubmit'), reason: false,
+        fields: [h('div', { class: 'p-checks', 'data-lab-assignments': '' }, boxes.map((b) => b.wrap))],
+        run: async () => {
+          for (const b of boxes) {
+            if (b.box.checked && !mine.has(b.id)) await api('POST', `/admin/laboratories/${b.id}/operators`, { userId: s.id });
+            if (!b.box.checked && mine.has(b.id)) await api('POST', `/admin/laboratories/${b.id}/operators/${s.id}/revoke`, {});
+          }
+          labs = (await api('GET', '/admin/laboratories')).items;
           return after(t('admin.staffd.saved'));
         },
       }));

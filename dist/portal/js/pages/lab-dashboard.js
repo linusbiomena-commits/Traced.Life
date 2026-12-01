@@ -2,7 +2,7 @@ import { api } from '../core/api.js';
 import { h, mount } from '../core/dom.js';
 import { formatDateTime, t } from '../core/i18n.js';
 import { pageUrl } from '../core/paths.js';
-import { focusTitle, pageHeading } from '../core/ui.js';
+import { alertBox, focusTitle, pageHeading } from '../core/ui.js';
 import { table } from './admin-common.js';
 import { branchShort, sampleBadge } from './sample-common.js';
 
@@ -20,6 +20,10 @@ export default async function render({ app }) {
       h('div', {}, h('p', { class: 'p-badge p-badge--muted' }, t('lab.portal')), h('div', { class: 'p-mt-s' }, pageHeading(me.operator.name ? t('staff.welcome', { name: me.operator.name.split(' ')[0] }) : t('lab.title'), t('lab.lead')))),
       h('a', { class: 'p-btn p-btn--dark p-btn--lg', href: pageUrl('lab-scan') }, t('lab.scanButton'))),
     h('div', { class: 'p-stack p-mt-m' },
+      // K1: say clearly which laboratory this account works for, or that it has none (then no sample is ever shown).
+      me.laboratories?.length
+        ? h('p', { class: 'p-small', 'data-lab-assignment': 'assigned' }, t('lab.assignedTo'), ' ', h('strong', {}, me.laboratories.map((l) => `${l.code} · ${l.name}`).join(', ')))
+        : h('div', { 'data-lab-assignment': 'none' }, alertBox('warning', t('lab.noLabTitle'), t('lab.noLabBody'))),
       h('div', { class: 'p-grid p-grid--stats' }, stat(d.incoming.length, t('lab.stat.incoming')), stat(d.inLaboratory.length, t('lab.stat.inLab')),
         stat(d.today.received, t('lab.stat.receivedToday')), stat(d.today.reportsAvailable, t('lab.stat.reportsToday'))),
       h('section', { class: 'p-card', 'aria-labelledby': 'incoming' }, h('h2', { class: 'p-h2', id: 'incoming' }, t('lab.incoming')),
