@@ -48,8 +48,8 @@ My Account uses the portal's own header, which this script never touches, so it 
 ## Separate findings (not caused by this fix; not changed)
 
 1. **Mobile Shop scroll** (simulated 390 px, EN and AR): the packages page opens but stays at the top. The packages start about 1,170 px down, while desktop scrolls to them correctly. This existed before (from the 1 Dec Shop change). **Fixed as a follow-up, see below.**
-2. **Broken press article link:** `/traced/blogs/press/linusbio-launches-traced%E2%84%A2-…/` (EN and AR) returns 404 from the site's own link, and the raw-UTF-8 path answers 303. The "™" in the folder name is not served under its encoded URL.
-3. **Mobile header icons:** the Shop and My Account icon links have no accessible name.
+2. **Broken press article link:** `/traced/blogs/press/linusbio-launches-traced%E2%84%A2-…/` (EN and AR) returns 404 from the site's own link, and the raw-UTF-8 path answers 303. The "™" in the folder name is not served under its encoded URL. **Fixed, see below.**
+3. **Mobile header icons:** the Shop and My Account icon links have no accessible name. **Retracted (false positive), see below.**
 
 Screenshots in this folder (synthetic, public pages, desktop 1366 px): `01`–`04`.
 
@@ -66,4 +66,29 @@ Screenshots in this folder (synthetic, public pages, desktop 1366 px): `01`–`0
 
 **Local check (static server, 375 × 812):** EN at the packages 0.7 s after opening (before the page finished loading), AR at 0.5 s; both still there after full load. Desktop (AR) also lands at the packages.
 
-**Production:** not yet deployed — waiting for the owner's go-ahead.
+**Production (owner-authorised):** Vercel `dpl_D2H9uxfBgY7Q5Cv8sLJNWHXNJ6Yn` (build of `bf2d073`).
+
+**Live verification (www.tracedmena.life, 3 Dec):**
+
+| Test | Result |
+|---|---|
+| Fresh loads in a 375 × 812 frame (3 EN + 3 AR, cache-busted) | 6/6 at the packages in 0.69–1.25 s, before the page's load event; still there afterwards |
+| Fresh loads at 768 × 1024 (2 EN + 2 AR) | 4/4 at the packages in 0.57–0.72 s |
+| Fresh loads at 1366 × 768 (2 EN + 2 AR) | 4/4 at the packages in 0.57–0.72 s |
+| Full-page loads, phone emulation (3 EN + 2 AR) and a real Arabic Shop tap from the home page | 6/6 at the packages (no load stayed at the top) |
+| Store content | Single 2,499 / Duo 4,799 / Care membership 8,999 SAR; comparison table; 3 enquiry buttons; the Duo enquiry button scrolls to the form (not submitted) |
+| Logo (phone, Store page) | → `/ar/traced/` |
+| My Account | → portal; the signed-in owner lands on the Admin ERP dashboard with live counts and the full admin menu (incl. Central Inventory, Shipments) |
+| Pilot gate (signed out) | portal pages 303 → pilot access; portal JS and `/api/v1` 401; public pages 200 |
+
+Screenshot: `05-live-mobile-ar-shop-lands-on-packages.jpg` (phone, Arabic, packages at the top of the screen).
+
+## Follow-up: press article link (3 Dec 2026)
+
+- **Root cause:** the article folder was named `linusbio-launches-traced™-the-first-…` (EN and AR). Both press pages link to it with the encoded `traced%E2%84%A2`, which Vercel does not map to the "™" folder → 404.
+- **Fix:** both folders renamed to the ASCII slug `linusbio-launches-traced-the-first-consumer-wellness-test-to-track-environmental-exposures-over-time` (file content unchanged); the two press-page links updated; permanent redirects in `vercel.json` from the old "™" address (EN and AR) to the new one, so existing outside links keep working.
+- **Tests:** "no published file path contains non-ASCII characters" (fails on the old folder name) and "every internal TRACED link on the public pages resolves" (56 pages, 0 broken).
+
+## Retracted finding: mobile header icon names
+
+Re-checked against Chromium's own accessibility tree (Microsoft Edge via Playwright/CDP), EN and AR, at 375 px and 1366 px: Shop = link "Shop" / "المتجر"; My Account = link "My Account" / "حسابي" (its text is visually hidden with the standard 1-px clip pattern, which screen readers read). The original finding came from the audit browser tool's simplified tree, which shows link names only for text placed directly in the link. No change made.

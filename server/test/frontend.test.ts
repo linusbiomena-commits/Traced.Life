@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { hasSensitiveQr } from './e2e/redact-qr.ts';
@@ -122,6 +122,25 @@ describe('public website navigation', () => {
     const js = readFileSync(path.join(ROOT, 'dist/traced-anchor-scroll.js'), 'utf8');
     expect(js).toContain('scrollIntoView');
     expect(js).not.toMatch(/fetch\(|XMLHttpRequest|localStorage|sessionStorage|document\.cookie|innerHTML|eval\(/);
+  });
+
+  // Follow-up (3 Dec 2026): the press article folder was named "…traced™-…"; Vercel answered 404 for its encoded URL,
+  // so the link on both press pages was broken. Published paths must be plain ASCII and every internal link must resolve.
+  it('no published file path contains non-ASCII characters', () => {
+    const odd = files(path.join(ROOT, 'dist'), '').map((f) => path.relative(ROOT, f)).filter((f) => /[^\x00-\x7f]/.test(f));
+    expect(odd).toEqual([]);
+  });
+
+  it('every internal TRACED link on the public pages resolves to a published page or file', () => {
+    const broken = new Set<string>();
+    for (const rel of publicPages) {
+      for (const m of readFileSync(path.join(ROOT, rel), 'utf8').matchAll(/href="(\/(?:ar\/)?traced\/[^"#?]*)/g)) {
+        const target = path.join(ROOT, 'dist', decodeURIComponent(m[1]!));
+        const ok = [target, path.join(target, 'index.html')].some((t) => { try { return statSync(t).isFile(); } catch { return false; } });
+        if (!ok) broken.add(`${rel}: ${m[1]}`);
+      }
+    }
+    expect([...broken]).toEqual([]);
   });
 
   it('the public-update patch is idempotent (a re-run changes nothing)', () => {

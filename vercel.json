@@ -97,6 +97,16 @@
       "source": "/traced/index.html",
       "destination": "/ar/traced/",
       "permanent": false
+    },
+    {
+      "source": "/traced/blogs/press/linusbio-launches-traced(.+)-the-first-consumer-wellness-test-to-track-environmental-exposures-over-time/?",
+      "destination": "/traced/blogs/press/linusbio-launches-traced-the-first-consumer-wellness-test-to-track-environmental-exposures-over-time/",
+      "permanent": true
+    },
+    {
+      "source": "/ar/traced/blogs/press/linusbio-launches-traced(.+)-the-first-consumer-wellness-test-to-track-environmental-exposures-over-time/?",
+      "destination": "/ar/traced/blogs/press/linusbio-launches-traced-the-first-consumer-wellness-test-to-track-environmental-exposures-over-time/",
+      "permanent": true
     }
   ]
 }
