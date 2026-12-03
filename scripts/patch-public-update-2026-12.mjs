@@ -128,13 +128,21 @@ function homeLogo(html, lang) {
   return html.replace(re, (_, pre, _href, post) => `${pre}${HOME[lang]}${post}`);
 }
 
-// 8. Reliable Shop anchor (fix, 3 Dec 2026): pages that contain the packages section load /traced-anchor-scroll.js so
-//    /…/products/test/#traced-packages opens AT the packages, also on phones (the native fragment scroll arrived late or
-//    not at all on this long page). Inserted once, after the enquiry script.
-const ANCHOR_TAG = '<script src="/traced-anchor-scroll.js?v=20261203" defer></script>';
+// 8. Reliable Shop anchor (fix, 3 Dec 2026): /…/products/test/#traced-packages must open AT the packages, also on phones
+//    (the native fragment scroll arrived 1.5–3 s late or not at all on this long page). The code in
+//    scripts/public-snippets/anchor-scroll.js is INLINED right after the enquiry script: a deferred external file had to
+//    wait for the slow third-party deferred scripts in <head> (sealsubscriptions, ~3 s), so it ran too late. It scrolls as
+//    soon as the parser reaches it and keeps the target in place while images above it load, until load or the visitor
+//    scrolls. Re-runs replace the inline copy (and the first version's external tag), so the pages always match the file.
+const ANCHOR_SNIPPET = readFileSync(path.join(ROOT, 'scripts/public-snippets/anchor-scroll.js'), 'utf8').trim();
+const ANCHOR_TAG = `<script data-traced-anchor-scroll>${ANCHOR_SNIPPET}</script>`;
 function anchorScroll(html) {
-  if (!html.includes('id="traced-packages"') || html.includes('/traced-anchor-scroll.js')) return html;
-  return html.replace(/(<script src="\/traced-enquiry\.js[^"]*" defer><\/script>)/, `$1\n${ANCHOR_TAG}`);
+  if (!html.includes('id="traced-packages"')) return html;
+  html = html.replace(/\n?<script src="\/traced-anchor-scroll\.js[^"]*" defer><\/script>/, '');
+  if (html.includes('<script data-traced-anchor-scroll>')) {
+    return html.replace(/<script data-traced-anchor-scroll>[\s\S]*?<\/script>/, () => ANCHOR_TAG);
+  }
+  return html.replace(/(<script src="\/traced-enquiry\.js[^"]*" defer><\/script>)/, (m) => `${m}\n${ANCHOR_TAG}`);
 }
 
 function walk(dir, out = []) {

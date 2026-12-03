@@ -112,16 +112,20 @@ describe('public website navigation', () => {
   });
 
   // Follow-up (3 Dec 2026): on phones Shop opened the Store page at the top; the packages arrived late or not at all.
-  it('every page with the packages section loads the self-hosted anchor-scroll script exactly once', () => {
+  // A deferred external script was not enough (it waited ~3 s behind third-party deferred scripts), so the code is inline.
+  it('every page with the packages section carries the inline anchor-scroll code exactly once, not deferred', () => {
     const withPackages = publicPages.filter((rel) => readFileSync(path.join(ROOT, rel), 'utf8').includes('id="traced-packages"'));
     expect(withPackages.sort()).toEqual(['dist/ar/traced/products/test/index.html', 'dist/traced/products/test/index.html']);
+    const snippet = readFileSync(path.join(ROOT, 'scripts/public-snippets/anchor-scroll.js'), 'utf8').trim();
     for (const rel of withPackages) {
       const html = readFileSync(path.join(ROOT, rel), 'utf8');
-      expect(html.match(/<script src="\/traced-anchor-scroll\.js\?v=\d+" defer><\/script>/g), rel).toHaveLength(1);
+      expect(html.split('<script data-traced-anchor-scroll>').length - 1, rel).toBe(1);
+      expect(html, rel).toContain(`<script data-traced-anchor-scroll>${snippet}</script>`);
+      expect(html.indexOf('<script data-traced-anchor-scroll>'), rel).toBeGreaterThan(html.indexOf('id="traced-packages"'));
+      expect(html, rel).not.toContain('/traced-anchor-scroll.js');
     }
-    const js = readFileSync(path.join(ROOT, 'dist/traced-anchor-scroll.js'), 'utf8');
-    expect(js).toContain('scrollIntoView');
-    expect(js).not.toMatch(/fetch\(|XMLHttpRequest|localStorage|sessionStorage|document\.cookie|innerHTML|eval\(/);
+    expect(snippet).toContain('scrollIntoView');
+    expect(snippet).not.toMatch(/<\/script|fetch\(|XMLHttpRequest|localStorage|sessionStorage|document\.cookie|innerHTML|eval\(/);
   });
 
   // Follow-up (3 Dec 2026): the press article folder was named "…traced™-…"; Vercel answered 404 for its encoded URL,
