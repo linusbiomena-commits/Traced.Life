@@ -1,5 +1,8 @@
 # TRACED: Changelog
 
+## 2026-12-03: Public website header logo returns home (deployed)
+- The 1 Dec Store-navigation patch had rewritten the header logo of all 55 public pages to the Store packages. Patch fixed (no crossing of link boundaries + `homeLogo` step), pages repaired, 3 regression tests. Commit `60f1b6c`, Vercel `dpl_7pYQzLHpiicjC6Ph5geCiPNk6ogG`.
+
 ## 2026-12-01: public website corrections published
 - What We Test animation, Science text, social links (LinkedIn removed), three SAR packages via Shop/المتجر, Arabic regulatory sentence. `dpl_5b6vR3bHGKgAC9p6K7AJTfePCvx5`. English regulatory draft, T&C, Privacy Policy and logo pending.
 

@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-12-01 ~16:35 Riyadh (Claude Account 2). Pilot `traced-api:50fa173`, website `dpl_5b6vR3bHGKgAC9p6K7AJTfePCvx5` (public corrections published + MENA central inventory), `traced_preview` 0001–0025, production 0001–0011 untouched.
+**Last updated:** 2026-12-03 ~10:00 Riyadh (Account 1). Pilot backend `traced-api:c35df38`, website `dpl_7pYQzLHpiicjC6Ph5geCiPNk6ogG` (logo navigation fix `60f1b6c`), `traced_preview` 0001–0025, production 0001–0011 untouched. Independent ERP audit in progress.
 
 | Item | State |
 |---|---|
@@ -56,6 +56,10 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**3 Dec ~10:00 Riyadh (Account 1): public website LOGO navigation fix DEPLOYED (owner-authorised).** Commit `60f1b6c`; Vercel `dpl_7pYQzLHpiicjC6Ph5geCiPNk6ogG` (previous `dpl_HRkeTefDC44Wf2PqLd2DarBB9cHm`, which carried `c35df38`). Root cause: the 1 Dec `storeNav` patch crossed `</a>` and rewrote the header logo of all 55 public pages to the Store packages; fixed in `scripts/patch-public-update-2026-12.mjs` (+ `homeLogo` step), 55 one-line page repairs, 3 regression tests (`frontend.test.ts`). Live: logo → home on every page (EN/AR, desktop, sticky, simulated mobile), Shop → packages, My Account unchanged. Separate findings (not changed): mobile Shop does not scroll to the packages; press-article (™) URL 404; mobile icon links unlabelled. Details `docs/website-update-2026-12/logo-fix-2026-12-03/README.md`. No backend change.
+
+**3 Dec (Account 1): independent operational ERP audit IN PROGRESS** (owner request; audit only, no fixes). Admin ERP audited live (30/32 routes, EN/AR/mobile, 63+ findings); E2E steps 1-3 done (kit `TRC-SA-00116` generated → allocated DEV-RUH-01 → dispatched); synthetic accounts `uat-mena` (mena_inventory) and `uat-releaser` (report_reviewer) invited with owner approval (passwords set by the owner). Private evidence outside the repo: `../TRACED Audit Evidence (private)/`. Backend on the pilot is `c35df38` (lab-portal laboratory display; not previously recorded here). Next: role sessions (customer, collector, MENA, lab, reviewer, releaser), then the report and issue register.
+
 **1 Dec ~16:35 Riyadh (Account 2): PUBLIC WEBSITE corrections PUBLISHED on www.tracedmena.life (owner-authorised).**
 
 - `c0b8319` cherry-picked onto `feature/traced-portal` (`0251232`) + Shop/المتجر menu → Store packages (`dd20c8c`); Vercel `dpl_5b6vR3bHGKgAC9p6K7AJTfePCvx5` (previous `dpl_6c22Es2gdaaLRZLzXm9VLtWzFNFD`, before that `dpl_6VSoVDWWa76LcjHaKudKBSNgAydk`). No portal page changed; staff + custody e2e 11/11 before deploy; gate still 303/401.
