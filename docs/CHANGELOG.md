@@ -1,5 +1,8 @@
 # TRACED: Changelog
 
+## 2026-12-03: Shop opens at the packages on phones (committed, NOT deployed)
+- On phones the Store page's own scroll to `#traced-packages` arrived 1.5–3 s late or not at all. New self-hosted `dist/traced-anchor-scroll.js`, loaded only on the two Store pages (patch step 8, idempotent); regression test. Commit `cf79f6f`. Production deploy awaits owner go-ahead.
+
 ## 2026-12-03: Public website header logo returns home (deployed)
 - The 1 Dec Store-navigation patch had rewritten the header logo of all 55 public pages to the Store packages. Patch fixed (no crossing of link boundaries + `homeLogo` step), pages repaired, 3 regression tests. Commit `60f1b6c`, Vercel `dpl_7pYQzLHpiicjC6Ph5geCiPNk6ogG`.
 
