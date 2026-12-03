@@ -128,6 +128,15 @@ function homeLogo(html, lang) {
   return html.replace(re, (_, pre, _href, post) => `${pre}${HOME[lang]}${post}`);
 }
 
+// 8. Reliable Shop anchor (fix, 3 Dec 2026): pages that contain the packages section load /traced-anchor-scroll.js so
+//    /…/products/test/#traced-packages opens AT the packages, also on phones (the native fragment scroll arrived late or
+//    not at all on this long page). Inserted once, after the enquiry script.
+const ANCHOR_TAG = '<script src="/traced-anchor-scroll.js?v=20261203" defer></script>';
+function anchorScroll(html) {
+  if (!html.includes('id="traced-packages"') || html.includes('/traced-anchor-scroll.js')) return html;
+  return html.replace(/(<script src="\/traced-enquiry\.js[^"]*" defer><\/script>)/, `$1\n${ANCHOR_TAG}`);
+}
+
 function walk(dir, out = []) {
   for (const n of readdirSync(dir)) {
     const p = path.join(dir, n);
@@ -153,6 +162,7 @@ for (const f of files) {
   s = packages(s, lang);
   s = storeNav(s, lang);
   s = homeLogo(s, lang);
+  s = anchorScroll(s);
   if (s !== before) {
     if (check) { stale++; console.error(`out of date: ${rel}`); } else { writeFileSync(f, s); changed++; }
   }

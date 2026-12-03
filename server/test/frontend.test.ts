@@ -111,6 +111,19 @@ describe('public website navigation', () => {
     expect(shopLinks).toBe(55);
   });
 
+  // Follow-up (3 Dec 2026): on phones Shop opened the Store page at the top; the packages arrived late or not at all.
+  it('every page with the packages section loads the self-hosted anchor-scroll script exactly once', () => {
+    const withPackages = publicPages.filter((rel) => readFileSync(path.join(ROOT, rel), 'utf8').includes('id="traced-packages"'));
+    expect(withPackages.sort()).toEqual(['dist/ar/traced/products/test/index.html', 'dist/traced/products/test/index.html']);
+    for (const rel of withPackages) {
+      const html = readFileSync(path.join(ROOT, rel), 'utf8');
+      expect(html.match(/<script src="\/traced-anchor-scroll\.js\?v=\d+" defer><\/script>/g), rel).toHaveLength(1);
+    }
+    const js = readFileSync(path.join(ROOT, 'dist/traced-anchor-scroll.js'), 'utf8');
+    expect(js).toContain('scrollIntoView');
+    expect(js).not.toMatch(/fetch\(|XMLHttpRequest|localStorage|sessionStorage|document\.cookie|innerHTML|eval\(/);
+  });
+
   it('the public-update patch is idempotent (a re-run changes nothing)', () => {
     execFileSync(process.execPath, [path.join(ROOT, 'scripts/patch-public-update-2026-12.mjs'), '--check'], { cwd: ROOT });
   });
