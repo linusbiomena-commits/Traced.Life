@@ -112,8 +112,20 @@ function packages(html, lang) {
 //    (it pointed to the home page). Only anchors whose visible text is exactly that word and whose target is the home page.
 const STORE_TARGET = { en: '/traced/products/test/#traced-packages', ar: '/ar/traced/products/test/#traced-packages' };
 function storeNav(html, lang) {
-  const re = /(<a\b[^>]*?\bhref=")(\/(?:ar\/)?traced\/(?:products\/test\/)?)("[^>]*>\s*(?:<[^>]+>\s*)*(?:Shop|المتجر)\s*<)/g;
+  // Fix (3 Dec 2026): the tags allowed between the anchor's opening tag and the word may NOT be another <a> or </a>.
+  // The earlier pattern allowed any tags, so it started at the header LOGO anchor (href="/traced/"), crossed its </a>,
+  // the <nav>/<ul>/<li> and the next <a>, reached "Shop" and rewrote the LOGO's href to the Store (all 55 pages).
+  const re = /(<a\b[^>]*?\bhref=")(\/(?:ar\/)?traced\/(?:products\/test\/)?)("[^>]*>\s*(?:<(?!\/?a\b)[^>]+>\s*)*(?:Shop|المتجر)\s*<)/g;
   return html.replace(re, (_, pre, _href, post) => `${pre}${STORE_TARGET[lang]}${post}`);
+}
+
+// 7. Header logo (fix, 3 Dec 2026): the anchor that wraps the TRACED MENA logo image always returns to the home page of
+//    the page's language (/traced/ or /ar/traced/), exactly as before the Store-navigation change. Repairs the pages the
+//    old storeNav pattern rewrote and keeps them correct on every re-run (idempotent).
+const HOME = { en: '/traced/', ar: '/ar/traced/' };
+function homeLogo(html, lang) {
+  const re = /(<a\b[^>]*?\bhref=")([^"]*)("[^>]*>(?:(?!<\/a>)[\s\S]){0,400}?<img\b[^>]*\bsrc="\/media\/traced-mena-logo\.png")/g;
+  return html.replace(re, (_, pre, _href, post) => `${pre}${HOME[lang]}${post}`);
 }
 
 function walk(dir, out = []) {
@@ -140,6 +152,7 @@ for (const f of files) {
   s = scienceSlide(s);
   s = packages(s, lang);
   s = storeNav(s, lang);
+  s = homeLogo(s, lang);
   if (s !== before) {
     if (check) { stale++; console.error(`out of date: ${rel}`); } else { writeFileSync(f, s); changed++; }
   }

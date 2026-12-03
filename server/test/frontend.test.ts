@@ -75,6 +75,47 @@ describe('portal pages', () => {
   });
 });
 
+// Regression (owner report, 3 Dec 2026): the header logo of all 55 public pages had been rewritten to the Store packages
+// by an over-broad "Shop" link patch. The logo must return home in the page's language; only the Shop / المتجر link may
+// open the packages section; the public-update patch must be idempotent so a re-run can never reintroduce the defect.
+describe('public website navigation', () => {
+  const publicPages = files(path.join(ROOT, 'dist'), 'index.html')
+    .map((f) => path.relative(ROOT, f).replace(/\\/g, '/'))
+    .filter((f) => /^dist\/(ar\/)?traced\//.test(f) && !/\/(portal|media|account|staff|admin|lab)\//.test(f));
+  const LOGO = /<a\b[^>]*?\bhref="([^"]*)"[^>]*>(?:(?!<\/a>)[\s\S]){0,400}?<img\b[^>]*\bsrc="\/media\/traced-mena-logo\.png"/;
+  const PACKAGES = /<a\b[^>]*\bhref="([^"]*#traced-packages)"[^>]*>((?:(?!<\/a>)[\s\S]){0,600})<\/a>/g;
+
+  it('the header logo returns to the home page of the page language on every public page', () => {
+    let withLogo = 0;
+    for (const rel of publicPages) {
+      const html = readFileSync(path.join(ROOT, rel), 'utf8');
+      const m = LOGO.exec(html);
+      if (!m) continue;
+      withLogo++;
+      expect(m[1], rel).toBe(rel.startsWith('dist/ar/') ? '/ar/traced/' : '/traced/');
+    }
+    expect(withLogo).toBeGreaterThanOrEqual(55);
+  });
+
+  it('only the Shop / المتجر link opens the Store packages section', () => {
+    let shopLinks = 0;
+    for (const rel of publicPages) {
+      const html = readFileSync(path.join(ROOT, rel), 'utf8');
+      for (const a of html.matchAll(PACKAGES)) {
+        const text = (a[2] ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        expect(text, `${rel}: ${a[1]}`).toMatch(/^(Shop|المتجر)$/);
+        expect(a[1], rel).toBe(rel.startsWith('dist/ar/') ? '/ar/traced/products/test/#traced-packages' : '/traced/products/test/#traced-packages');
+        shopLinks++;
+      }
+    }
+    expect(shopLinks).toBe(55);
+  });
+
+  it('the public-update patch is idempotent (a re-run changes nothing)', () => {
+    execFileSync(process.execPath, [path.join(ROOT, 'scripts/patch-public-update-2026-12.mjs'), '--check'], { cwd: ROOT });
+  });
+});
+
 describe('committed evidence', () => {
   it('no screenshot contains a decodable customer QR token or MFA enrolment code', async () => {
     const shots = execFileSync('git', ['ls-files', 'docs/*.png'], { cwd: ROOT, encoding: 'utf8' }).split(/\r?\n/).filter(Boolean);
