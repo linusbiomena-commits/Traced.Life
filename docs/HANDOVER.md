@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-12-03 ~10:00 Riyadh (Account 1). Pilot backend `traced-api:c35df38`, website `dpl_7pYQzLHpiicjC6Ph5geCiPNk6ogG` (logo navigation fix `60f1b6c`), `traced_preview` 0001–0025, production 0001–0011 untouched. Independent ERP audit in progress.
+**Last updated:** 2026-12-03 ~11:00 Riyadh (Account 1). Pilot backend `traced-api:c35df38`, website `dpl_14WHWJMN44YAkDxHoUfdqSTA5rRc` (logo fix `60f1b6c`, Shop scroll + press link `5326d7a`), `traced_preview` 0001–0025, production 0001–0011 untouched. Independent ERP audit in progress.
 
 | Item | State |
 |---|---|
@@ -56,7 +56,7 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
-**3 Dec ~10:30 Riyadh (Account 1): mobile Shop scroll fix committed + pushed (`cf79f6f`), NOT deployed.** `dist/traced-anchor-scroll.js` on the two Store pages; tests pass; local check EN/AR phone + desktop lands at the packages. Production deploy (`npx vercel deploy --prod --yes --scope linus-bio-mena`) awaits the owner's explicit go-ahead. Details: `docs/website-update-2026-12/logo-fix-2026-12-03/README.md`.
+**3 Dec ~11:00 Riyadh (Account 1): public website follow-ups DEPLOYED (owner-authorised, frontend only).** Live: Vercel `dpl_14WHWJMN44YAkDxHoUfdqSTA5rRc` (commit `5326d7a`). (1) Shop → packages on phones: inline anchor-scroll code on the two Store pages (`scripts/public-snippets/anchor-scroll.js`, patch step 8); 20/20 live fresh loads at the packages, EN/AR, phone/tablet/desktop. (2) Press article: folder renamed to an ASCII slug (no ™), links fixed, 308 redirects from the old address. (3) Header icon-name finding retracted (Chromium AX tree names both links). Logo, My Account, packages/prices/enquiry, Admin ERP and pilot gate re-verified. No backend deploy, no migration. Details: `docs/website-update-2026-12/logo-fix-2026-12-03/README.md`.
 
 **3 Dec ~10:00 Riyadh (Account 1): public website LOGO navigation fix DEPLOYED (owner-authorised).** Commit `60f1b6c`; Vercel `dpl_7pYQzLHpiicjC6Ph5geCiPNk6ogG` (previous `dpl_HRkeTefDC44Wf2PqLd2DarBB9cHm`, which carried `c35df38`). Root cause: the 1 Dec `storeNav` patch crossed `</a>` and rewrote the header logo of all 55 public pages to the Store packages; fixed in `scripts/patch-public-update-2026-12.mjs` (+ `homeLogo` step), 55 one-line page repairs, 3 regression tests (`frontend.test.ts`). Live: logo → home on every page (EN/AR, desktop, sticky, simulated mobile), Shop → packages, My Account unchanged. Separate findings (not changed): mobile Shop does not scroll to the packages; press-article (™) URL 404; mobile icon links unlabelled. Details `docs/website-update-2026-12/logo-fix-2026-12-03/README.md`. No backend change.
 

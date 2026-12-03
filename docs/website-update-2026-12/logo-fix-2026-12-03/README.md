@@ -66,28 +66,40 @@ Screenshots in this folder (synthetic, public pages, desktop 1366 px): `01`–`0
 
 **Local check (static server, 375 × 812):** EN at the packages 0.7 s after opening (before the page finished loading), AR at 0.5 s; both still there after full load. Desktop (AR) also lands at the packages.
 
-**Production (owner-authorised):** Vercel `dpl_D2H9uxfBgY7Q5Cv8sLJNWHXNJ6Yn` (build of `bf2d073`).
+**Production (owner-authorised):** first version Vercel `dpl_D2H9uxfBgY7Q5Cv8sLJNWHXNJ6Yn` (build of `bf2d073`).
 
-**Live verification (www.tracedmena.life, 3 Dec):**
+**Second live check found it was not reliable yet:** on a later round the packages arrived only at about 3 s again. Cause: deferred scripts run in document order, and two third-party deferred scripts in `<head>` (sealsubscriptions, left over from the scrape) arrived late, so the deferred anchor script waited behind them. In the first round they happened to be fast.
+
+**Final fix — commit `5326d7a`, Vercel `dpl_14WHWJMN44YAkDxHoUfdqSTA5rRc`:**
+- The code now lives in `scripts/public-snippets/anchor-scroll.js` and patch step 8 **inlines** it right after the enquiry script on the two Store pages (the public pages have no CSP and already carry 22 inline scripts). It runs as soon as the parser reaches it, with no download and no wait for other scripts.
+- A `ResizeObserver` keeps the packages in place while images above them load, until the load event + 600 ms or the visitor's first wheel/touch/key/mouse action. After a real visitor scroll it never moves the page again (tested).
+- `dist/traced-anchor-scroll.js` removed. Re-running the patch replaces the inline copy, so the pages always match the snippet file (idempotent; `--check`).
+- Regression test: the inline code is present exactly once, after the packages section, identical to the snippet file, with no network, storage, cookie or HTML-writing calls, and the old external tag is gone.
+
+**Live verification of the final build (www.tracedmena.life, 3 Dec):**
 
 | Test | Result |
 |---|---|
-| Fresh loads in a 375 × 812 frame (3 EN + 3 AR, cache-busted) | 6/6 at the packages in 0.69–1.25 s, before the page's load event; still there afterwards |
-| Fresh loads at 768 × 1024 (2 EN + 2 AR) | 4/4 at the packages in 0.57–0.72 s |
-| Fresh loads at 1366 × 768 (2 EN + 2 AR) | 4/4 at the packages in 0.57–0.72 s |
-| Full-page loads, phone emulation (3 EN + 2 AR) and a real Arabic Shop tap from the home page | 6/6 at the packages (no load stayed at the top) |
-| Store content | Single 2,499 / Duo 4,799 / Care membership 8,999 SAR; comparison table; 3 enquiry buttons; the Duo enquiry button scrolls to the form (not submitted) |
-| Logo (phone, Store page) | → `/ar/traced/` |
+| Fresh loads in a 375 × 812 frame (4 EN + 4 AR, cache-busted) | 8/8 at the packages in 0.49–0.93 s; never moved away afterwards |
+| Fresh loads at 768 × 1024 (2 EN + 2 AR) | 4/4 at the packages in 0.58–0.69 s, each before DOMContentLoaded |
+| Fresh loads at 1366 × 768 (2 EN + 2 AR) | 4/4 at the packages in 0.49–0.58 s, each before DOMContentLoaded |
+| Full-page loads with phone emulation (2 EN + 1 AR) and a real Arabic Shop tap from the home page | 4/4 at the packages |
+| Store page opened without `#traced-packages` | stays at the top (no side effect) |
+| Store content | 2,499 / 4,799 / 8,999 SAR (+ per-test 2,399 / 2,249), comparison table, 3 enquiry buttons; the Duo enquiry button scrolls to the form (checked on the first build, not submitted) |
+| Logo (phone, Store page) | → `/ar/traced/`; all 55 live menu pages: logo home + exactly one Shop link |
 | My Account | → portal; the signed-in owner lands on the Admin ERP dashboard with live counts and the full admin menu (incl. Central Inventory, Shipments) |
 | Pilot gate (signed out) | portal pages 303 → pilot access; portal JS and `/api/v1` 401; public pages 200 |
 
-Screenshot: `05-live-mobile-ar-shop-lands-on-packages.jpg` (phone, Arabic, packages at the top of the screen).
+Screenshot: `05-live-mobile-ar-shop-lands-on-packages.jpg` (phone, Arabic, packages at the top of the screen; first build).
 
-## Follow-up: press article link (3 Dec 2026)
+## Follow-up: press article link (3 Dec 2026) — commits `62d5f1c` + `93c98c8`, Vercel `dpl_Cdva25bVUr1WXAZP9mVvoeDc59Wt` (and later builds)
 
 - **Root cause:** the article folder was named `linusbio-launches-traced™-the-first-…` (EN and AR). Both press pages link to it with the encoded `traced%E2%84%A2`, which Vercel does not map to the "™" folder → 404.
 - **Fix:** both folders renamed to the ASCII slug `linusbio-launches-traced-the-first-consumer-wellness-test-to-track-environmental-exposures-over-time` (file content unchanged); the two press-page links updated; permanent redirects in `vercel.json` from the old "™" address (EN and AR) to the new one, so existing outside links keep working.
 - **Tests:** "no published file path contains non-ASCII characters" (fails on the old folder name) and "every internal TRACED link on the public pages resolves" (56 pages, 0 broken).
+- **Redirect pattern:** Vercel rejected `…(.+)…/?`; the accepted form is `…traced:tm(.+)-the-first-…-over-time{/}?` (checked with Vercel's own path-to-regexp 6.3.0: matches the old encoded and raw addresses, with or without the slash, and never the new slug, so no loop).
+- **Live:** new address 200 (EN, AR); old `%E2%84%A2` / `%e2%84%a2` addresses, with and without the slash → 308 to the new one; clicking the article on the Arabic press page opens it (930 words).
+- **Not changed (observation):** the Arabic press page links to the English article (`/traced/…`), as in the original scrape; the site's language preference script moves Arabic-preference visitors to `/ar/…`.
 
 ## Retracted finding: mobile header icon names
 

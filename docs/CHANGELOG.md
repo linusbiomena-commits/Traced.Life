@@ -1,6 +1,7 @@
 # TRACED: Changelog
 
-## 2026-12-03: Press article link fixed; header icon finding retracted
+## 2026-12-03: Shop anchor scroll inlined (final); press link fixed; icon finding retracted
+- Live re-check showed the deferred anchor script could wait ~3 s behind third-party deferred scripts; the code is now inlined (`scripts/public-snippets/anchor-scroll.js`, patch step 8) and keeps the packages in place while images load. Commit `5326d7a`, Vercel `dpl_14WHWJMN44YAkDxHoUfdqSTA5rRc`; live 20/20 fresh loads at the packages (0.49–0.93 s), before DOMContentLoaded.
 - Press article folder renamed from `…traced™-…` to an ASCII slug (EN + AR), two links updated, permanent redirects from the old address; 2 regression tests. Header Shop/My Account names verified in Chromium's accessibility tree (finding was a tool false positive).
 
 ## 2026-12-03: Shop opens at the packages on phones (deployed)
