@@ -40,15 +40,16 @@ const FOOTER_BLOCK_START = '<div class="order-2 lg:order-1 body3 leading-[150%] 
 
 // Owner-supplied card wording (Arabic landing page). Owner, 5 Dec 2026: the third option is collection at the
 // partners' branches (was "at a Wareed branch"); the Wareed logo slot and the separate partner-branch card were removed.
+// Owner, 6 Dec 2026: cards 1 and 2 also refer to partners instead of Wareed.
 const CARDS_AR = [
-  { title: 'جمع العينة ذاتياً في المنزل', body: 'اجمع عينة الشعر بنفسك في المنزل، ثم سلّمها في أحد فروع وريد المحددة أو أرسلها عبر DHL أو أرامكس.', note: 'قريباً: الدفع الإلكتروني لتكاليف الشحن.', icon: '<rect x="6" y="9" width="20" height="17" rx="2"/><path d="M6 14h20M13 9V6h6v3"/>' },
-  { title: 'جمع العينة من المنزل بواسطة فريق وريد', body: 'سيتواصل معك فريق وريد لترتيب جمع العينة من منزلك واستلام قيمة الفحص.', note: '', icon: '<path d="M5 15 16 6l11 9"/><path d="M8 13v13h16V13"/><path d="M14 26v-7h4v7"/>' },
+  { title: 'جمع العينة ذاتياً في المنزل', body: 'اجمع عينة الشعر بنفسك في المنزل، ثم سلّمها في أحد فروع شركائنا المحددة أو أرسلها عبر DHL أو أرامكس.', note: 'قريباً: الدفع الإلكتروني لتكاليف الشحن.', icon: '<rect x="6" y="9" width="20" height="17" rx="2"/><path d="M6 14h20M13 9V6h6v3"/>' },
+  { title: 'جمع العينة من المنزل بواسطة فريق شركائنا', body: 'سيتواصل معك فريق شركائنا لترتيب جمع العينة من منزلك واستلام قيمة الفحص.', note: '', icon: '<path d="M5 15 16 6l11 9"/><path d="M8 13v13h16V13"/><path d="M14 26v-7h4v7"/>' },
   { title: 'جمع العينة في أحد فروع شركائنا', body: 'تفضل بزيارة أحد فروع شركائنا القريبة منك لجمع عينة الشعر ودفع قيمة الفحص.', note: '', icon: '<path d="M5 12h22l-2-6H7z"/><path d="M7 12v14h18V12"/><path d="M13 26v-7h6v7"/>' },
 ];
 // English translation of the Arabic card wording (English landing page; for the owner's review).
 const CARDS_EN = [
-  { ...CARDS_AR[0], title: 'Collect your sample at home yourself', body: 'Collect your hair sample yourself at home, then drop it off at a designated Wareed branch or send it by DHL or Aramex.', note: 'Coming soon: online payment for shipping costs.' },
-  { ...CARDS_AR[1], title: 'Home collection by the Wareed team', body: 'The Wareed team will contact you to arrange collecting the sample from your home and to receive the test payment.', note: '' },
+  { ...CARDS_AR[0], title: 'Collect your sample at home yourself', body: 'Collect your hair sample yourself at home, then drop it off at a designated partner branch or send it by DHL or Aramex.', note: 'Coming soon: online payment for shipping costs.' },
+  { ...CARDS_AR[1], title: 'Home collection by our partner team', body: 'Our partner team will contact you to arrange collecting the sample from your home and to receive the test payment.', note: '' },
   { ...CARDS_AR[2], title: 'Collection at a partner branch', body: 'Visit one of our partner branches near you to have your hair sample collected and pay for the test.', note: '' },
 ];
 const CARDS_HEADING = { ar: 'طرق جمع العينة', en: 'Sample collection options' };

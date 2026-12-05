@@ -10,8 +10,8 @@ export const PACKAGES = [
     tests: { en: '1 test', ar: 'اختبار واحد' },
     frequency: { en: 'One test', ar: 'اختبار واحد' },
     includes: {
-      en: ['One test', 'Branch or home collection', 'Full report', 'Arabic summary in the Wareed app'],
-      ar: ['اختبار واحد.', 'جمع العينة في الفرع أو المنزل.', 'تقرير كامل.', 'ملخص باللغة العربية في تطبيق وريد.'],
+      en: ['One test', 'Branch or home collection', 'Full report', 'Arabic summary in the partner app'],
+      ar: ['اختبار واحد.', 'جمع العينة في الفرع أو المنزل.', 'تقرير كامل.', 'ملخص باللغة العربية في تطبيق الشريك.'],
     },
     compare: { reviews: null, panels: null, coordinator: false },
   },
@@ -23,10 +23,10 @@ export const PACKAGES = [
     tests: { en: '2 tests per year', ar: 'اختباران سنويًا' },
     frequency: { en: 'One test every six months', ar: 'اختبار كل ستة أشهر' },
     includes: {
-      en: ['Two tests per year, one test every six months', 'Two Wareed doctor reviews', 'One confirmatory blood panel'],
-      ar: ['اختباران سنويًا، بمعدل اختبار كل ستة أشهر.', 'مراجعتان مع أطباء وريد.', 'مجموعة واحدة من فحوصات الدم التأكيدية.'],
+      en: ['Two tests per year, one test every six months', 'Two partner doctor reviews', 'One confirmatory blood panel'],
+      ar: ['اختباران سنويًا، بمعدل اختبار كل ستة أشهر.', 'مراجعتان مع أطباء الشريك.', 'مجموعة واحدة من فحوصات الدم التأكيدية.'],
     },
-    compare: { reviews: { en: '2 (Wareed doctors)', ar: '2 (أطباء وريد)' }, panels: { en: '1 confirmatory', ar: '1 تأكيدية' }, coordinator: false },
+    compare: { reviews: { en: '2 (partner doctors)', ar: '2 (أطباء الشريك)' }, panels: { en: '1 confirmatory', ar: '1 تأكيدية' }, coordinator: false },
   },
   {
     id: 'care',

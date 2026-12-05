@@ -194,6 +194,11 @@ describe('public website navigation', () => {
       if (html.includes('<!-- traced-social-2026-12 -->')) expect(html.split('href="https://www.linkedin.com/company/linusbio/"').length - 1, rel).toBe(1);
     }
     expect(readFileSync(path.join(ROOT, 'dist/traced-enquiry.js'), 'utf8')).toContain("var TO = 'info@tracedmena.life';");
+    // Owner, 6 Dec 2026: the home and Store pages and the Terms refer to partners, not Wareed.
+    for (const rel of ['traced/index.html', 'ar/traced/index.html', 'traced/products/test/index.html', 'ar/traced/products/test/index.html',
+      'traced/policies/terms-of-service/index.html', 'ar/traced/policies/terms-of-service/index.html']) {
+      expect(readFileSync(path.join(ROOT, 'dist', rel), 'utf8'), rel).not.toMatch(/Wareed|وريد|فروع وريد|أطباء وريد|تطبيق وريد|فريق وريد/);
+    }
     for (const [rel, title, first] of [
       ['dist/traced/policies/terms-of-service/index.html', 'Terms and Conditions', '1. About these Terms'],
       ['dist/ar/traced/policies/terms-of-service/index.html', 'الشروط والأحكام', '1. نبذة عن هذه الشروط'],
