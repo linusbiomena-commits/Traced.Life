@@ -20,3 +20,16 @@
     padding-inline: clamp(4px, 1.8cqw, 12px) !important;
   }
 }
+/* Arabic (RTL): once the page scrolls, the theme adds md:translate-x-0! to slide the floating header
+   bar from the centre to the start edge. In LTR that is the left; Arabic should anchor right.
+   The theme's utilities sit in @layer utilities, whose !important beats any unlayered rule, so instead
+   of overriding that translate we anchor the bar at right:0 and centre it with a negative offset.
+   The theme's translate-x-0 then lands on the right, with the same slide animation.
+   cqw resolves against .sticky-header (container-type: inline-size). */
+@media (min-width: 48rem) {
+  html[dir="rtl"] .header[class~="md:left-0"] {
+    left: auto;
+    right: 0;
+    --tw-translate-x: calc(50% - 50cqw);
+  }
+}

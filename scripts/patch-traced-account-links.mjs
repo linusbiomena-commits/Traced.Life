@@ -20,7 +20,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
 const OLD_ACCOUNT_URL = 'https://account.traced.life/profile?locale=en&amp;region_country=US';
 const MARKER = 'data-traced-account-link';
-const CSS_LINK = '<link rel="stylesheet" href="/traced-account-nav.css?v=20261126">';
+const CSS_LINK = '<link rel="stylesheet" href="/traced-account-nav.css?v=20261205">';
 // Reuse only the Shop link's classes (on the product page it also carries aria-current and
 // Alpine click handlers, which must not be copied).
 const FIRST_NAV_LINK_CLASS = /<a\s[^>]*?class="([^"]*)"/;
@@ -52,6 +52,8 @@ export function patch(html, arabic) {
   }
   // Keep the label current on pages patched by an earlier version of this script.
   out = out.replace(/(<span class="body2 traced-account-nav__label">)[^<]*(<\/span>)/, `$1${label}$2`);
+  // Re-point an older cache-busting version of the same stylesheet (5 Dec 2026: RTL scrolled header).
+  out = out.replace(/<link rel="stylesheet" href="\/traced-account-nav\.css\?v=\d+">/, CSS_LINK);
   if (!out.includes(CSS_LINK)) {
     const m = LANGUAGE_CSS_LINK.exec(out);
     if (!m) throw new Error('language-switch.css link not found');

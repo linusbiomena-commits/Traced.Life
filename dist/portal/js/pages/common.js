@@ -2,7 +2,7 @@ import { h } from '../core/dom.js';
 import { formatAge, formatDate, lang, statusLabel, t } from '../core/i18n.js';
 import { pageUrl } from '../core/paths.js';
 
-export const SUPPORT_EMAIL = 'LinusBio@karama.tech';
+export const SUPPORT_EMAIL = 'info@tracedmena.life';
 export const SUPPORT_PHONE = '+966 55 141 5599';
 
 export const isCustomer = (session) => session.roles.includes('customer');

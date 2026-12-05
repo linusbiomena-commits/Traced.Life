@@ -5,14 +5,27 @@ import { decodeQrPng } from '../helpers/registration.ts';
 import { dobFor, latestMailFile, mailLink, noHorizontalScroll, PASSWORD, shot, signUpAndSignIn, uniqueEmail } from './helpers.ts';
 
 test.describe('existing TRACED site', () => {
-  test('Phase 9: the landing page is Arabic-only, with the TRACED MENA logo, footer attribution and three collection cards', async ({ page }) => {
+  // Bilingual site (owner, 5 Dec 2026; reverses the 29 Nov Arabic-only landing): both landings are full pages with the
+  // TRACED MENA logo, footer attribution, three collection cards and a language switch to the other landing.
+  test('the landing page exists in English and Arabic, each with the language switch and three collection cards', async ({ page }) => {
     await page.goto('/traced/');
+    await expect(page).toHaveURL(/\/traced\/$/);
+    await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
+    await expect(page.locator('header img[src="/media/traced-mena-logo.png"]')).toHaveCount(1);
+    await expect(page.locator('#traced-collection-options h2')).toHaveText('Sample collection options');
+    await expect(page.locator('#traced-collection-options .tco-grid .tco-card')).toHaveCount(3);
+    await expect(page.locator('[data-traced-attribution]')).toContainText('LinusBio MENA');
+    await noHorizontalScroll(page);
+    await page.locator('header nav a.language-switch-link').first().click();
     await page.waitForURL('**/ar/traced/');
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-    await expect(page.locator('header img[src="/media/traced-mena-logo.png"]')).toHaveCount(1);
-    await expect(page.locator('header nav a', { hasText: 'English' })).toHaveCount(0);
-    await expect(page.locator('#traced-collection-options .tco-card')).toHaveCount(3);
+    await expect(page.locator('#traced-collection-options h2')).toHaveText('طرق جمع العينة');
+    await expect(page.locator('#traced-collection-options .tco-grid .tco-card')).toHaveCount(3);
     await expect(page.locator('[data-traced-attribution]')).toContainText('لينوس بيو مينا');
+    await expect(page.locator('header nav a.language-switch-link', { hasText: 'English' })).toHaveCount(1);
+    await page.locator('header nav a.language-switch-link', { hasText: 'English' }).click();
+    await page.waitForURL(/\/traced\/$/);
+    await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
     await noHorizontalScroll(page);
   });
 

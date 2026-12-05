@@ -9,7 +9,7 @@ export type TemplateName =
   | 'registration_confirmation' | 'registration_qr_resend' | 'registration_branch_changed'
   | 'sample_received' | 'report_available' | 'recollection_required' | 'report_ready';
 
-export const SUPPORT_EMAIL = 'LinusBio@karama.tech';
+export const SUPPORT_EMAIL = 'info@tracedmena.life';
 export const SUPPORT_PHONE = '+966 55 141 5599';
 export const QR_CID = 'traced-qr';
 // Phase 9: approved TRACED MENA logo, served publicly (no sign-in, outside the pilot gate) from the official domain.

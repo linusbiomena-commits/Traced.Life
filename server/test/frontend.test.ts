@@ -108,7 +108,7 @@ describe('public website navigation', () => {
         shopLinks++;
       }
     }
-    expect(shopLinks).toBe(55);
+    expect(shopLinks).toBe(56); // 55 + the English landing, a full page again since the bilingual site (5 Dec 2026)
   });
 
   // Follow-up (3 Dec 2026): on phones Shop opened the Store page at the top; the packages arrived late or not at all.
@@ -147,8 +147,58 @@ describe('public website navigation', () => {
     expect([...broken]).toEqual([]);
   });
 
+  // Bilingual site (owner, 5 Dec 2026): every public page exists in English and Arabic; the English landing is a full
+  // page again (not the 29 Nov redirect stub to Arabic) with the same sections as the Arabic one, and no landing turns
+  // the language switch off.
+  it('the whole public site is bilingual: same pages in English and Arabic, both landings full pages with the switch on', () => {
+    const en = publicPages.filter((p) => !p.startsWith('dist/ar/')).map((p) => p.replace(/^dist\//, '')).sort();
+    const ar = publicPages.filter((p) => p.startsWith('dist/ar/')).map((p) => p.replace(/^dist\/ar\//, '')).sort();
+    expect(ar).toEqual(en);
+    const sections = (html: string) => [...html.matchAll(/id="(shopify-section-[^"]+|traced-[a-z-]+)"/g)].map((m) => m[1]);
+    const enHome = readFileSync(path.join(ROOT, 'dist/traced/index.html'), 'utf8');
+    const arHome = readFileSync(path.join(ROOT, 'dist/ar/traced/index.html'), 'utf8');
+    expect(enHome).not.toContain('data-traced-redirect-stub');
+    expect(enHome).toContain('<link rel="canonical" href="https://www.tracedmena.life/traced/">');
+    expect(enHome).toContain('Sample collection options');
+    expect(sections(enHome)).toEqual(sections(arHome));
+    // Collection options (owner, 5 Dec 2026): three cards, the third at a partner branch (not "a Wareed branch"); no
+    // Wareed logo slot, nearest-branch placeholder or separate partner-branch card.
+    for (const [home, partner, old] of [[enHome, 'Collection at a partner branch', 'Collection at a Wareed branch'], [arHome, 'جمع العينة في أحد فروع شركائنا', 'جمع العينة في أحد فروع وريد']] as const) {
+      expect(home.split('id="traced-collection-options"').length - 1).toBe(1);
+      expect(home.split('class="tco-card ').length - 1).toBe(3);
+      expect(home).toContain(partner);
+      expect(home).not.toContain(old);
+      expect(home).not.toMatch(/data-traced-placeholder|data-traced-partner-branches|tco-logo-slot/);
+    }
+    for (const rel of publicPages) expect(readFileSync(path.join(ROOT, rel), 'utf8'), rel).not.toContain('name="traced-language-switch" content="off"');
+    const vercel = JSON.parse(readFileSync(path.join(ROOT, 'vercel.json'), 'utf8')) as { redirects?: { source: string }[] };
+    expect((vercel.redirects ?? []).filter((r) => /^\/traced(\/|\/index\.html)?$/.test(r.source))).toEqual([]);
+  });
+
   it('the public-update patch is idempotent (a re-run changes nothing)', () => {
     execFileSync(process.execPath, [path.join(ROOT, 'scripts/patch-public-update-2026-12.mjs'), '--check'], { cwd: ROOT });
+  });
+
+  it('contact email, LinkedIn and the Terms and Conditions pages (owner, 5 Dec 2026)', () => {
+    execFileSync(process.execPath, [path.join(ROOT, 'scripts/patch-terms-2026-12.mjs'), '--check'], { cwd: ROOT });
+    for (const rel of publicPages) {
+      const html = readFileSync(path.join(ROOT, rel), 'utf8');
+      expect(html, rel).not.toMatch(/LinusBio@karama\.tech/i);
+      if (html.includes('<!-- traced-social-2026-12 -->')) expect(html.split('href="https://www.linkedin.com/company/linusbio/"').length - 1, rel).toBe(1);
+    }
+    expect(readFileSync(path.join(ROOT, 'dist/traced-enquiry.js'), 'utf8')).toContain("var TO = 'info@tracedmena.life';");
+    for (const [rel, title, first] of [
+      ['dist/traced/policies/terms-of-service/index.html', 'Terms and Conditions', '1. About these Terms'],
+      ['dist/ar/traced/policies/terms-of-service/index.html', 'الشروط والأحكام', '1. نبذة عن هذه الشروط'],
+    ] as const) {
+      const html = readFileSync(path.join(ROOT, rel), 'utf8');
+      expect(html).not.toContain('window.location.replace(');
+      expect(html).toContain('data-traced-terms="LBM-TRC-TC-001 v1.0"');
+      expect(html).toContain(title);
+      expect(html).toContain(first);
+      expect(html).toContain('17. ');
+      expect(html).not.toMatch(/●|LinusBio MENA Terms and Conditions/);
+    }
   });
 });
 

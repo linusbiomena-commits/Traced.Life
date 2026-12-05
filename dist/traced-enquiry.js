@@ -1,7 +1,7 @@
 // Traced product page: "Send enquiry" form. The site has no server, so on submit the form checks
 // every field and then opens the visitor's email app with a ready-to-send enquiry.
 (function () {
-  var TO = 'LinusBio@karama.tech';
+  var TO = 'info@tracedmena.life';
   var form = document.getElementById('traced-enquiry-form');
   if (!form) return;
   var ar = document.documentElement.lang.indexOf('ar') === 0;

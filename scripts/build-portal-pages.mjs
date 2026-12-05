@@ -125,7 +125,7 @@ function page(p, lang, logo) {
   <div class="p-footer__inner">
     <img src="/media/linusbio-mena-footer-logo-traced.png" alt="LinusBio MENA" width="114" height="30" loading="lazy">
     <div class="p-footer__links">
-      <span>${x.help} <a href="mailto:LinusBio@karama.tech" dir="ltr">LinusBio@karama.tech</a></span>
+      <span>${x.help} <a href="mailto:info@tracedmena.life" dir="ltr">info@tracedmena.life</a></span>
       <a href="${pre}/traced/pages/faqs/">${x.faqs}</a>
       <a href="${pre}/traced/policies/privacy-policy/">${x.privacy}</a>
     </div>

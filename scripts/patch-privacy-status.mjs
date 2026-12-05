@@ -26,13 +26,13 @@ const TEXT = {
     title: 'Privacy notice under review',
     body: 'The TRACED MENA privacy notice for the Traced™ test in Saudi Arabia is being finalised and has not been published yet. '
       + 'The text below is an earlier LinusBio MENA policy, kept for reference only. It is not the approved privacy notice for the Traced test. '
-      + 'For any question about your information, contact LinusBio@KaRama.Tech.',
+      + 'For any question about your information, contact info@tracedmena.life.',
   },
   ar: {
     title: 'إشعار الخصوصية قيد المراجعة',
     body: 'يجري حاليًا إعداد إشعار الخصوصية الخاص بفحص “ترايسد™” من ترايسد مينا في المملكة العربية السعودية، ولم يُنشر بعد. '
       + 'النص أدناه سياسة سابقة لشركة لينوس بيو مينا محفوظة للاطلاع فقط، وليست إشعار الخصوصية المعتمد لفحص “ترايسد”. '
-      + 'لأي استفسار عن معلوماتك، تواصل معنا على LinusBio@KaRama.Tech.',
+      + 'لأي استفسار عن معلوماتك، تواصل معنا على info@tracedmena.life.',
   },
 };
 const REDIRECT = /<script>\s*window\.location\.replace\(\s*'https:\/\/cdn\.shopify\.com\/[^']*Privacy_Policy[^']*'\s*\);\s*<\/script>\s*/;

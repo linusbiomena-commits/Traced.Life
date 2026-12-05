@@ -32,7 +32,7 @@ describe('registration confirmation email', () => {
     expect(mail.html).toContain('[DEV] Riyadh sample branch');
     expect(mail.html).toContain('Collection instructions');
     expect(mail.html).toContain(`/traced/account/registration/?id=${registration.id}`);
-    expect(mail.html).toContain('LinusBio@karama.tech');
+    expect(mail.html).toContain('info@tracedmena.life');
     expect(mail.html).toContain('src="cid:traced-qr"');
     // Patient name, date of birth and phone number never appear in the email.
     for (const pii of ['Layla', registration.patient.dateOfBirth, '551234567', '055 123 4567']) {
