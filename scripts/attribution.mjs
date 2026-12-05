@@ -6,13 +6,13 @@ const ADDRESS = '675 US-1, North Brunswick Township, NJ 08902';
 export const ATTRIBUTION = {
   en: [
     '© 2026 LinusBio MENA. All rights reserved.',
-    `Site by KaRama IT. ${ext('https://www.karama.tech/', 'www.karama.tech')}`,
+    `Site by KaRama IT (${ext('https://www.karama.tech/', 'karama.tech')})`,
     `Test platform, developed &amp; analyzed by LinusBio (${ext('https://linusbio.com/', 'linusbio.com')})`,
     `Office: ${ext(MAP_URL, ADDRESS)}`,
   ],
   ar: [
     '© 2026 لينوس بيو مينا. جميع الحقوق محفوظة.',
-    `تصميم الموقع وتطويره: كراما لتقنية المعلومات. ${ext('https://www.karama.tech/', 'www.karama.tech')}`,
+    `تصميم الموقع وتطويره: كراما لتقنية المعلومات (${ext('https://www.karama.tech/', 'karama.tech')})`,
     `منصة الفحص من تطوير وتحليل لينوس بيو (${ext('https://linusbio.com/', 'linusbio.com')})`,
     `المكتب: ${ext(MAP_URL, ADDRESS)}`,
   ],
