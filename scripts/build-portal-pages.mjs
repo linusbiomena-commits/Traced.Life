@@ -7,6 +7,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ATTRIBUTION_PLAIN as ATTRIBUTION } from './attribution.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
@@ -78,8 +79,8 @@ export const PAGES = [
 ];
 
 const TEXT = {
-  en: { skip: 'Skip to content', home: 'TRACED home', loading: 'Loading…', noscript: 'Please enable JavaScript to use your TRACED account.', nav: 'Account navigation', help: 'Need help?', privacy: 'Privacy policy', faqs: 'FAQs', attribution: ['© 2026 LinusBio MENA. All rights reserved.', 'Developed by KaRama IT.', 'Powered by KaRama Venture Studio.'], switchTo: 'العربية', switchLabel: 'التبديل إلى العربية' },
-  ar: { skip: 'انتقل إلى المحتوى', home: 'الصفحة الرئيسية لـ TRACED', loading: 'جارٍ التحميل…', noscript: 'يرجى تفعيل JavaScript لاستخدام حسابك في TRACED.', nav: 'التنقل في الحساب', help: 'هل تحتاج إلى مساعدة؟', privacy: 'سياسة الخصوصية', faqs: 'الأسئلة الشائعة', attribution: ['© 2026 لينوس بيو مينا. جميع الحقوق محفوظة.', 'تطوير شركة كراما لتقنية المعلومات.', 'بدعم من كراما فنتشر ستوديو.'], switchTo: 'English', switchLabel: 'Switch to English' },
+  en: { skip: 'Skip to content', home: 'TRACED home', loading: 'Loading…', noscript: 'Please enable JavaScript to use your TRACED account.', nav: 'Account navigation', help: 'Need help?', privacy: 'Privacy policy', faqs: 'FAQs', attribution: ATTRIBUTION.en, switchTo: 'العربية', switchLabel: 'التبديل إلى العربية' },
+  ar: { skip: 'انتقل إلى المحتوى', home: 'الصفحة الرئيسية لـ TRACED', loading: 'جارٍ التحميل…', noscript: 'يرجى تفعيل JavaScript لاستخدام حسابك في TRACED.', nav: 'التنقل في الحساب', help: 'هل تحتاج إلى مساعدة؟', privacy: 'سياسة الخصوصية', faqs: 'الأسئلة الشائعة', attribution: ATTRIBUTION.ar, switchTo: 'English', switchLabel: 'Switch to English' },
 };
 
 // No third-party scripts, no inline script/style: everything is served from this origin.

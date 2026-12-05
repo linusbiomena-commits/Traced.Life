@@ -35,10 +35,7 @@ const logoImg = (footer) => footer
 // Pages patched by an earlier run of this script: bring their logo size up to date.
 const LOGO_IMG = /<img src="\/media\/traced-mena-logo\.png" alt="Traced MENA" width="\d+" height="\d+" style="[^"]*"( loading="lazy")? decoding="async">/g;
 
-const ATTRIBUTION = {
-  en: ['© 2026 LinusBio MENA. All rights reserved.', 'Developed by KaRama IT.', 'Powered by KaRama Venture Studio.'],
-  ar: ['© 2026 لينوس بيو مينا. جميع الحقوق محفوظة.', 'تطوير شركة كراما لتقنية المعلومات.', 'بدعم من كراما فنتشر ستوديو.'],
-};
+import { ATTRIBUTION } from './attribution.mjs';
 const FOOTER_BLOCK_START = '<div class="order-2 lg:order-1 body3 leading-[150%] text-[#737375]">';
 
 // Owner-supplied card wording (Arabic landing page). Owner, 5 Dec 2026: the third option is collection at the
@@ -85,12 +82,18 @@ async function* htmlFiles(dir) {
 
 export function patchPage(html, arabic) {
   let out = html.replace(LOGO_SVG, (_m, cls) => logoImg(cls.includes('md:w-168'))).replace(LOGO_IMG, (_m, lazy) => logoImg(Boolean(lazy)));
-  if (!out.includes(ATTR_MARKER)) {
+  const lines = ATTRIBUTION[arabic ? 'ar' : 'en'].map((l) => `<span class="block tracking-[0.01em]">${l}</span>`).join('\n');
+  const marked = out.indexOf(`${ATTR_MARKER}>`);
+  if (marked >= 0) {
+    // Re-render the attribution lines so wording changes flow through (idempotent).
+    const from = marked + ATTR_MARKER.length + 1;
+    const end = out.indexOf('</div>', from);
+    out = `${out.slice(0, from)}\n${lines}\n${out.slice(end)}`;
+  } else {
     const start = out.indexOf(FOOTER_BLOCK_START);
     if (start < 0) throw new Error('footer copyright block not found');
     const end = out.indexOf('</div>', start);
     if (!/Traced Ltd\./.test(out.slice(start, end))) throw new Error('unexpected footer copyright block');
-    const lines = ATTRIBUTION[arabic ? 'ar' : 'en'].map((l) => `<span class="block tracking-[0.01em]">${l}</span>`).join('\n');
     out = `${out.slice(0, start)}<div class="order-2 lg:order-1 body3 leading-[150%] text-[#737375]" ${ATTR_MARKER}>\n${lines}\n${out.slice(end)}`;
   }
   return out;
