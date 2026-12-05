@@ -6,16 +6,16 @@ const ADDRESS = '675 US-1, North Brunswick Township, NJ 08902';
 export const ATTRIBUTION = {
   en: [
     '© 2026 LinusBio MENA. All rights reserved.',
-    `Site by KaRama IT (${ext('https://www.karama.tech/', 'karama.tech')})`,
-    `Incubated by KaRama Venture Studio (${ext('https://karamavs.com/', 'karamavs.com')})`,
-    `Test platform, developed &amp; analyzed by LinusBio (${ext('https://linusbio.com/', 'linusbio.com')})`,
+    `Site by ${ext('https://www.karama.tech/', 'KaRama IT')}`,
+    `Incubated by ${ext('https://karamavs.com/', 'KaRama VS')}`,
+    `Test platform, developed &amp; analyzed by ${ext('https://linusbio.com/', 'LinusBio')}`,
     `Office: ${ext(MAP_URL, ADDRESS)}`,
   ],
   ar: [
     '© 2026 لينوس بيو مينا. جميع الحقوق محفوظة.',
-    `تصميم الموقع وتطويره: كراما لتقنية المعلومات (${ext('https://www.karama.tech/', 'karama.tech')})`,
-    `حاضنة المشروع: كراما فنتشر ستوديو (${ext('https://karamavs.com/', 'karamavs.com')})`,
-    `منصة الفحص من تطوير وتحليل لينوس بيو (${ext('https://linusbio.com/', 'linusbio.com')})`,
+    `تصميم الموقع وتطويره: ${ext('https://www.karama.tech/', 'KaRama IT')}`,
+    `حاضنة المشروع: ${ext('https://karamavs.com/', 'KaRama VS')}`,
+    `منصة الفحص من تطوير وتحليل ${ext('https://linusbio.com/', 'LinusBio')}`,
     `المكتب: ${ext(MAP_URL, ADDRESS)}`,
   ],
 };
