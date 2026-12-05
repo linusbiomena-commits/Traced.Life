@@ -185,10 +185,10 @@ describe('public website navigation', () => {
       const html = readFileSync(path.join(ROOT, rel), 'utf8');
       expect(html, rel).not.toMatch(/LinusBio@karama\.tech/i);
       // Footer credit (owner, 6 Dec 2026): site by KaRama IT, test platform by LinusBio with its office on Google Maps.
-      expect(html, rel).not.toMatch(/KaRama Venture Studio|كراما فنتشر/);
       if (html.includes('data-traced-attribution')) {
         expect(html, rel).toContain('href="https://www.karama.tech/"');
         expect(html, rel).toContain('href="https://linusbio.com/"');
+        expect(html, rel).toContain('href="https://karamavs.com/"');
         expect(html, rel).toContain('675 US-1, North Brunswick Township, NJ 08902</a>');
       }
       if (html.includes('<!-- traced-social-2026-12 -->')) expect(html.split('href="https://www.linkedin.com/company/linusbio/"').length - 1, rel).toBe(1);
