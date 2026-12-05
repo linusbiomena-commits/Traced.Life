@@ -3,15 +3,16 @@
 //   removed unfilled placeholders (owner to supply): [or a refund], [refund timeframe and method], Wareed [contact details],
 //   [our Cookie Notice] (clause 10.5 now ends after "only with your consent").
 // Owner, 6 Dec 2026: removed the Document, Sales and collection partner and Read together with rows and the "Wareed"
-//   definition; clauses 5.1, 5.2, 5.4 and 9.4 refer to "our partners" instead of Wareed.
+//   definition; clauses 5.1, 5.2, 5.4 and 9.4 refer to "our partners" instead of Wareed. Same day: the intro and clauses
+//   7.2, 8.1, 8.3, 10.1, 13.1 and 15.1 too, so Wareed is no longer named.
 export const TERMS = {
  "title": {
   "en": "Terms and Conditions",
   "ar": "الشروط والأحكام"
  },
  "intro": {
-  "en": "For the Traced™ website and the purchase of Traced™ environmental exposure tests sold through Wareed, prepared in line with Saudi law, including the Personal Data Protection Law.",
-  "ar": "لموقع “ترايسد™” الإلكتروني ولشراء فحوصات “ترايسد™” للتعرّض البيئي التي تُباع عبر وريد، وقد أُعدّت وفق الأنظمة السعودية، ومنها نظام حماية البيانات الشخصية."
+  "en": "For the Traced™ website and the purchase of Traced™ environmental exposure tests sold through our partners, prepared in line with Saudi law, including the Personal Data Protection Law.",
+  "ar": "لموقع “ترايسد™” الإلكتروني ولشراء فحوصات “ترايسد™” للتعرّض البيئي التي تُباع عبر شركائنا، وقد أُعدّت وفق الأنظمة السعودية، ومنها نظام حماية البيانات الشخصية."
  },
  "meta": [
   {
@@ -223,8 +224,8 @@ export const TERMS = {
   },
   {
    "t": "p",
-   "en": "7.2 If the Laboratory cannot analyse a sample (for example because it is insufficient, damaged or affected by hair products), we or Wareed will contact you and offer a new collection at no extra charge.",
-   "ar": "7-2 إذا تعذّر على المختبر تحليل العيّنة (مثل أن تكون غير كافية أو تالفة أو متأثرة بمستحضرات الشعر)، فسنتواصل معك نحن أو وريد ونعرض عليك جمعاً جديداً دون رسوم إضافية."
+   "en": "7.2 If the Laboratory cannot analyse a sample (for example because it is insufficient, damaged or affected by hair products), we or our partner will contact you and offer a new collection at no extra charge.",
+   "ar": "7-2 إذا تعذّر على المختبر تحليل العيّنة (مثل أن تكون غير كافية أو تالفة أو متأثرة بمستحضرات الشعر)، فسنتواصل معك نحن أو شريكنا ونعرض عليك جمعاً جديداً دون رسوم إضافية."
   },
   {
    "t": "p",
@@ -238,8 +239,8 @@ export const TERMS = {
   },
   {
    "t": "p",
-   "en": "8.1 Your Report is usually ready in about four (4) weeks from collection and is given to you in the Wareed app, in English with an Arabic summary. Times are estimates and may vary.",
-   "ar": "8-1 يكون تقريرك جاهزاً عادةً خلال نحو أربعة (4) أسابيع من الجمع، ويُتاح لك في تطبيق وريد باللغة الإنجليزية مع ملخص باللغة العربية. والمدد تقديرية وقد تختلف."
+   "en": "8.1 Your Report is usually ready in about four (4) weeks from collection and is given to you in our partner’s app, in English with an Arabic summary. Times are estimates and may vary.",
+   "ar": "8-1 يكون تقريرك جاهزاً عادةً خلال نحو أربعة (4) أسابيع من الجمع، ويُتاح لك في تطبيق شريكنا باللغة الإنجليزية مع ملخص باللغة العربية. والمدد تقديرية وقد تختلف."
   },
   {
    "t": "p",
@@ -248,8 +249,8 @@ export const TERMS = {
   },
   {
    "t": "p",
-   "en": "8.3 If an adult’s Report shows a toxic element at a mainly High level, Wareed will offer a doctor consultation.",
-   "ar": "8-3 إذا أظهر تقرير البالغ عنصراً ساماً بمستوى مرتفع في الغالب، تعرض عليه وريد استشارة طبية."
+   "en": "8.3 If an adult’s Report shows a toxic element at a mainly High level, our partner will offer a doctor consultation.",
+   "ar": "8-3 إذا أظهر تقرير البالغ عنصراً ساماً بمستوى مرتفع في الغالب، يعرض عليه شريكنا استشارة طبية."
   },
   {
    "t": "p",
@@ -293,8 +294,8 @@ export const TERMS = {
   },
   {
    "t": "p",
-   "en": "10.1 Linus Bio MENA is the controller of your personal data for the Test. Wareed handles your Traced information only on our written instructions, and is separately responsible for its own booking, payment and medical records.",
-   "ar": "10-1 لينوس بيو مينا هي جهة التحكم في بياناتك الشخصية الخاصة بالفحص. وتتعامل وريد مع معلوماتك الخاصة بـ“ترايسد” وفق تعليماتنا المكتوبة فقط، وتكون مسؤولة بصفة مستقلة عن سجلات الحجز والدفع والسجلات الطبية الخاصة بها."
+   "en": "10.1 Linus Bio MENA is the controller of your personal data for the Test. Our partners handle your Traced information only on our written instructions, and are separately responsible for their own booking, payment and medical records.",
+   "ar": "10-1 لينوس بيو مينا هي جهة التحكم في بياناتك الشخصية الخاصة بالفحص. ويتعامل شركاؤنا مع معلوماتك الخاصة بـ“ترايسد” وفق تعليماتنا المكتوبة فقط، ويكونون مسؤولين بصفة مستقلة عن سجلات الحجز والدفع والسجلات الطبية الخاصة بهم."
   },
   {
    "t": "p",
@@ -378,8 +379,8 @@ export const TERMS = {
   },
   {
    "t": "p",
-   "en": "13.1 Booking, payment, sample collection, the Wareed app and doctor consultations are provided by Wareed under its own terms. Wareed’s doctors are responsible for their own medical advice.",
-   "ar": "13-1 تقدّم وريد خدمات الحجز والدفع وجمع العيّنات وتطبيق وريد والاستشارات الطبية وفق شروطها الخاصة، ويكون أطباء وريد مسؤولين عن مشورتهم الطبية."
+   "en": "13.1 Booking, payment, sample collection, partner apps and doctor consultations are provided by our partners under their own terms. Our partners’ doctors are responsible for their own medical advice.",
+   "ar": "13-1 يقدّم شركاؤنا خدمات الحجز والدفع وجمع العيّنات وتطبيقات الشركاء والاستشارات الطبية وفق شروطهم الخاصة، ويكون أطباء شركائنا مسؤولين عن مشورتهم الطبية."
   },
   {
    "t": "p",
@@ -418,8 +419,8 @@ export const TERMS = {
   },
   {
    "t": "p",
-   "en": "15.1 For questions about your order, collection or Report delivery, contact Wareed customer service. For questions about the Test or these Terms, contact us at info@tracedmena.life.",
-   "ar": "15-1 للاستفسارات المتعلقة بطلبك أو جمع العيّنة أو إتاحة التقرير، تواصل مع خدمة عملاء وريد. وللاستفسارات المتعلقة بالفحص أو بهذه الشروط، تواصل معنا على info@tracedmena.life."
+   "en": "15.1 For questions about your order, collection or Report delivery, contact our partner’s customer service. For questions about the Test or these Terms, contact us at info@tracedmena.life.",
+   "ar": "15-1 للاستفسارات المتعلقة بطلبك أو جمع العيّنة أو إتاحة التقرير، تواصل مع خدمة عملاء شريكنا. وللاستفسارات المتعلقة بالفحص أو بهذه الشروط، تواصل معنا على info@tracedmena.life."
   },
   {
    "t": "p",
