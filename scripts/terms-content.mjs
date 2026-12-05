@@ -2,6 +2,8 @@
 //   filled: effective date and 90-day brackets removed; [website address] = www.tracedmena.life; [customer email] = info@tracedmena.life
 //   removed unfilled placeholders (owner to supply): [or a refund], [refund timeframe and method], Wareed [contact details],
 //   [our Cookie Notice] (clause 10.5 now ends after "only with your consent").
+// Owner, 6 Dec 2026: removed the Document, Sales and collection partner and Read together with rows and the "Wareed"
+//   definition; clauses 5.1, 5.2, 5.4 and 9.4 refer to "our partners" instead of Wareed.
 export const TERMS = {
  "title": {
   "en": "Terms and Conditions",
@@ -12,16 +14,6 @@ export const TERMS = {
   "ar": "لموقع “ترايسد™” الإلكتروني ولشراء فحوصات “ترايسد™” للتعرّض البيئي التي تُباع عبر وريد، وقد أُعدّت وفق الأنظمة السعودية، ومنها نظام حماية البيانات الشخصية."
  },
  "meta": [
-  {
-   "en": [
-    "Document",
-    "LBM-TRC-TC-001 · Website Terms and Conditions for Traced™"
-   ],
-   "ar": [
-    "المستند",
-    "LBM-TRC-TC-001 · الشروط والأحكام لموقع “ترايسد™”"
-   ]
-  },
   {
    "en": [
     "Version",
@@ -40,26 +32,6 @@ export const TERMS = {
    "ar": [
     "الجهة المصدرة",
     "شركة لينوس بيو مينا، السجل التجاري 7053573957، الرياض"
-   ]
-  },
-  {
-   "en": [
-    "Sales and collection partner",
-    "Wareed Health Company, CR 7024162278"
-   ],
-   "ar": [
-    "شريك البيع والجمع",
-    "شركة وريد الصحية، السجل التجاري 7024162278"
-   ]
-  },
-  {
-   "en": [
-    "Read together with",
-    "Traced™ Customer Consent Pack LBM-TRC-CON-001 v1.0 (Privacy Notice, Consent Form, Questionnaire, Withdrawal Form)"
-   ],
-   "ar": [
-    "تُقرأ مع",
-    "مجموعة موافقة عميل “ترايسد™” LBM-TRC-CON-001 الإصدار 1.0 (إشعار الخصوصية، نموذج الموافقة، الاستبيان، نموذج السحب)"
    ]
   },
   {
@@ -113,11 +85,6 @@ export const TERMS = {
    "t": "h2",
    "en": "2. Definitions",
    "ar": "2. التعريفات"
-  },
-  {
-   "t": "p",
-   "en": "“Wareed” means Wareed Health Company (CR 7024162278), which sells the Test, collects samples and delivers reports through its branches, home collection service and the Wareed app.",
-   "ar": "“وريد” تعني شركة وريد الصحية (السجل التجاري 7024162278)، التي تبيع الفحص وتجمع العيّنات وتتيح التقارير عبر فروعها وخدمة الجمع المنزلي وتطبيق وريد."
   },
   {
    "t": "p",
@@ -201,13 +168,13 @@ export const TERMS = {
   },
   {
    "t": "p",
-   "en": "5.1 The Test is sold through Wareed at Wareed branches, through home collection and in the Wareed app. The packages currently offered are Traced Single, Traced Duo and Traced Care. Package contents and prices are shown at the point of sale and on the Website.",
-   "ar": "5-1 يُباع الفحص عبر وريد في فروعها وعبر الجمع المنزلي وفي تطبيق وريد. والباقات المتاحة حالياً هي: ترايسد سنغل، وترايسد دو، وترايسد كير. وتُعرض محتويات الباقات وأسعارها عند البيع وعلى الموقع."
+   "en": "5.1 The Test is sold through our partners at partner branches, through home collection and in our partners’ apps. The packages currently offered are Traced Single, Traced Duo and Traced Care. Package contents and prices are shown at the point of sale and on the Website.",
+   "ar": "5-1 يُباع الفحص عبر شركائنا في فروع الشركاء وعبر الجمع المنزلي وفي تطبيقات شركائنا. والباقات المتاحة حالياً هي: ترايسد سنغل، وترايسد دو، وترايسد كير. وتُعرض محتويات الباقات وأسعارها عند البيع وعلى الموقع."
   },
   {
    "t": "p",
-   "en": "5.2 Prices are in Saudi riyals and include value added tax unless stated otherwise. Payment is taken by Wareed through Wareed’s payment provider, and Wareed issues your invoice.",
-   "ar": "5-2 الأسعار بالريال السعودي وتشمل ضريبة القيمة المضافة ما لم يُذكر خلاف ذلك. وتتولى وريد استلام المبلغ عبر مزوّد خدمة الدفع لديها، وتصدر لك الفاتورة."
+   "en": "5.2 Prices are in Saudi riyals and include value added tax unless stated otherwise. Payment is taken by our partner through the partner’s payment provider, and the partner issues your invoice.",
+   "ar": "5-2 الأسعار بالريال السعودي وتشمل ضريبة القيمة المضافة ما لم يُذكر خلاف ذلك. ويتولى الشريك استلام المبلغ عبر مزوّد خدمة الدفع لديه، ويصدر لك الفاتورة."
   },
   {
    "t": "p",
@@ -216,8 +183,8 @@ export const TERMS = {
   },
   {
    "t": "p",
-   "en": "5.4 We and Wareed may decline an order, for example where the required consents are not given, the information provided is incomplete, or the identity or guardianship check cannot be completed.",
-   "ar": "5-4 يجوز لنا ولوريد رفض أي طلب، مثل حالة عدم منح الموافقات الإلزامية، أو نقص المعلومات المقدّمة، أو تعذّر إكمال التحقق من الهوية أو الولاية."
+   "en": "5.4 We and/or our partners may decline an order, for example where the required consents are not given, the information provided is incomplete, or the identity or guardianship check cannot be completed.",
+   "ar": "5-4 يجوز لنا و/أو لشركائنا رفض أي طلب، مثل حالة عدم منح الموافقات الإلزامية، أو نقص المعلومات المقدّمة، أو تعذّر إكمال التحقق من الهوية أو الولاية."
   },
   {
    "t": "h2",
@@ -316,8 +283,8 @@ export const TERMS = {
   },
   {
    "t": "p",
-   "en": "9.4 Refunds are processed by Wareed to the original payment method, in line with Saudi consumer protection and e-commerce rules.",
-   "ar": "9-4 تتولى وريد معالجة المبالغ المستردة إلى وسيلة الدفع الأصلية، وفق أنظمة حماية المستهلك والتجارة الإلكترونية في المملكة."
+   "en": "9.4 Refunds are processed by our partners to the original payment method, in line with Saudi consumer protection and e-commerce rules.",
+   "ar": "9-4 يتولى شركاؤنا معالجة المبالغ المستردة إلى وسيلة الدفع الأصلية، وفق أنظمة حماية المستهلك والتجارة الإلكترونية في المملكة."
   },
   {
    "t": "h2",
