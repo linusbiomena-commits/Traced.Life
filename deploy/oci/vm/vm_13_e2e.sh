@@ -3,7 +3,8 @@
 #  1. seeds synthetic reference data (development seed; refuses production) as traced_migrator
 #  2. invites a preview super admin at the captured domain @preview.tracedmena.test
 #  3. runs deploy/oci/e2e/preview-journey.mjs against the API container (inside the server)
-#  4. deletes the captured mail files (they contain one-time links for synthetic accounts)
+#  4. deactivates the temporary privileged accounts this run created (pass or fail)
+#  5. deletes the captured mail files (they contain one-time links for synthetic accounts)
 # Usage (root): vm_13_e2e.sh <vault-ocid>
 set -uo pipefail
 VAULT="$1"
@@ -13,6 +14,17 @@ grep -q '^MAIL_CAPTURE_DOMAINS=preview.tracedmena.test' /run/traced/api.env || {
 export OCI_CLI_AUTH=instance_principal
 MIG=$(oci secrets secret-bundle get-secret-bundle-by-name --vault-id "$VAULT" --secret-name traced-db-migrator-password --query 'data."secret-bundle-content".content' --raw-output | base64 -d)
 RUN=$(date -u +%m%d%H%M)
+# Test-account lifecycle: the privileged accounts this run created (super admin, auditor; passwords discarded) are
+# deactivated whether the journey passed or failed. Exact-list mode: only active privileged accounts whose address
+# is <name>-$RUN@preview.tracedmena.test are touched; history, roles and audit references stay; never fixed UAT or
+# real accounts. Operational journey staff (collector, lab, ...) are not privileged and are left as they are.
+retire_run_accounts() {
+  local d; d=$(mktemp -d /var/tmp/traced-run.XXXX); chmod 755 "$d"
+  for who in superadmin auditor reviewer releaser physician partnerview collector coordinator lab lab-other mena arabic nope; do echo "$who-$RUN@preview.tracedmena.test"; done > "$d/list.txt"; chmod 644 "$d/list.txt"
+  echo "== retire this run's temporary privileged accounts"
+  docker run --rm --network traced-db --env-file /run/traced/api.env -v "$d/list.txt:/tmp/run-list.txt:ro" "traced-api:$REF"     node --import tsx server/src/cli/privileged-accounts.ts deactivate --only /tmp/run-list.txt --yes 2>&1 | grep -E '^(Done|Dry run|refus)' || echo "WARNING: run accounts not retired (image without exact-list mode?)"
+  rm -rf "$d"
+}
 
 echo "== seed synthetic reference data (traced_preview)"
 DATABASE_URL="postgres://traced_migrator:$MIG@traced-postgres:5432/traced_preview" NODE_ENV=development \
@@ -29,5 +41,6 @@ docker run --rm --network traced-edge -e BASE=http://traced-api:8080/api/v1 -e O
   -v /var/lib/traced/devmail:/mail:ro -v /opt/traced/e2e:/e2e:ro "traced-api:$REF" \
   sh -c 'mkdir -p /tmp/q && cd /tmp/q && npm init -y >/dev/null 2>&1 && npm install --silent --no-audit --no-fund jsqr@1.4.0 pngjs@7.0.0 >/dev/null 2>&1 && cd /app && node /e2e/preview-journey.mjs'
 rc=$?
+retire_run_accounts
 echo "== cleanup captured mail"; find /var/lib/traced/devmail -type f -delete; echo "captured files left: $(find /var/lib/traced/devmail -type f | wc -l)"
 exit $rc
