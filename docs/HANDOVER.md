@@ -56,6 +56,8 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**6 Dec ~12:10 Riyadh: independent operational ERP audit COMPLETED (audit only, no fixes).** Live journey steps 1–23 (release skipped by owner decision). Consolidated report + issue register (65 issues: 4 critical-before-real-patients, 6 high, 32 medium, 23 low) kept OUTSIDE this public repository: `../TRACED Audit Evidence (private)/ERP-operational-audit-report-2026-12.md`. Shared UAT password set from OCI Vault on 19 allowlisted uat-* accounts (`vm_56`, image `1e809c7`; API still `e81b56b`). Next: owner prioritises fixes from the register.
+
 **6 Dec ~10:20 Riyadh: D16 Partner Portal rename + LinusBio MENA physical pickup DEPLOYED to the restricted pilot (owner-authorised; migration 0026).**
 
 - **Code:** `e81b56b` — details `docs/milestone-k/partner-pickup.md`, decision D16. Local: backend 475/475, browser 33/33.
