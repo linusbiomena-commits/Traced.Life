@@ -23,6 +23,8 @@ retire_run_accounts() {
   for who in superadmin auditor reviewer releaser physician partnerview collector coordinator lab lab-other mena arabic nope pwreleaser pwadmin pwviewer; do echo "$who-$RUN@preview.tracedmena.test"; done > "$d/list.txt"; chmod 644 "$d/list.txt"
   echo "== retire this run's temporary privileged accounts"
   docker run --rm --network traced-db --env-file /run/traced/api.env -v "$d/list.txt:/tmp/run-list.txt:ro" "traced-api:$REF"     node --import tsx server/src/cli/privileged-accounts.ts deactivate --only /tmp/run-list.txt --yes 2>&1 | grep -E '^(Done|Dry run|refus)' || echo "WARNING: run accounts not retired (image without exact-list mode?)"
+  echo "== retire this run's other (non-privileged) synthetic accounts"
+  docker run --rm --network traced-db --env-file /run/traced/api.env "traced-api:$REF"     node --import tsx server/src/cli/synthetic-accounts.ts retire-run "$RUN" --yes 2>&1 | grep -E '^(Done|refused)' || echo "WARNING: non-privileged run accounts not retired (image without synthetic-accounts.ts?)"
   rm -rf "$d"
 }
 
