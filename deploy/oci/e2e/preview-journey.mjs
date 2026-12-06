@@ -402,7 +402,7 @@ async function main() {
   // Phase 9 Milestone 5: LinusBio MENA review → physician review (patient under 18) → local personalisation → authorised
   // release → My Reports + one report-ready email; partner viewing at the assigned branch only. Synthetic files only.
   ok('M5 the laboratory can no longer mark a report available', (await act(lab.c, 'lab', scode, 'report_available', 'analysis_completed', { reportDeliveryConfirmed: true })).body?.error?.code === 'REPORT_RELEASED_BY_LINUSBIO');
-  ok('M5 customer progress: laboratory report uploaded (not available)', (await cust.get(`/me/registrations/${regId}/progress`)).body?.progress?.report === 'uploaded');
+  ok('M5 customer progress: neutral "report in review" (not available)', (await cust.get(`/me/registrations/${regId}/progress`)).body?.progress?.report === 'in_review');
   for (const [who, roles, extra] of [['reviewer', ['report_reviewer'], {}], ['releaser', ['report_reviewer'], {}], ['physician', ['physician_reviewer'], {}], ['partnerview', ['partner_report_viewer'], { branchIds: [ruh.id] }]]) {
     const r = await sa.c.post('/admin/staff', { email: email(who), fullName: `Preview ${who}`, roles, ...extra });
     ok(`M5 super admin invites ${who}`, r.status === 201 || r.status === 200, `status ${r.status}`);
