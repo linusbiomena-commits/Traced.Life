@@ -59,7 +59,7 @@ describe('super-admin two-step verification reset', () => {
     expect((await admin.c.post(`/admin/staff/${lab.userId}/mfa-reset`, { reason, code: '000000' })).status).toBe(403);
     expect((await superAdmin.c.post(`/admin/staff/${lab.userId}/mfa-reset`, {})).status).toBe(422);
     expect((await superAdmin.c.post(`/admin/staff/${lab.userId}/mfa-reset`, { reason: 'x', code: '000000' })).status).toBe(422);
-    expect((await superAdmin.c.post(`/admin/staff/${lab.userId}/mfa-reset`, { reason })).status).toBe(422); // code required
+    expect((await superAdmin.c.post(`/admin/staff/${lab.userId}/mfa-reset`, { reason })).body.error.code).toBe('FRESH_CODE_REQUIRED'); // enrolled: code required
     expect((await superAdmin.c.post(`/admin/staff/${superAdmin.userId}/mfa-reset`, { reason, code: '000000' })).status).toBe(403);
     // Each check below uses a fresh super admin (each authenticator step works once).
     const sa1 = await t.mfaStaff(['super_admin']);

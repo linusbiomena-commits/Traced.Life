@@ -7,7 +7,7 @@ import { check, parseBody } from '../../lib/validate.ts';
 import { enforceRateLimit } from '../../middleware/rate-limit.ts';
 import { requirePermission } from '../../middleware/rbac.ts';
 import { audit } from '../audit/audit.service.ts';
-import { verifyFreshTotp } from '../auth/mfa.ts';
+import { requireStepUp } from '../auth/step-up.ts';
 import {
   completeUpload, createUpload, labReportView, loadReport, putChunk, REPORT_STATUSES, reportStore, rescanReport, revokeReport, type ReportRow, displayKitId,
 } from './reports.service.ts';
@@ -143,12 +143,10 @@ export function adminLabReportRoutes(deps: Deps) {
   r.post('/lab-reports/:id/revoke', requirePermission(deps, 'report.correct'), async (c) => {
     enabled(deps);
     const id = idParam(c);
-    const body = await parseBody(c, z.strictObject({ reason: z.string().trim().min(10).max(500), code: z.string().trim().max(32) }));
+    const body = await parseBody(c, z.strictObject({ reason: z.string().trim().min(10).max(500), code: z.string().trim().max(32).optional() }));
     const s = c.get('session')!;
-    if (!(await verifyFreshTotp(deps.db, deps, s.userId, body.code))) {
-      await audit(deps.db, { ...actorFrom(c), action: 'report.revoke_denied', outcome: 'denied', targetType: 'report', targetId: id, metadata: { reason: 'fresh_code' } });
-      throw new AppError(403, 'FRESH_CODE_REQUIRED', 'Enter a current code from your authenticator app.');
-    }
+    // Fresh authenticator code (two-step accounts) or a password confirmation from this session (others).
+    await requireStepUp(deps.db, deps, s, body.code, actorFrom(c), { action: 'report.revoke', targetType: 'report', targetId: id });
     const row = await revokeReport(deps, s, id, body.reason, actorFrom(c), withdrawReviewForRevokedReport); // K2 D7: same transaction
     return c.json({ report: row ? labReportView(row) : null });
   });

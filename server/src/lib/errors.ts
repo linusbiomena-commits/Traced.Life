@@ -23,6 +23,7 @@ export const Errors = {
   mfaRequired: () => new AppError(403, 'MFA_REQUIRED', 'Enter your two-step verification code to continue.'),
   csrf: () => new AppError(403, 'CSRF_REJECTED', 'The request could not be verified. Reload the page and try again.'),
   invalidToken: () => new AppError(400, 'INVALID_OR_EXPIRED_TOKEN', 'This link is invalid or has expired.'),
+  reauthRequired: () => new AppError(403, 'REAUTH_REQUIRED', 'Confirm your password to continue.'),
   invalidMfaCode: () => new AppError(401, 'INVALID_MFA_CODE', 'The verification code is incorrect or has already been used.'),
   notFound: () => new AppError(404, 'NOT_FOUND', 'Not found.'),
   rateLimited: (retryAfterSeconds: number) =>

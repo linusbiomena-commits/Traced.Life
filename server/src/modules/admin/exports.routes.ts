@@ -7,7 +7,7 @@ import { parseBody } from '../../lib/validate.ts';
 import { enforceRateLimit } from '../../middleware/rate-limit.ts';
 import { requirePermission } from '../../middleware/rbac.ts';
 import { audit, auditSafe } from '../audit/audit.service.ts';
-import { verifyFreshTotp } from '../auth/mfa.ts';
+import { verifyStepUp } from '../auth/mfa.ts';
 import { csv, dateParam, reasonField, uuid } from './common.ts';
 
 /**
@@ -36,7 +36,7 @@ const body = z.strictObject({
   from: dateParam,
   to: dateParam,
   reason: reasonField,
-  code: z.string().trim().max(32), // recovery codes are accepted by the schema but refused by the check
+  code: z.string().trim().max(32).optional(), // recovery codes are accepted by the schema but refused by the check
   fields: z.array(z.enum(FIELD_KEYS)).min(1).max(FIELD_KEYS.length),
   branchId: uuid.optional(),
 });
@@ -57,10 +57,13 @@ export function adminExportRoutes(deps: Deps) {
     await enforceRateLimit(db, { key: `admin_pii_export:user:${s.userId}`, limit: 5, windowSeconds: 3600 });
     const meta = actorFrom(c);
     const fields = [...new Set(q.fields)].sort((a, b) => FIELD_KEYS.indexOf(a) - FIELD_KEYS.indexOf(b));
-    if (!(await verifyFreshTotp(db, deps, s.userId, q.code))) {
-      await auditSafe(db, { ...meta, action: 'report.exported_pii', outcome: 'failure', targetType: 'report', targetId: 'personal_data', metadata: { reason: q.reason, error: 'step_up_failed' } });
-      throw Errors.invalidMfaCode();
+    // Fresh authenticator code (two-step accounts) or a password confirmation from this session (others).
+    const stepUp = await verifyStepUp(db, deps, s.userId, s.sessionId, q.code);
+    if (!stepUp) {
+      await auditSafe(db, { ...meta, action: 'report.exported_pii', outcome: 'failure', targetType: 'report', targetId: 'personal_data', metadata: { reason: q.reason, error: 'step_up_failed', stepUp: s.mfaEnrolled ? 'fresh_code' : 'reauth' } });
+      throw s.mfaEnrolled ? Errors.invalidMfaCode() : Errors.reauthRequired();
     }
+    if (stepUp === 'password') await audit(db, { ...meta, action: 'auth.reauth_used', outcome: 'success', targetType: 'report', targetId: 'personal_data', metadata: { for: 'report.exported_pii' } });
 
     const params: unknown[] = [q.from, q.to];
     let where = `(r.created_at AT TIME ZONE 'Asia/Riyadh')::date BETWEEN $1::date AND $2::date`;

@@ -22,7 +22,7 @@ const idParam = (c: AppContext, name = 'id') => {
 };
 const partQuery = z.strictObject({ part: z.coerce.number().int().min(0).max(63).default(0), purpose: z.enum(['view', 'download']).default('view') });
 const notes = z.string().trim().max(2000).optional();
-const code = z.string().trim().max(32);
+const code = z.string().trim().max(32).optional();
 const NO_STORE = { 'Cache-Control': 'no-store, private', Pragma: 'no-cache', 'X-Content-Type-Options': 'nosniff' };
 
 /** LinusBio MENA reviewers, physicians and releasers (admin portal). */

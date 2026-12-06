@@ -1,3 +1,4 @@
+import { stepUp } from '../core/step-up.js';
 import { api } from '../core/api.js';
 import { h, mount } from '../core/dom.js';
 import { t } from '../core/i18n.js';
@@ -24,14 +25,14 @@ export default async function render({ app, session }) {
 
   const revokeForm = (r) => {
     const reason = textarea({ rows: 2, maxlength: 500 });
-    const code = input({ inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, dir: 'ltr' });
+    const su = stepUp(session);
     const submit = h('button', { type: 'submit', class: 'p-btn p-btn--ghost' }, t('report.revoke'));
-    const form = h('form', { class: 'p-stack', novalidate: true }, control(t('report.revokeReason'), reason, t('report.revokeHint')), control(t('admin.export.code'), code), h('div', { class: 'p-actions' }, submit));
+    const form = h('form', { class: 'p-stack', novalidate: true }, control(t('report.revokeReason'), reason, t('report.revokeHint')), control(su.label, su.input, su.hint), h('div', { class: 'p-actions' }, submit));
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       setBusy(submit, true);
       try {
-        await api('POST', `/admin/lab-reports/${r.id}/revoke`, { reason: reason.value.trim(), code: code.value.trim() });
+        await api('POST', `/admin/lab-reports/${r.id}/revoke`, { reason: reason.value.trim(), ...(await su.body()) });
         mount(note, alertBox('success', t('report.revoked')));
         await run();
       } catch (err) {

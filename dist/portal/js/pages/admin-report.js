@@ -1,6 +1,7 @@
 import { api } from '../core/api.js';
 import { h, mount, nextId } from '../core/dom.js';
 import { formatAge, t } from '../core/i18n.js';
+import { stepUp } from '../core/step-up.js';
 import { pageUrl } from '../core/paths.js';
 import { reportButtons } from '../core/report-file.js';
 import { alertBox, errorMessage, loading, setBusy } from '../core/ui.js';
@@ -125,9 +126,9 @@ export default async function render({ app, session }) {
     }
     if (['awaiting_personalisation', 'ready_for_release'].includes(s) && has('report.personalise')) actions.push(personaliseForm());
     if (s === 'ready_for_release' && has('report.release')) {
-      const code = input({ inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, dir: 'ltr' });
-      actions.push(form(t('rr.releaseTitle'), [h('p', { class: 'p-small p-muted' }, t('rr.releaseLead')), control(t('admin.export.code'), code)], t('rr.release'), async () => {
-        await api('POST', `/admin/report-review/${id}/release`, { code: code.value.trim() });
+      const su = stepUp(session);
+      actions.push(form(t('rr.releaseTitle'), [h('p', { class: 'p-small p-muted' }, t('rr.releaseLead')), control(su.label, su.input, su.hint)], t('rr.release'), async () => {
+        await api('POST', `/admin/report-review/${id}/release`, await su.body());
         return t('rr.done.released');
       }));
     }
@@ -135,10 +136,10 @@ export default async function render({ app, session }) {
     if (r.current && canCorrect) actions.push(correctionForm());
     if (r.review && !['revoked', 'replaced'].includes(s) && (has('report.release') || has('report.correct'))) {
       const reason = textarea({ rows: 2, maxlength: 500 });
-      const code = input({ inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, dir: 'ltr' });
+      const su = stepUp(session);
       actions.push(h('details', { class: 'p-details' }, h('summary', {}, t('rr.revoke')),
-        form(null, [h('p', { class: 'p-small p-muted' }, t('rr.revokeLead')), control(t('report.revokeReason'), reason), control(t('admin.export.code'), code)], t('rr.revoke'), async () => {
-          await api('POST', `/admin/report-review/${id}/revoke`, { reason: reason.value.trim(), code: code.value.trim() });
+        form(null, [h('p', { class: 'p-small p-muted' }, t('rr.revokeLead')), control(t('report.revokeReason'), reason), control(su.label, su.input, su.hint)], t('rr.revoke'), async () => {
+          await api('POST', `/admin/report-review/${id}/revoke`, { reason: reason.value.trim(), ...(await su.body()) });
           return t('rr.done.revoked');
         }, { danger: true })));
     }

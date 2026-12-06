@@ -44,7 +44,7 @@ async function invite(roles: RoleKey[], name: string) {
 }
 
 /** Privileged account with password set, signed in and MFA enrolled; returns the secret too. */
-async function privileged(browser: Browser, roles: RoleKey[], name: string, lang: 'en' | 'ar' = 'en') {
+async function privileged(browser: Browser, roles: RoleKey[], name: string, lang: 'en' | 'ar' = 'en', enrol = true) {
   const { email, setupLink, userId } = await invite(roles, name);
   const ctx = await browser.newContext();
   opened.push(ctx);
@@ -52,14 +52,15 @@ async function privileged(browser: Browser, roles: RoleKey[], name: string, lang
   const page = await ctx.newPage();
   const token = /#token=([A-Za-z0-9_-]+)/.exec(setupLink)![1];
   await page.goto(lang === 'ar' ? '/ar/traced/admin/sign-in/' : '/traced/admin/sign-in/');
-  const s = await page.evaluate(async ({ token, email, password }) => {
+  const s = await page.evaluate(async ({ token, email, password, enrol }) => {
     const post = (url: string, body: unknown, csrf?: string) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(csrf ? { 'X-CSRF-Token': csrf } : {}) }, body: JSON.stringify(body) }).then((r) => r.json());
     await post('/api/v1/auth/account-setup', { token, password });
     const signIn = await post('/api/v1/auth/sign-in', { email, password });
+    if (!enrol) return { secret: '', csrf: signIn.csrfToken as string };
     const setup = await post('/api/v1/auth/mfa/setup', {}, signIn.csrfToken);
     return { secret: setup.secret as string, csrf: signIn.csrfToken as string };
-  }, { token, email, password: PASSWORD });
-  await page.evaluate(async ({ code, csrf }) => {
+  }, { token, email, password: PASSWORD, enrol });
+  if (enrol) await page.evaluate(async ({ code, csrf }) => {
     await fetch('/api/v1/auth/mfa/enable', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: JSON.stringify({ code }) });
   }, { code: totp(s.secret), csrf: s.csrf });
   return { page, email, userId, secret: s.secret };
@@ -138,4 +139,31 @@ test('recovery codes can be replaced from settings; super admin resets another p
   await sa.page.goto(`/traced/admin/staff-member/?id=${self}`);
   await expect(sa.page.getByRole('heading', { level: 1 })).toBeVisible();
   await expect(sa.page.getByText('Reset two-step verification', { exact: true })).toHaveCount(0);
+});
+
+test('accounts without two-step confirm their password for sensitive actions (export, two-step reset); never asked to enrol', async ({ browser }) => {
+  const sa = await privileged(browser, ['super_admin'], 'Plain Super Admin', 'en', false);
+  await sa.page.goto('/traced/admin/exports/');
+  await expect(sa.page.getByRole('heading', { level: 1, name: 'Personal-data export' })).toBeVisible(); // no setup page
+  await expect(sa.page.getByLabel('Authenticator code')).toHaveCount(0);
+  await sa.page.getByLabel('Patient gender').check();
+  await sa.page.getByLabel('Reason').fill('E2E synthetic export without two-step');
+  await sa.page.getByLabel('Confirm your password').fill('wrong password for this');
+  await sa.page.getByRole('button', { name: 'Download CSV' }).click();
+  await expect(sa.page.locator('.p-alert--error')).toBeVisible();
+  await sa.page.getByLabel('Confirm your password').fill(PASSWORD);
+  const [download] = await Promise.all([sa.page.waitForEvent('download'), sa.page.getByRole('button', { name: 'Download CSV' }).click()]);
+  expect(download.suggestedFilename()).toMatch(/\.csv$/);
+  await shot(sa.page, 'pii-export-password-confirm-en');
+
+  const lab = await privileged(browser, ['lab_operator'], 'Reset Lab Operator Two');
+  await sa.page.goto(`/traced/admin/staff-member/?id=${lab.userId}`);
+  await sa.page.getByText('Reset two-step verification', { exact: true }).first().click();
+  await sa.page.locator('details[open] textarea').fill('Lost phone; identity confirmed by call');
+  await sa.page.locator('details[open]').getByLabel('Confirm your password').fill(PASSWORD);
+  await sa.page.locator('details[open]').getByRole('button', { name: 'Reset two-step verification' }).click();
+  await expect(sa.page.getByText('Two-step verification was reset. The person signs in with their password and can set it up again in Settings.')).toBeVisible();
+  // Both confirmations are in the audit log.
+  const actions = await sa.page.evaluate(async () => (await (await fetch('/api/v1/admin/audit-logs?action=auth.reauth_used')).json()).items.map((i: { action: string }) => i.action));
+  expect(actions.length).toBeGreaterThanOrEqual(2);
 });

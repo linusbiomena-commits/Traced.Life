@@ -7,7 +7,7 @@ import { AppError, Errors } from '../../lib/errors.ts';
 import { log } from '../../lib/logger.ts';
 import { audit } from '../audit/audit.service.ts';
 import { buildLink } from '../auth/links.ts';
-import { verifyFreshTotp } from '../auth/mfa.ts';
+import { requireStepUp } from '../auth/step-up.ts';
 import { consentState } from '../consents/pack.ts';
 import { patientInitials } from '../identifiers/identifiers.service.ts';
 import { enqueueEmail, kickOutbox } from '../mail/outbox.ts';
@@ -387,11 +387,10 @@ export async function completePersonalisedUpload(deps: Deps, actor: SessionInfo,
 }
 
 // ---- Release -------------------------------------------------------------------------------------------------------
-async function freshCode(deps: Deps, actor: SessionInfo, code: string, reportFileId: string, action: string, meta: AuditMeta) {
-  if (!(await verifyFreshTotp(deps.db, deps, actor.userId, code))) {
-    await audit(deps.db, { ...meta, action: `${action}_denied`, outcome: 'denied', targetType: 'report', targetId: reportFileId, metadata: { reason: 'fresh_code' } });
-    throw new AppError(403, 'FRESH_CODE_REQUIRED', 'Enter a current code from your authenticator app.');
-  }
+// Fresh authenticator code (two-step accounts) or a password confirmation from this session (accounts without
+// two-step; owner decision 6 Dec 2026). Every release/revoke rule and permission stays as it is.
+async function freshCode(deps: Deps, actor: SessionInfo, code: string | undefined, reportFileId: string, action: string, meta: AuditMeta) {
+  await requireStepUp(deps.db, deps, actor, code, meta, { action, targetType: 'report', targetId: reportFileId });
 }
 
 /** Every condition of the release rule; returns the list of unmet ones (codes only). */
@@ -417,7 +416,7 @@ export async function releaseProblems(db: Queryable, ctx: Context, releaserId?: 
   return p;
 }
 
-export async function releaseReport(deps: Deps, actor: SessionInfo, reportFileId: string, code: string, meta: AuditMeta) {
+export async function releaseReport(deps: Deps, actor: SessionInfo, reportFileId: string, code: string | undefined, meta: AuditMeta) {
   // Milestone 6 (UX, no weakening): unmet conditions are reported BEFORE the authenticator code is checked, so a refused
   // release does not use up the code. The code is still single-use, and every condition is checked again under lock.
   const pre = await releaseProblems(deps.db, await loadContext(deps.db, reportFileId), actor.userId);
@@ -473,7 +472,7 @@ export async function releaseReport(deps: Deps, actor: SessionInfo, reportFileId
 }
 
 /** Withdraws a report from the customer (released) or stops a review. History and files are kept. */
-export async function revokeReview(deps: Deps, actor: SessionInfo, reportFileId: string, input: { reason: string; code: string }, meta: AuditMeta) {
+export async function revokeReview(deps: Deps, actor: SessionInfo, reportFileId: string, input: { reason: string; code?: string }, meta: AuditMeta) {
   const pre = await loadContext(deps.db, reportFileId);
   if (!pre.review || ['revoked', 'replaced'].includes(stateOf(pre))) throw conflict('REVIEW_STATE_INVALID', 'There is no active review to revoke.', { state: stateOf(pre) });
   await freshCode(deps, actor, input.code, reportFileId, 'report.review_revoke', meta);

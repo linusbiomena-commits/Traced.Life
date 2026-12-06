@@ -1,3 +1,4 @@
+import { stepUp } from '../core/step-up.js';
 import { api, apiDownload } from '../core/api.js';
 import { h, mount } from '../core/dom.js';
 import { t } from '../core/i18n.js';
@@ -10,7 +11,7 @@ import { adminPage, branchText, card, checkbox, control, input, ltr, select, tex
 // audit log records who, why, which columns, how many rows and a fingerprint of the file.
 const FIELDS = ['patient_name', 'gender', 'age_at_registration', 'date_of_birth', 'contact_name', 'contact_email', 'contact_phone'];
 
-export default async function render({ app }) {
+export default async function render({ app, session }) {
   let branches = [];
   try {
     branches = (await api('GET', '/admin/branches')).items;
@@ -23,7 +24,8 @@ export default async function render({ app }) {
   const branch = select([['', t('admin.filter.any')], ...branches.map((b) => [b.id, branchText(b)])], '');
   const boxes = FIELDS.map((f) => ({ f, ...checkbox(t(`admin.export.field.${f}`)) }));
   const reason = textarea({ maxlength: 500, rows: 3, required: true, 'aria-required': 'true' });
-  const code = input({ inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, pattern: '[0-9]{6}', dir: 'ltr', required: true });
+  const su = stepUp(session); // authenticator code (two-step accounts) or password confirmation (others)
+  const code = su.input;
   const status = h('div', { 'aria-live': 'polite' });
   const submit = h('button', { type: 'submit', class: 'p-btn p-btn--dark' }, t('admin.export.submit'));
   const form = h('form', { novalidate: true, class: 'p-stack' },
@@ -31,7 +33,7 @@ export default async function render({ app }) {
     h('fieldset', { class: 'p-field' }, h('legend', { class: 'p-label' }, t('admin.export.fields')),
       h('p', { class: 'p-small p-muted' }, t('admin.export.fieldsHint')), h('div', { class: 'p-checks' }, boxes.map((b) => b.wrap))),
     control(t('admin.reason'), reason, t('admin.export.reasonHint')),
-    control(t('admin.export.code'), code, t('admin.export.codeHint')),
+    control(su.label, code, su.enrolled ? t('admin.export.codeHint') : su.hint),
     status,
     h('div', { class: 'p-actions' }, submit));
   form.addEventListener('input', () => mount(status)); // stale messages go as soon as the form changes
@@ -43,7 +45,7 @@ export default async function render({ app }) {
       !from.value || !to.value ? t('admin.export.needDates') : null,
       fields.length ? null : t('admin.export.needFields'),
       reason.value.trim().length < 5 ? t('admin.reasonRequired') : null,
-      /^\d{6}$/.test(code.value.trim()) ? null : t('admin.export.needCode'),
+      su.ready() ? null : t(su.enrolled ? 'admin.export.needCode' : 'stepUp.needPassword'),
     ].filter(Boolean);
     if (problems.length) {
       mount(status, alertBox('error', problems[0]));
@@ -52,7 +54,7 @@ export default async function render({ app }) {
     setBusy(submit, true, t('admin.export.preparing'));
     try {
       const r = await apiDownload('/admin/exports/personal-data', {
-        from: from.value, to: to.value, reason: reason.value.trim(), code: code.value.trim(), fields, ...(branch.value ? { branchId: branch.value } : {}),
+        from: from.value, to: to.value, reason: reason.value.trim(), ...(await su.body()), fields, ...(branch.value ? { branchId: branch.value } : {}),
       });
       mount(status, alertBox('success', t('admin.export.done', { rows: String(r.rows) }), null, h('p', { class: 'p-small' }, t('admin.export.fingerprint'), ' ', ltr(r.sha256.slice(0, 16)))));
       reason.value = '';

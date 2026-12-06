@@ -14,7 +14,7 @@ import { renderQrPng } from '../qr/qr.service.ts';
 import type { RoleKey } from '../rbac/catalogue.ts';
 import { buildLink } from './links.ts';
 import {
-  claimTotpStep, consumeRecoveryCode, decryptSecret, encryptSecret, matchTotp, newTotpSecret, otpauthUrl, regenerateRecoveryCodes, verifyFreshTotp,
+  claimTotpStep, consumeRecoveryCode, decryptSecret, encryptSecret, matchTotp, newTotpSecret, otpauthUrl, regenerateRecoveryCodes, REAUTH_WINDOW_SECONDS, verifyFreshTotp,
 } from './mfa.ts';
 import {
   clearSessionCookie, createSession, csrfTokenFor, loadSession, revokeAllSessions, revokeSession, rotateSession, writeSessionCookie,
@@ -358,6 +358,30 @@ export function authRoutes(deps: Deps) {
   // Voluntary turn-off (owner policy: two-step is optional). Needs an MFA-verified session, the current password AND a
   // current authenticator code (or an unused recovery code), so a stolen session alone cannot remove the protection.
   // Clears the secret and recovery codes, ends the account's other sessions and is audited.
+  // Password confirmation before a sensitive action, for accounts WITHOUT two-step (owner decision 6 Dec 2026).
+  // Stamps this session only; valid for five minutes; consumed by one sensitive action (auth/step-up.ts). Accounts
+  // with two-step are refused here: they confirm with a fresh authenticator code instead (no password-only bypass).
+  r.post('/reauth', requireSession, async (c) => {
+    const s = session(c);
+    const body = await parseBody(c, z.strictObject({ password: passwordField }));
+    if (s.mfaEnrolled) throw new AppError(409, 'REAUTH_USE_AUTHENTICATOR', 'Your account uses two-step verification: enter a current authenticator code instead.');
+    await enforceRateLimits(db, [
+      { key: `reauth:user:${s.userId}`, limit: 5, windowSeconds: 900 },
+      { key: `reauth:ip:${ipKey(c)}`, limit: 30, windowSeconds: 900 },
+    ]);
+    const { rows } = await db.query<{ password_hash: string | null }>('SELECT password_hash FROM users WHERE id = $1', [s.userId]);
+    const hash = rows[0]?.password_hash;
+    if (!hash || !(await verifyPassword(hash, body.password))) {
+      await auditSafe(db, { ...actorFrom(c), action: 'auth.reauthenticated', outcome: 'failure', targetType: 'user', targetId: s.userId, metadata: { reason: 'bad_password' } });
+      throw Errors.invalidCredentials();
+    }
+    await withTx(db, async (tx) => {
+      await tx.query('UPDATE sessions SET reauth_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL', [s.sessionId, s.userId]);
+      await audit(tx, { ...actorFrom(c), action: 'auth.reauthenticated', outcome: 'success', targetType: 'user', targetId: s.userId, metadata: { validForSeconds: REAUTH_WINDOW_SECONDS } });
+    });
+    return c.json({ status: 'reauthenticated', validForSeconds: REAUTH_WINDOW_SECONDS });
+  });
+
   r.post('/mfa/disable', requireSession, async (c) => {
     const s = session(c);
     const body = await parseBody(
