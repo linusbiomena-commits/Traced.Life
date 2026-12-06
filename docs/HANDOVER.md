@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-12-06 ~21:30 Riyadh. Pilot backend `traced-api:a157623`, website `dpl_5ih8W4F8X2HnjQHYQb3S4J2uhvRa`, `traced_preview` 0001–0029, production 0001–0011 untouched. **Two-step verification is optional for every role (deployed).** Committed, NOT deployed: password confirmation for sensitive actions on accounts without two-step (`a47a0b8`, migration 0030). Next: owner decides whether to deploy it (it replaces the earlier fresh-code requirement for those accounts only); owner checks the pilot signed in (settings, PDF viewer).
+**Last updated:** 2026-12-07 ~00:30 Riyadh. Pilot backend `traced-api:8ff5429`, website `dpl_39ZueGGXo6gX3S5JV8p1FtpoMvhH`, `traced_preview` 0001–0031, production 0001–0011 untouched. **Two-step verification is optional for every role (deployed); accounts without two-step confirm their password for the five sensitive actions (deployed, action-bound).** Image `traced-api:4966762` built on the pilot (housekeeping CLI + wording), API not switched. Next: see "Exact next action".
 
 | Item | State |
 |---|---|
@@ -56,6 +56,16 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**7 Dec ~00:30 Riyadh: sensitive-action password confirmation LIVE on the pilot and verified; synthetic-account housekeeping prepared.**
+
+- **Deployed `8ff5429`** (owner-approved): password confirmation for release, review revoke, lab report revoke, personal-data export and two-step reset on accounts without two-step, **bound to one named action** (a confirmation given for one action is refused for another and is not consumed by the refusal). Migrations 0030 (`reauth_at`) and 0031 (`reauth_action`), additive. Vercel `dpl_39ZueGGXo6gX3S5JV8p1FtpoMvhH`. Backup + isolated restore before deployment (audit chain intact). Rollback: `vm_23 a157623` + Vercel `dpl_5ih8W4F8X2HnjQHYQb3S4J2uhvRa` (columns additive).
+- **Live checks:** `vm_13` 247/247 (includes password confirmation for all five actions, action binding, session binding, five-minute expiry, no reuse, unauthorised-role refusal, audit), `vm_64` 22/22 (optional two-step, voluntary enrolment, recovery code, turn-off), `vm_28` 21/21. The rate limits were not changed: one earlier `vm_64` run that started straight after `vm_13` hit the per-IP sign-in limit (20 per 15 min) and was re-run after the window reset; the journey now prints the status of that sign-in.
+- **Authenticated browser checks on the pilot** (owner typed every password): admin and partner settings (two-step optional), staff roles, e-mail monitor skipped status, report management, password-confirmation field, physician review (no release control), My Reports, in-page PDF viewer, EN + AR, desktop + mobile — all as expected. Evidence kept privately.
+- **Housekeeping (`4966762`):** `server/src/cli/synthetic-accounts.ts` deactivates non-privileged synthetic test accounts by owner-approved exact list (`vm_66 <ref> dry|yes ops/<list>`) and retires each journey run's own accounts. Refuses production, real e-mail domains, privileged accounts, fixed UAT accounts, the reserved-kit customer and inactive accounts; nothing deleted; one audit record per account. Executed on the pilot with the owner-approved exact list after a fresh backup + isolated restore (audit chain intact) and an exact-match dry run: all listed accounts deactivated, records unchanged, protected accounts untouched (details kept privately).
+- **Wording (`4966762`, not deployed):** Laboratory LIS ID used consistently in English; Arabic kit wording uses العدّة / العُدد instead of a word meaning "group" (draft for the Arabic reviewer).
+- **Tests:** backend 524/524 (56 files); browser 37/37; `check:portal` pass.
+- **Open approvals:** release policy option and Phase C workflow (two-person release stays on); Medical Director items (cover template, Arabic summary, conditional physician review); laboratory data minimisation; optional-MFA production security assessment; navigation design; Arabic review; deploying `4966762`.
+
 **6 Dec ~21:30 Riyadh: optional two-step batch DEPLOYED to the restricted pilot; password confirmation built (not deployed).**
 
 - **Deployed `a157623`** (owner-approved): optional two-step (0028), QR e-mail "skipped" outcome (0029), in-page PDF viewer, labels, staff invite/role-filter fixes, e-mail monitor (12 kinds). Coordinated maintenance window with `vm_62 <vault> a157623 0028_optional_two_step.sql`: build while serving → stop API → migrate with the new image → start the new image (33 s); the previous image never ran against 0028. Vercel `dpl_5ih8W4F8X2HnjQHYQb3S4J2uhvRa`.

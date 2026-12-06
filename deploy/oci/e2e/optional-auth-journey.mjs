@@ -109,7 +109,8 @@ async function main() {
   const codes = en.body?.recoveryCodes ?? [];
   ok('B1 voluntary enrolment from settings gives 10 recovery codes', en.status === 200 && codes.length === 10);
   const fresh = new Client();
-  ok('B2 fresh password sign-in', (await fresh.post('/auth/sign-in', { email: sa.addr, password: sa.password })).status === 200);
+  const b2 = await fresh.post('/auth/sign-in', { email: sa.addr, password: sa.password });
+  ok('B2 fresh password sign-in', b2.status === 200, `status ${b2.status} ${b2.body?.error?.code ?? ''}`);
   const blocked = await fresh.get('/admin/staff');
   ok('B3 enrolled account must verify: protected page refused until the code', blocked.status === 403 && blocked.body?.error?.code === 'MFA_REQUIRED', `status ${blocked.status} ${blocked.body?.error?.code}`);
   ok('B4 recovery code accepted once', (await fresh.post('/auth/mfa/verify', { recoveryCode: codes[0] })).status === 200);
