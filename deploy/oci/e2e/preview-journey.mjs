@@ -76,7 +76,8 @@ async function staffFromInvite(addr, mfa) {
   const c = new Client(); const password = pw();
   const m = await mail(addr, 'account_setup');
   ok(`invitation email received (${addr.split('-')[0]})`, !!m.token);
-  ok(`account setup (${addr.split('-')[0]})`, (await c.post('/auth/account-setup', { token: m.token, password })).status === 200);
+  const setup = await c.post('/auth/account-setup', { token: m.token, password });
+  ok(`account setup (${addr.split('-')[0]})`, setup.status === 200, `status ${setup.status} ${setup.body?.error?.code ?? ''}`);
   const s = await c.post('/auth/sign-in', { email: addr, password });
   ok(`sign-in (${addr.split('-')[0]})`, s.status === 200, `status ${s.status}`);
   let secret = null;
@@ -551,11 +552,14 @@ async function main() {
   ok('S1 e-mail + password sign-in; two-step not required and not forced', meRel?.mfa?.required === false && meRel?.mfa?.enrolled === false && meAdm?.mfa?.required === false
     && (await pwRel.c.get('/admin/report-review')).status === 200 && (await pwAdm.c.get('/admin/staff')).status === 200);
   const rconfirm = (who, action, password = who.password) => who.c.post('/auth/reauth', { password, action });
+  // The lab operator's two-step was reset above (which ends its sessions); two-step is optional, so it signs in again.
+  const labAgain = new Client();
+  ok('S1b lab operator signs in again after the two-step reset (password only)', (await labAgain.post('/auth/sign-in', { email: lab.addr, password: lab.password })).status === 200 && (await labAgain.get('/lab/me')).status === 200);
   const rupload = async (text, reason) => {
     const f = journeyPdf(text); const h = createHash('sha256').update(f).digest('hex');
-    const st = await lab.c.post('/lab/reports/uploads', { ...upBody, replaceReason: reason, sizeBytes: f.length, sha256: h });
-    await lab.c.post(`/lab/reports/uploads/${st.body?.uploadId}/chunks`, { index: 0, data: f.toString('base64') });
-    return (await lab.c.post(`/lab/reports/uploads/${st.body?.uploadId}/complete`)).body?.report;
+    const st = await labAgain.post('/lab/reports/uploads', { ...upBody, replaceReason: reason, sizeBytes: f.length, sha256: h });
+    await labAgain.post(`/lab/reports/uploads/${st.body?.uploadId}/chunks`, { index: 0, data: f.toString('base64') });
+    return (await labAgain.post(`/lab/reports/uploads/${st.body?.uploadId}/complete`)).body?.report;
   };
   // A corrected laboratory version goes through the full review again (QA → physician → personalisation).
   const rv2 = await rupload(`TRACED synthetic coded laboratory report ${RUN} version 2`, 'Journey: corrected version for the password-confirmation check');
