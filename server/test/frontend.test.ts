@@ -16,7 +16,10 @@ describe('portal translations', () => {
   it('English and Arabic have exactly the same keys and no empty strings', async () => {
     const en = (await import(path.join(PORTAL_JS, 'i18n/en.js'))).default as Record<string, string>;
     const ar = (await import(path.join(PORTAL_JS, 'i18n/ar.js'))).default as Record<string, string>;
-    expect(Object.keys(ar).sort()).toEqual(Object.keys(en).sort());
+    // Plural variants ("key#one", Arabic "key#two"/"key#few"…) are language-specific; every base key exists in both.
+    const base = (d: Record<string, string>) => Object.keys(d).filter((k) => !k.includes('#')).sort();
+    expect(base(ar)).toEqual(base(en));
+    for (const d of [en, ar]) for (const k of Object.keys(d).filter((x) => x.includes('#'))) expect(d[k.split('#')[0]!], k).toBeTruthy();
     for (const [k, v] of Object.entries({ ...en, ...ar })) expect(v.trim(), k).not.toBe('');
   });
 

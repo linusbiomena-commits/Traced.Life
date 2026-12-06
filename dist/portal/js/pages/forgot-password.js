@@ -4,7 +4,11 @@ import { t } from '../core/i18n.js';
 import { pageUrl } from '../core/paths.js';
 import { alertBox, emailProblem, errorMessage, field, focusTitle, pageHeading, setBusy, validate } from '../core/ui.js';
 
+// Audit SEC-06: staff, laboratory and admin users return to their own portal's sign-in page.
+const FROM = { admin: 'admin-sign-in', staff: 'staff-sign-in', lab: 'lab-sign-in' };
+
 export default function render({ app }) {
+  const back = FROM[new URLSearchParams(location.search).get('from')] || 'sign-in';
   const email = field({ label: t('field.email'), name: 'email', type: 'email', autocomplete: 'email', inputmode: 'email', maxlength: 254 });
   const summary = h('div');
   const status = h('div', { 'aria-live': 'polite' });
@@ -23,7 +27,7 @@ export default function render({ app }) {
         pageHeading(t('forgot.doneTitle')),
         h('div', { class: 'p-card p-stack' },
           alertBox('success', null, t('forgot.doneBody', { email: address })),
-          h('a', { class: 'p-btn p-btn--ghost p-btn--block', href: pageUrl('sign-in') }, t('forgot.backToSignIn')))));
+          h('a', { class: 'p-btn p-btn--ghost p-btn--block', href: pageUrl(back) }, t('forgot.backToSignIn')))));
       focusTitle();
     } catch (err) {
       setBusy(submit, false);
@@ -34,5 +38,5 @@ export default function render({ app }) {
   mount(app, h('div', { class: 'p-narrow' },
     pageHeading(t('forgot.title'), t('forgot.lead')),
     h('div', { class: 'p-card' }, status, form),
-    h('p', { class: 'p-center p-small p-mt-m' }, h('a', { href: pageUrl('sign-in') }, t('forgot.backToSignIn')))));
+    h('p', { class: 'p-center p-small p-mt-m' }, h('a', { href: pageUrl(back) }, t('forgot.backToSignIn')))));
 }

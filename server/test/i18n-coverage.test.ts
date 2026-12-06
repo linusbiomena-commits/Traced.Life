@@ -16,8 +16,8 @@ const missing = (dict: Record<string, string>, keys: string[]) => keys.filter((k
 describe('bilingual label coverage', () => {
   it('EN and AR have the same keys', async () => {
     const [en, ar] = [await load('en'), await load('ar')];
-    expect(Object.keys(en).filter((k) => !(k in ar))).toEqual([]);
-    expect(Object.keys(ar).filter((k) => !(k in en))).toEqual([]);
+    expect(Object.keys(en).filter((k) => !k.includes('#') && !(k in ar))).toEqual([]); // plural variants are per language
+    expect(Object.keys(ar).filter((k) => !k.includes('#') && !(k in en))).toEqual([]);
   });
 
   it('every role, e-mail kind and audit action has an EN and AR label', async () => {

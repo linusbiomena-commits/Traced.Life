@@ -296,8 +296,7 @@ function progressCard(regId) {
         const tn = h('input', { class: 'p-input', dir: 'ltr', placeholder: t('hk.tracking'), 'aria-label': t('hk.tracking') });
         const save = h('button', { type: 'button', class: 'p-btn p-btn--dark' }, t('m4.c.saveReturn'));
         save.addEventListener('click', () => step(save, { action: 'return', courier: courier.value, ...(tn.value.trim() ? { trackingNumber: tn.value.trim() } : {}) }));
-        kitActions = h('div', { class: 'p-review-section' }, h('h3', { class: 'p-h3' }, t('m4.c.returnTitle')), h('div', { class: 'p-actions' }, courier, tn, save),
-          h('p', { class: 'p-small p-muted' }, t('hk.shippingSoon')));
+        kitActions = h('div', { class: 'p-review-section' }, h('h3', { class: 'p-h3' }, t('m4.c.returnTitle')), h('div', { class: 'p-actions' }, courier, tn, save));
       }
       mount(body, h('dl', { class: 'p-dl' },
         v('orders.method', t(`orders.method.${p.collectionMethod}`) + (p.homeKitHandover ? ` · ${t(`orders.handover.${p.homeKitHandover}`)}` : '')),

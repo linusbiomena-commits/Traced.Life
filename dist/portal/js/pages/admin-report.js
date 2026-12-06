@@ -40,11 +40,12 @@ export default async function render({ app, session }) {
   /** A small form with a submit button; `run` returns the success message. */
   const form = (title, fields, submitLabel, run, { danger = false } = {}) => {
     const status = h('div', { 'aria-live': 'polite' });
-    const submit = h('button', { type: 'submit', class: `p-btn ${danger ? 'p-btn--ghost' : 'p-btn--dark'}` }, submitLabel);
+    const submit = h('button', { type: 'submit', class: `p-btn ${danger ? 'p-btn--danger' : 'p-btn--dark'}` }, submitLabel);
     const f = h('form', { class: 'p-stack', novalidate: true }, title ? h('h3', { class: 'p-h3' }, title) : null, fields, status, h('div', { class: 'p-actions' }, submit));
     f.addEventListener('submit', async (e) => {
       e.preventDefault();
       mount(status);
+      mount(note); // Audit UI-14: no stale message next to a new result
       setBusy(submit, true);
       try {
         const msg = await run(status);

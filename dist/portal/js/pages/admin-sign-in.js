@@ -18,7 +18,7 @@ export default function render({ app, session }) {
   if (session?.noPortal) status.append(alertBox('info', t('role.noPortal.title'), t('role.noPortal.body')));
 
   const form = h('form', { novalidate: true }, summary, email.wrap, password.wrap,
-    h('p', { class: 'p-small p-mt-s' }, h('a', { href: pageUrl('forgot-password') }, t('signIn.forgot'))),
+    h('p', { class: 'p-small p-mt-s' }, h('a', { href: pageUrl('forgot-password', { from: 'admin' }) }, t('signIn.forgot'))),
     h('div', { class: 'p-actions' }, submit));
 
   form.addEventListener('submit', async (e) => {

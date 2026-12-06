@@ -19,6 +19,8 @@ export default async function render({ app, session }) {
   let branches = [];
   const branchSel = h('select', { class: 'p-input', id: 'pickup-branch' });
   const statusSel = h('select', { class: 'p-input', id: 'pickup-status' }, ['ready', 'picked_up', 'received'].map((s) => h('option', { value: s }, t(`pickup.view.${s}`))));
+  // Audit WF-15: honour ?status= in the address (links from dashboards and bookmarks).
+  { const st = new URLSearchParams(location.search).get('status'); if (['ready', 'picked_up', 'received'].includes(st)) statusSel.value = st; }
   const partnerSel = h('select', { class: 'p-input', id: 'pickup-partner' });
   const kitQ = h('input', { class: 'p-input p-ltr', id: 'pickup-q', dir: 'ltr', maxlength: 40, autocomplete: 'off', placeholder: 'TRC-SA-00000' });
   const queue = h('div', {}, loading());

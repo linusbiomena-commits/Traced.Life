@@ -52,6 +52,6 @@ export default async function render({ app }) {
     }
     return h('span', { class: 'p-muted p-small' }, when(x.kit?.changedAt));
   }
-  mount(app, adminPage(t('hk.title'), t('hk.lead'), alertBox('info', null, t('hk.declaredNote')), alertBox('info', null, t('hk.shippingSoon')), note, card(null, list)));
+  mount(app, adminPage(t('hk.title'), t('hk.lead'), alertBox('info', null, t('hk.declaredNote')), note, card(null, list)));
   await load();
 }

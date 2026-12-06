@@ -6,8 +6,12 @@ export const lang = isArabicPath() ? 'ar' : 'en';
 const dict = lang === 'ar' ? ar : en;
 
 /** Translate a key, filling {placeholders}. Missing keys fall back to English, then the key. */
+const plural = new Intl.PluralRules(lang === 'ar' ? 'ar' : 'en');
+/** Audit UI-18: with a numeric {n} or {count}, a "key#one" / "key#two" / … variant is used when it exists. */
 export function t(key, params) {
-  let text = dict[key] ?? en[key] ?? key;
+  const n = params && typeof (params.n ?? params.count) === 'number' ? (params.n ?? params.count) : null;
+  const pk = n === null ? null : `${key}#${plural.select(n)}`;
+  let text = (pk && (dict[pk] ?? (lang === 'en' ? en[pk] : undefined))) ?? dict[key] ?? en[key] ?? key;
   if (params) for (const [k, v] of Object.entries(params)) text = text.split(`{${k}}`).join(String(v));
   return text;
 }

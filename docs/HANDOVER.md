@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-12-07 ~01:00 Riyadh. Pilot backend `traced-api:4966762`, website `dpl_EETxaYWNXeTqcmr33SkLua9bQ3LC`, `traced_preview` 0001–0031, production 0001–0011 untouched. Two-step optional for every role; password confirmation for the five sensitive actions (deployed). **Revised report workflow (migration 0032) built and tested locally; deployment in progress (see "Exact next action").**
+**Last updated:** 2026-12-07 ~02:00 Riyadh. Pilot backend `traced-api:763c1af` (revised report workflow, migration 0032), website `dpl_FwWCyPRvWDnV6RjUSxniJMmoxnW3`, `traced_preview` 0001–0032, production 0001–0011 untouched. Two-step optional for every role. Phase 4 operational shell committed locally (not deployed). **Blocked on Oracle re-authentication by the owner** (see "Exact next action").
 
 | Item | State |
 |---|---|
@@ -56,6 +56,13 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**7 Dec ~02:00 Riyadh: revised report workflow DEPLOYED; Phase 4 shell built locally; Oracle session expired.**
+
+- **Deployed `763c1af`:** backup `traced_preview-20261206T220054Z` → isolated restore `traced_preview_r_20261207_pre763c1af` (audit chain intact) → `vm_02` (0032) → `vm_23` (healthy) → `vm_67 synthetic_single_reviewer` → Vercel `dpl_FwWCyPRvWDnV6RjUSxniJMmoxnW3`. Rollback: `vm_23 4966762` + Vercel `dpl_EETxaYWNXeTqcmr33SkLua9bQ3LC` (0032 additive; set `vm_67 two_person` first).
+- **Live:** `vm_13` 247/248 — the only failure was the journey still expecting the old customer stage "uploaded" (fixed in `d48dfc1`, journey re-uploaded). Workflow steps passed live (physician decision returns to MENA, MENA accepts, release, corrected version). A rerun at 22:46 UTC stopped at 34/36 on the hourly account-setup limit (not changed); its run accounts were retired.
+- **Next (owner first):** `oci session authenticate --region me-riyadh-1 --profile-name TRACED`; then, in a fresh hourly window, `vm_13` (expect 248/248), then `vm_28` and `vm_64` in the following window.
+- **Phase 4 (local, see `docs/phase-4/erp-shell-and-tokens.md`):** sidebar / icon rail / drawer for admin, laboratory and Partner Portal (EN/AR); semantic tokens mapped to the current palette — the proposed new brand palette is NOT applied (owner reviewing); several small audit corrections. Deploy with the next window after the live checks.
+
 **7 Dec ~01:00 Riyadh: revised report workflow built (migration 0032), local tests green; deployment next.**
 
 - **Deployed earlier tonight `4966762`** (housekeeping CLI + wording): backup + isolated restore first, `vm_28` 21/21 with automatic run-account retirement. Vercel `dpl_EETxaYWNXeTqcmr33SkLua9bQ3LC`.

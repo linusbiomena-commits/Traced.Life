@@ -2,6 +2,7 @@ import { api, loadSession } from './api.js';
 import { h, mount } from './dom.js';
 import { lang, t } from './i18n.js';
 import { counterpartPath, go, pageUrl, safeNext, takeHashToken } from './paths.js';
+import { mountShell, unmountShell } from './shell.js';
 import { alertBox, errorMessage, loading } from './ui.js';
 
 // Page access rules: guest pages bounce signed-in users to their account; protected pages send
@@ -209,34 +210,43 @@ function renderHeader(page, session) {
   const nav = document.getElementById('account-nav');
   if (!nav) return;
   const items = [h('a', { class: 'p-nav__home', href: lang === 'ar' ? '/ar/traced/' : '/traced/' }, t('nav.home'))];
+  // Operational portals: menu items go to the sidebar / icon rail / drawer; the header keeps sign-out and language.
+  const ops = [];
+  let opsLabel = null; let portal = null;
   if (ADMIN_PAGES.has(page) && isAdmin(session) && !needsMfa(session)) {
-    nav.setAttribute('aria-label', t('admin.nav.main'));
-    items.length = 0;
+    opsLabel = t('admin.nav.main'); portal = 'admin';
     for (const [id, key, perms] of ADMIN_NAV) {
-      if (can(session, ...perms)) items.push(h('a', { href: pageUrl(id), 'aria-current': page === id || page.startsWith(`${id}-`) || (id === 'admin-registrations' && ['admin-registration', 'admin-customer'].includes(page)) ? 'page' : undefined }, t(key)));
+      if (can(session, ...perms)) ops.push({ id, label: t(key), href: pageUrl(id), current: page === id || page.startsWith(`${id}-`) || (id === 'admin-registrations' && ['admin-registration', 'admin-customer'].includes(page)) || (id === 'admin-report-review' && page === 'admin-report') || (id === 'admin-samples' && page === 'admin-sample') || (id === 'admin-staff' && page === 'admin-staff-member') });
     }
-    items.push(h('button', { type: 'button', class: 'p-link', onclick: signOut }, t('nav.signOut')));
   } else if (LAB_PAGES.has(page) && isLab(session) && !needsMfa(session)) {
-    nav.setAttribute('aria-label', t('lab.nav.main'));
-    items.length = 0;
+    opsLabel = t('lab.nav.main'); portal = 'lab';
     for (const [id, key] of [['lab-dashboard', 'lab.nav.dashboard'], ['lab-scan', 'lab.nav.scan'], ['lab-history', 'lab.nav.history']]) {
-      items.push(h('a', { href: pageUrl(id), 'aria-current': page === id ? 'page' : undefined }, t(key)));
+      ops.push({ id, label: t(key), href: pageUrl(id), current: page === id });
     }
-    items.push(h('button', { type: 'button', class: 'p-link', onclick: signOut }, t('nav.signOut')));
   } else if (STAFF_PAGES.has(page) && isStaff(session)) {
-    nav.setAttribute('aria-label', t('staff.nav.main'));
-    items.length = 0;
+    opsLabel = t('staff.nav.main'); portal = 'staff';
     // Milestone 4: items by permission (home-visit coordinators do not collect; collectors see their assigned visits).
     for (const [id, key, perms] of [['staff-dashboard', 'staff.nav.dashboard', ['collection.scan']], ['staff-scan', 'staff.nav.scan', ['collection.scan']], ['staff-samples', 'staff.nav.samples', ['custody.record_branch']],
       ['staff-kits', 'staff.nav.kits', ['kit.receive']], ['staff-home-visits', 'staff.nav.homeVisits', ['home_visit.manage', 'collection.collect']], ['staff-history', 'staff.nav.history', ['collection.collect']], ['staff-reports', 'staff.nav.reports', ['report.partner_view']], ['staff-settings', 'staff.nav.settings', []]]) {
       if (!can(session, ...perms)) continue;
-      items.push(h('a', { href: pageUrl(id), 'aria-current': page === id ? 'page' : undefined }, t(key)));
+      ops.push({ id, label: t(key), href: pageUrl(id), current: page === id });
     }
+  }
+  if (portal) {
+    nav.setAttribute('aria-label', t('shell.accountNav'));
+    items.length = 0;
+    mountShell({ items: ops, label: opsLabel, portal });
     items.push(h('button', { type: 'button', class: 'p-link', onclick: signOut }, t('nav.signOut')));
+  } else {
+    unmountShell();
+  }
+  if (portal) {
+    /* operational portal: sidebar mounted above */
   } else if (session) {
     items.push(h('a', { href: pageUrl('dashboard'), 'aria-current': page === 'dashboard' ? 'page' : undefined }, t('nav.dashboard')));
     items.push(h('button', { type: 'button', class: 'p-link', onclick: signOut }, t('nav.signOut')));
-  } else if (page !== 'sign-in') {
+  } else if (page !== 'sign-in' && !['admin-sign-in', 'staff-sign-in', 'lab-sign-in', 'admin-mfa'].includes(page)) {
+    // Audit SEC-06: staff-side sign-in pages do not offer the customer sign-in in the header.
     items.push(h('a', { href: pageUrl('sign-in') }, t('nav.signIn')));
   }
   const switcher = h('a', { href: counterpartPath(), lang: lang === 'ar' ? 'en' : 'ar-SA', hreflang: lang === 'ar' ? 'en' : 'ar-SA', 'aria-label': t('nav.languageLabel') }, t('nav.language'));

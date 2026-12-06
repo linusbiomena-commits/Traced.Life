@@ -80,7 +80,7 @@ export function actionForm({ summary, intro, fields = [], submitLabel, reason = 
   const status = h('div', { 'aria-live': 'polite' });
   const reasonEl = reason ? textarea({ maxlength: 500, rows: 3, required: true, 'aria-required': 'true' }) : null;
   const confirm = confirmText ? checkbox(confirmText) : null;
-  const submit = h('button', { type: 'submit', class: `p-btn ${danger ? 'p-btn--dark' : 'p-btn--primary'}` }, submitLabel);
+  const submit = h('button', { type: 'submit', class: `p-btn ${danger ? 'p-btn--danger' : 'p-btn--primary'}` }, submitLabel);
   const form = h('form', { novalidate: true, class: 'p-stack' },
     intro ? h('p', { class: 'p-muted p-small' }, intro) : null,
     fields,
