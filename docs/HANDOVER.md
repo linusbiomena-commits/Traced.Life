@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-12-06 ~18:30 Riyadh. Pilot backend `traced-api:8f5a084` (unchanged), website `dpl_F8inVBgGRvvZ2bv179cKLaxuGyez`, `traced_preview` 0001–0027, production 0001–0011 untouched. **Owner decision: two-step verification is optional for every role** (no mandatory MFA; `vm_59 mandatory` is refused). Local, not deployed: optional two-step (0028), QR e-mail "skipped" outcome (0029), in-page report viewer, bilingual labels. Next: owner signs in to Oracle so the approved privileged-account clean-up can run (exact list, dry run first); owner approves deploying the local batch.
+**Last updated:** 2026-12-06 ~21:30 Riyadh. Pilot backend `traced-api:a157623`, website `dpl_5ih8W4F8X2HnjQHYQb3S4J2uhvRa`, `traced_preview` 0001–0029, production 0001–0011 untouched. **Two-step verification is optional for every role (deployed).** Committed, NOT deployed: password confirmation for sensitive actions on accounts without two-step (`a47a0b8`, migration 0030). Next: owner decides whether to deploy it (it replaces the earlier fresh-code requirement for those accounts only); owner checks the pilot signed in (settings, PDF viewer).
 
 | Item | State |
 |---|---|
@@ -56,6 +56,17 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**6 Dec ~21:30 Riyadh: optional two-step batch DEPLOYED to the restricted pilot; password confirmation built (not deployed).**
+
+- **Deployed `a157623`** (owner-approved): optional two-step (0028), QR e-mail "skipped" outcome (0029), in-page PDF viewer, labels, staff invite/role-filter fixes, e-mail monitor (12 kinds). Coordinated maintenance window with `vm_62 <vault> a157623 0028_optional_two_step.sql`: build while serving → stop API → migrate with the new image → start the new image (33 s); the previous image never ran against 0028. Vercel `dpl_5ih8W4F8X2HnjQHYQb3S4J2uhvRa`.
+- **Before deployment:** `vm_22` backup `traced_preview-20261206T172111Z` (sha256 786a31a1…) restored by `vm_41` into NEW `traced_preview_r_20261206_pre0028` (audit chain intact).
+- **Rollback:** `vm_63 a157623 8f5a084` (maintenance window; restores the saved per-role flags, then starts `8f5a084`) + Vercel `dpl_F8inVBgGRvvZ2bv179cKLaxuGyez`; or restore the backup above.
+- **Live checks after deployment:** `vm_13` 215/215, `vm_28` 21/21, `vm_64` optional two-step check 22/22 (sign-in without two-step, no forced enrolment, voluntary enrolment, recovery code single use, turn-off, audit entry, e-mail monitor "skipped").
+- **Accounts:** owner-approved exact lists executed on the pilot (privately recorded): 79 + 3 temporary privileged accounts deactivated, nothing deleted; active privileged accounts now = fixed UAT admin/auditor accounts + owner accounts. Journeys (`vm_13`, `vm_28`, `vm_64`) now retire their own run accounts by exact list after every run, pass or fail (`fe12517`); fixed UAT accounts never touched.
+- **Committed, NOT deployed — `a47a0b8`:** accounts without two-step confirm their password (`POST /auth/reauth`, 5 min, one action, session-bound, rate limited, audited) for release, review revoke, lab report revoke, personal-data export, two-step reset. Enrolled accounts keep the authenticator code. Needs migration 0030 + image together (normal `vm_02` + `vm_23`; no coordination needed: additive column, old image ignores it). **Until deployed, those five actions need two-step turned on.**
+- **Tests (6 Dec evening, full runs):** backend 519/519 (55 files); browser 37/37 (single run, no retries). Camera tests: the fake camera now shows the QR card at small tilts (`dae55a1`), removing the token-dependent intermittent failure (Arabic scan test: 2/5 failed before, 10/10 passed after).
+- **Open approvals:** deploy `a47a0b8`; report release policy and Phase C workflow (two-person release stays on); Arabic review; navigation design.
+
 **6 Dec ~18:30 Riyadh: owner master plan (optional two-step + remediation batch). LOCAL ONLY, nothing deployed.**
 
 - **Policy:** two-step optional for every role (migration 0028, additive). Accounts that turned it on always verify; others use their password; new self-service turn-off (password + code). `PILOT_MFA_OPTIONAL` has no effect from 0028; `vm_59` refuses `mandatory`. Owner account is not asked to enrol.
