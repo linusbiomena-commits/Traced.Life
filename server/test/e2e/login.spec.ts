@@ -114,7 +114,6 @@ test('role-based redirection from every sign-in page; `next` links into another 
   const s = await freshPage(browser);
   await activate(s.page, staff.token);
   await signInAt(s.page, '/traced/admin/sign-in/', staff.email);
-  await enrolTwoStepUi(s.page); // Partner Staff need two-step verification
   await s.page.waitForURL('**/traced/staff/');
   await s.page.goto('/traced/account/');
   await s.page.waitForURL('**/traced/staff/'); // customer-only pages send staff to their portal
@@ -122,35 +121,45 @@ test('role-based redirection from every sign-in page; `next` links into another 
   await expect(s.page.getByRole('heading', { name: 'No access' })).toBeVisible();
   await s.ctx.close();
 
-  // Admin and super admin signing in on the customer or staff page go to two-step verification.
+  // Two-step verification is optional (owner policy): admin and super admin signing in on the customer or staff page
+  // go straight to the admin area (the customer-area next link is not kept).
   for (const [roles, url] of [[['admin'], '/traced/account/sign-in/'], [['super_admin'], '/traced/staff/sign-in/']] as [RoleKey[], string][]) {
     const a = await account(roles);
     const p = await freshPage(browser);
     await activate(p.page, a.token);
     await signInAt(p.page, `${url}?next=%2Ftraced%2Faccount%2Fregistrations%2F`, a.email);
-    await p.page.waitForURL('**/traced/admin/two-step/**');
-    expect(p.page.url()).not.toContain('account'); // the customer-area next link was not kept
-    await p.page.goto('/traced/admin/');
-    await p.page.waitForURL('**/traced/admin/two-step/**'); // MFA still enforced
+    await p.page.waitForURL('**/traced/admin/');
+    expect(p.page.url()).not.toContain('account');
+    expect(p.page.url()).not.toContain('two-step');
+    // After turning two-step on voluntarily, a new sign-in must pass it before any admin page.
+    if (roles[0] === 'super_admin') {
+      await p.page.goto('/traced/admin/two-step/?enrol=1');
+      await enrolTwoStepUi(p.page);
+      const q = await freshPage(browser);
+      await signInAt(q.page, '/traced/admin/sign-in/', a.email);
+      await q.page.waitForURL('**/traced/admin/two-step/**');
+      await q.page.goto('/traced/admin/');
+      await q.page.waitForURL('**/traced/admin/two-step/**'); // enrolled accounts always verify
+      await q.ctx.close();
+    }
     await p.ctx.close();
   }
 
-  // An auditor is sent to two-step verification too (then only permitted admin views).
+  // An auditor goes to the admin area (only permitted admin views).
   const aud = await account(['auditor']);
   const ap = await freshPage(browser);
   await activate(ap.page, aud.token);
   await signInAt(ap.page, '/traced/account/sign-in/', aud.email);
-  await ap.page.waitForURL('**/traced/admin/two-step/**');
+  await ap.page.waitForURL('**/traced/admin/**');
+  expect(ap.page.url()).not.toContain('two-step');
   await ap.ctx.close();
 
-  // Lab operators (Phase 6) sign in on any page and go to two-step verification, then the lab portal.
+  // Lab operators (Phase 6) sign in on any page and go to the lab portal.
   const lab = await account(['lab_operator']);
   const lp = await freshPage(browser);
   await activate(lp.page, lab.token);
   await signInAt(lp.page, '/traced/account/sign-in/', lab.email);
-  await lp.page.waitForURL('**/traced/admin/two-step/**');
+  await lp.page.waitForURL('**/traced/lab/**');
   expect(decodeURIComponent(lp.page.url())).not.toContain('/traced/account/');
-  await lp.page.goto('/traced/lab/');
-  await lp.page.waitForURL('**/traced/admin/two-step/**'); // MFA enforced for the lab portal too
   await lp.ctx.close();
 });

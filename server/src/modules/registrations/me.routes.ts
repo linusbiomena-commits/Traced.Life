@@ -242,6 +242,8 @@ export function meRoutes(deps: Deps) {
     const s = c.get('session')!;
     const reg = await ownRegistration(c);
     if (!reg.tracking_id || (reg.status !== 'awaiting_sample_collection' && reg.status !== 'registration_completed')) throw new AppError(409, 'QR_NOT_AVAILABLE', 'There is no active QR code for this registration.');
+    // Never e-mail a QR that was used, replaced or revoked.
+    if (!(await activeCustomerToken(db, deps, reg.id))) throw new AppError(409, 'QR_NOT_AVAILABLE', 'There is no active QR code for this registration.');
     await enforceRateLimits(db, [
       { key: `qr_resend:registration:${reg.id}`, limit: 3, windowSeconds: 3600 },
       { key: `qr_resend:user:${s.userId}`, limit: 10, windowSeconds: 86_400 },

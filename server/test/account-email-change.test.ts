@@ -35,7 +35,7 @@ describe('changeUserEmail', () => {
     expect((await t.db.query('SELECT * FROM audit_verify_chain()')).rows[0].audit_verify_chain).toBeNull();
   });
 
-  it('moves a pending super admin and sends a fresh setup link; the old link stops working; MFA stays mandatory', async () => {
+  it('moves a pending super admin and sends a fresh setup link; the old link stops working; two-step stays optional', async () => {
     const oldEmail = `sa_old_${rand()}@example.com`;
     const newEmail = `sa_new_${rand()}@example.com`;
     const created = await createStaffAccount(t.deps, { email: oldEmail, roles: ['super_admin'], locale: 'en', meta });
@@ -50,8 +50,8 @@ describe('changeUserEmail', () => {
     const signIn = await c.post('/auth/sign-in', { email: newEmail, password: PW });
     expect(signIn.status).toBe(200);
     expect((await t.client().post('/auth/sign-in', { email: oldEmail, password: PW })).status).not.toBe(200);
-    // Super admin requires MFA: admin data stays closed until two-step verification is enrolled.
-    expect((await c.get('/admin/registrations')).status).toBe(403);
+    // Two-step verification is optional (migration 0028): the moved super admin works with the password.
+    expect((await c.get('/admin/registrations')).status).toBe(200);
     const roles = (await t.db.query('SELECT role_key FROM user_roles WHERE user_id = $1', [created.userId])).rows.map((x) => x.role_key);
     expect(roles).toEqual(['super_admin']);
   });

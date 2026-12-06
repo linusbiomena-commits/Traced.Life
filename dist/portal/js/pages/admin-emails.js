@@ -5,13 +5,14 @@ import { pageUrl } from '../core/paths.js';
 import { alertBox, errorMessage, loading, setBusy } from '../core/ui.js';
 import { adminPage, control, input, ltr, qs, select, table, when } from './admin-common.js';
 
-const KINDS = ['verify_email', 'account_exists', 'reset_password', 'password_changed', 'account_setup', 'registration_confirmation', 'registration_qr_resend', 'registration_branch_changed'];
+const KINDS = ['verify_email', 'account_exists', 'reset_password', 'password_changed', 'account_setup', 'registration_confirmation', 'registration_qr_resend', 'registration_branch_changed',
+  'sample_received', 'report_available', 'report_ready', 'recollection_required'];
 
 // Email delivery monitor (email.manage). Recipients arrive masked from the server; message bodies,
 // one-time links and tokens are never sent to this page.
 export default async function render({ app }) {
   const params = new URLSearchParams(location.search);
-  const status = select([['', t('admin.filter.any')], ...['queued', 'sending', 'sent', 'failed'].map((s) => [s, t(`admin.emailStatus.${s}`)])], params.get('status') || '');
+  const status = select([['', t('admin.filter.any')], ...['queued', 'sending', 'sent', 'failed', 'skipped'].map((s) => [s, t(`admin.emailStatus.${s}`)])], params.get('status') || '');
   const kind = select([['', t('admin.filter.any')], ...KINDS.map((k) => [k, t(`admin.emailKind.${k}`)])], '');
   const from = input({ type: 'date' });
   const to = input({ type: 'date' });
@@ -50,13 +51,13 @@ export default async function render({ app }) {
       items = items.concat(res.items);
       before = res.nextBefore;
       more.hidden = !before;
-      mount(summary, ['queued', 'sending', 'sent', 'failed'].map((s) => h('div', { class: 'p-card p-stat' }, h('p', { class: 'p-stat__value' }, String(res.summary[s])), h('p', { class: 'p-muted p-small' }, t(`admin.emailStatus.${s}`)))));
+      mount(summary, ['queued', 'sending', 'sent', 'failed', 'skipped'].map((s) => h('div', { class: 'p-card p-stat' }, h('p', { class: 'p-stat__value' }, String(res.summary[s])), h('p', { class: 'p-muted p-small' }, t(`admin.emailStatus.${s}`)))));
       mount(list, table(
         [t('admin.col.time'), t('admin.email.kind'), t('admin.email.recipient'), t('admin.col.status'), t('admin.email.attempts'), t('admin.email.lastAttempt'), t('admin.email.provider'), t('admin.email.error'), t('admin.col.trackingId'), ''],
         items.map((e) => [
           when(e.createdAt), t(`admin.emailKind.${e.kind}`), ltr(e.recipient), t(`admin.emailStatus.${e.status}`), `${e.attempts}/${e.maxAttempts}`,
           e.status === 'queued' && e.nextAttemptAt ? t('admin.email.nextAt', { time: when(e.nextAttemptAt) }) : when(e.lastAttemptAt),
-          e.providerMessageId ? ltr(e.providerMessageId) : '–', e.lastError || '–',
+          e.providerMessageId ? ltr(e.providerMessageId) : '–', e.lastError || (e.skipReason ? t(`admin.email.skip.${e.skipReason}`) : '–'),
           e.registration ? h('a', { href: pageUrl('admin-registration', { id: e.registration.id }) }, ltr(e.registration.trackingId)) : '–',
           retryButton(e),
         ]), { caption: t('admin.email.title') }));

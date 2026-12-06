@@ -3,21 +3,21 @@
 
 export const ROLES = {
   customer: { requiresMfa: false },
-  // Security hardening (6 Dec 2026, migration 0027): Partner Staff need two-step verification like every other staff role.
-  collection_staff: { requiresMfa: true },
+  // Two-step verification is optional for every role (owner policy 6 Dec 2026, migration 0028 supersedes 0027).
+  collection_staff: { requiresMfa: false },
   // Phase 9 Milestone 4: partner staff who arrange Wareed home visits (only role that sees customer contact data).
-  home_visit_coordinator: { requiresMfa: true },
-  lab_operator: { requiresMfa: true },
+  home_visit_coordinator: { requiresMfa: false },
+  lab_operator: { requiresMfa: false },
   // Phase 9 Milestone 5: LinusBio MENA report review/release, physician review, partner report viewing.
-  report_reviewer: { requiresMfa: true },
-  physician_reviewer: { requiresMfa: true },
-  partner_report_viewer: { requiresMfa: true },
-  partner_report_downloader: { requiresMfa: true },
-  admin: { requiresMfa: true },
-  super_admin: { requiresMfa: true },
-  auditor: { requiresMfa: true },
+  report_reviewer: { requiresMfa: false },
+  physician_reviewer: { requiresMfa: false },
+  partner_report_viewer: { requiresMfa: false },
+  partner_report_downloader: { requiresMfa: false },
+  admin: { requiresMfa: false },
+  super_admin: { requiresMfa: false },
+  auditor: { requiresMfa: false },
   // Owner instruction (1 Dec 2026, migration 0025): LinusBio MENA central inventory (receipt, inspection, international shipment).
-  mena_inventory: { requiresMfa: true },
+  mena_inventory: { requiresMfa: false },
 } as const;
 
 export type RoleKey = keyof typeof ROLES;

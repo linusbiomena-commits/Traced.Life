@@ -30,7 +30,7 @@ beforeAll(async () => {
 });
 afterAll(async () => t.close());
 
-const SELF = ['GET /auth/me', 'POST /auth/sign-out', 'POST /auth/verify-email/resend', 'POST /auth/password/change', 'POST /auth/mfa/setup', 'POST /auth/mfa/enable', 'POST /auth/mfa/verify', 'GET /me/profile', 'PATCH /me/profile', 'POST /auth/mfa/recovery-codes'];
+const SELF = ['GET /auth/me', 'POST /auth/sign-out', 'POST /auth/verify-email/resend', 'POST /auth/password/change', 'POST /auth/mfa/setup', 'POST /auth/mfa/enable', 'POST /auth/mfa/verify', 'GET /me/profile', 'PATCH /me/profile', 'POST /auth/mfa/recovery-codes', 'POST /auth/mfa/disable'];
 const PUBLIC = ['GET /health', 'POST /auth/sign-up', 'POST /auth/verify-email', 'POST /auth/sign-in', 'POST /auth/password/forgot', 'POST /auth/password/reset', 'POST /auth/account-setup'];
 /** Which routes each role may get past authorisation on (by prefix or exact "METHOD /path"). */
 const ALLOWED: Record<string, (route: string) => boolean> = {

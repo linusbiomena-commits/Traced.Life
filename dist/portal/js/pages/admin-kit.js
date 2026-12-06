@@ -3,7 +3,14 @@ import { h, mount } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { pageUrl } from '../core/paths.js';
 import { alertBox, errorMessage, focusTitle, setBusy } from '../core/ui.js';
-import { adminPage, card, control, dl, idOrPending, select, table, textarea } from './admin-common.js';
+import { adminPage, auditActionLabel, card, control, dl, historyReason, idOrPending, labelFrom, roleLabel, select, table, textarea } from './admin-common.js';
+
+// Timeline rows carry internal codes; each kind has its own label family (codes themselves are unchanged).
+const STATE_KEYS = { kit: ['kit.status.'], custody: ['admin.sampleStatus.'], report: ['rr.state.'], order: ['status.'] };
+const EVENT_KEYS = { kit: ['kit.event.'], custody: ['kd.event.', 'admin.sampleStatus.'], report: ['kd.event.', 'rr.action.'], order: ['status.'] };
+const codeLabel = (families, code) => (code ? labelFrom((families || []).map((p) => p + code), code) : '–');
+const byText = (by, role) => (by ? `${by}${role ? ` (${roleLabel(role)})` : ''}` : (role ? roleLabel(role) : '–'));
+const reasonText = (r) => (r ? labelFrom([`sample.reason.${r}`], historyReason(r)) : '–');
 import { branchName, kitBadge, kitStatus, ltr, when } from './kit-common.js';
 
 /**
@@ -78,10 +85,10 @@ function kitDetailsView(d, k) {
 
   const timeline = card(t('kd.timeline'), d.timeline.length
     ? table([t('admin.col.time'), t('kd.kind'), t('kit.event'), t('kd.change'), t('kd.ref'), t('kit.by'), t('admin.col.reason')],
-      d.timeline.map((e) => [when(e.at), t(`kd.kind.${e.kind}`), e.event, `${e.from || '–'} → ${e.to || '–'}`, ltr(e.ref), e.by ? `${e.by}${e.role ? ` (${e.role})` : ''}` : (e.role || '–'), e.reason || '–']), { caption: t('kd.timeline') })
+      d.timeline.map((e) => [when(e.at), t(`kd.kind.${e.kind}`), codeLabel(EVENT_KEYS[e.kind], e.event), `${codeLabel(STATE_KEYS[e.kind], e.from)} → ${codeLabel(STATE_KEYS[e.kind], e.to)}`, ltr(e.ref), byText(e.by, e.role), reasonText(e.reason)]), { caption: t('kd.timeline') })
     : h('p', { class: 'p-muted p-small' }, '–'));
   const audit = d.audit ? card(t('kd.audit'), d.audit.length
-    ? table([t('admin.col.time'), t('kd.action'), t('kd.outcome'), t('kit.by')], d.audit.map((a) => [when(a.at), a.action, a.outcome, a.by ? `${a.by}${a.role ? ` (${a.role})` : ''}` : (a.role || '–')]), { caption: t('kd.audit') })
+    ? table([t('admin.col.time'), t('kd.action'), t('kd.outcome'), t('kit.by')], d.audit.map((a) => [when(a.at), auditActionLabel(a.action), labelFrom([`admin.outcome.${a.outcome}`], a.outcome), byText(a.by, a.role)]), { caption: t('kd.audit') })
     : h('p', { class: 'p-muted p-small' }, '–')) : card(t('kd.audit'), h('p', { class: 'p-muted p-small' }, t('kd.auditNoPermission')));
   // With no order, the linked-orders card below already says so (no duplicate notice here).
   return [overview, ...orderCards, ...sampleCards, timeline, audit,

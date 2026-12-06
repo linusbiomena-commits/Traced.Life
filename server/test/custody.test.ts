@@ -222,11 +222,12 @@ describe('branch custody: package, ready, dispatch', () => {
 });
 
 describe('laboratory', () => {
-  it('only lab operators (with MFA) use the lab API; the lab view has no patient data at all', async () => {
+  it('only assigned lab operators use the lab API; the lab view has no patient data at all', async () => {
     const { code } = await collected({ patient: { firstName: 'Canarylab', lastName: 'Nobody', dateOfBirth: yearsAgo(7), gender: 'female' } });
     await toDispatched(code);
+    // Two-step is optional (migration 0028); a lab operator not assigned to this sample's laboratory still sees nothing.
     const noMfa = await t.staff(['lab_operator']);
-    expect((await noMfa.c.post('/lab/samples/scan', { code })).body.error.code).toBe('MFA_SETUP_REQUIRED');
+    expect((await noMfa.c.post('/lab/samples/scan', { code })).body.error.code).toBe('SAMPLE_NOT_RECOGNISED');
     for (const c of [staffRuh.c, (await t.customer()).c]) {
       for (const p of ['/lab/me', '/lab/dashboard', '/lab/history']) expect((await c.get(p)).status).toBe(403);
       expect((await c.post('/lab/samples/scan', { code })).status).toBe(403);

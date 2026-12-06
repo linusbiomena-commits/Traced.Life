@@ -103,11 +103,9 @@ describe('admin access control', () => {
     expect(denied.rows[0].n).toBe(ENDPOINTS.length);
   });
 
-  it('privileged accounts must set up and pass MFA before any admin endpoint works', async () => {
+  it('two-step is optional for admins, but an enrolled admin must pass it in every new session', async () => {
     const noMfa = await t.staff(['admin']);
-    const res = await noMfa.c.get('/admin/stats');
-    expect(res.status).toBe(403);
-    expect(res.body.error.code).toBe('MFA_SETUP_REQUIRED');
+    expect((await noMfa.c.get('/admin/stats')).status).toBe(200);
     const fresh = t.client();
     await fresh.post('/auth/sign-in', { email: admin.email, password: GOOD_PASSWORD });
     expect((await fresh.get('/admin/stats')).body.error.code).toBe('MFA_REQUIRED');
@@ -365,10 +363,7 @@ describe('staff management', () => {
     const c = t.client();
     expect((await c.post('/auth/account-setup', { token, password: GOOD_PASSWORD })).status).toBe(200);
     await c.post('/auth/sign-in', { email, password: GOOD_PASSWORD });
-    // Partner Staff must set up two-step verification before any Partner Portal data (migration 0027).
-    expect((await c.get('/staff/me')).body.error.code).toBe('MFA_SETUP_REQUIRED');
-    const secret: string = (await c.post('/auth/mfa/setup')).body.secret;
-    expect((await c.post('/auth/mfa/enable', { code: totpCode(secret) })).status).toBe(200);
+    // Two-step verification is optional (migration 0028): the invited Partner Staff member works with the password.
     expect((await c.get('/staff/me')).body.branches).toHaveLength(2);
     expect((await admin.c.post('/admin/staff', { email, fullName: 'Dup', roles: ['collection_staff'] })).body.error.code).toBe('EMAIL_IN_USE');
   });

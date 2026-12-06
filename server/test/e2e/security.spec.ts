@@ -116,7 +116,7 @@ test('recovery codes can be replaced from settings; super admin resets another p
   const sa = await privileged(browser, ['super_admin'], 'Reset Super Admin');
   await sa.page.goto('/traced/admin/settings/');
   await sa.page.getByRole('heading', { name: 'Recovery codes' }).scrollIntoViewIfNeeded();
-  await sa.page.locator('section[aria-labelledby="mfaset"] input').fill(totp(sa.secret, 1));
+  await sa.page.locator('section[aria-labelledby="mfaset"] form:not([data-mfa-off]) input').fill(totp(sa.secret, 1));
   await sa.page.getByRole('button', { name: 'Create new recovery codes' }).click();
   await expect(sa.page.locator('section[aria-labelledby="mfaset"] .p-recovery li')).toHaveCount(10);
 
@@ -128,7 +128,7 @@ test('recovery codes can be replaced from settings; super admin resets another p
   await sa.page.waitForTimeout(31_000);
   await sa.page.locator('details[open]').getByLabel('Enter a current code from your own authenticator app to confirm this reset.').fill(totp(sa.secret, 1));
   await sa.page.locator('details[open]').getByRole('button', { name: 'Reset two-step verification' }).click();
-  await expect(sa.page.getByText('Two-step verification was reset. The person must set it up again at the next sign-in.')).toBeVisible();
+  await expect(sa.page.getByText('Two-step verification was reset. The person signs in with their password and can set it up again in Settings.')).toBeVisible();
   await expect(sa.page.getByText('Reset two-step verification', { exact: true })).toHaveCount(0); // no longer enrolled
   await shot(sa.page, 'staff-mfa-reset-en');
   // The lab operator's old session is gone.

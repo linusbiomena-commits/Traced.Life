@@ -10,8 +10,10 @@ import { audit } from '../audit/audit.service.ts';
 import { kickOutbox } from '../mail/outbox.ts';
 import { dateParam, idParam, maskEmail, scrubEmails, uuid } from './common.ts';
 
-const KINDS = ['verify_email', 'account_exists', 'reset_password', 'password_changed', 'account_setup',
-  'registration_confirmation', 'registration_qr_resend', 'registration_branch_changed'] as const;
+// Every template kind (mail/templates.ts), so the monitor can filter any e-mail the system sends.
+export const KINDS = ['verify_email', 'account_exists', 'reset_password', 'password_changed', 'account_setup',
+  'registration_confirmation', 'registration_qr_resend', 'registration_branch_changed',
+  'sample_received', 'report_available', 'report_ready', 'recollection_required'] as const;
 
 /**
  * Kinds whose content is rebuilt from the database at send time. Other kinds carry a one-time
@@ -33,7 +35,7 @@ export function adminEmailRoutes(deps: Deps) {
 
   r.get('/emails', manage, async (c) => {
     const q = check(z.strictObject({
-      status: z.enum(['queued', 'sending', 'sent', 'failed']).optional(), kind: z.enum(KINDS).optional(),
+      status: z.enum(['queued', 'sending', 'sent', 'failed', 'skipped']).optional(), kind: z.enum(KINDS).optional(),
       from: dateParam.optional(), to: dateParam.optional(), registrationId: uuid.optional(),
       before: z.string().max(100).optional(), limit: z.coerce.number().int().min(1).max(100).default(50),
     }), c.req.query());
@@ -52,18 +54,18 @@ export function adminEmailRoutes(deps: Deps) {
     }
     const { rows } = await db.query(
       `SELECT e.id, e.kind, e.locale, e.to_email, e.status, e.attempts, e.max_attempts, e.next_attempt_at, e.last_error, e.provider,
-              e.provider_message_id, e.sent_at, e.created_at, e.updated_at, e.registration_id, r.tracking_id
+              e.provider_message_id, e.skip_reason, e.sent_at, e.created_at, e.updated_at, e.registration_id, r.tracking_id
          FROM email_outbox e LEFT JOIN registrations r ON r.id = e.registration_id
         ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
         ORDER BY e.created_at DESC, e.id DESC LIMIT ${p(q.limit + 1)}`, params);
     const page = rows.slice(0, q.limit);
     const summary = await db.query<{ status: string; n: string }>('SELECT status, count(*) AS n FROM email_outbox GROUP BY status');
     return c.json({
-      summary: Object.fromEntries(['queued', 'sending', 'sent', 'failed'].map((st) => [st, Number(summary.rows.find((x) => x.status === st)?.n ?? 0)])),
+      summary: Object.fromEntries(['queued', 'sending', 'sent', 'failed', 'skipped'].map((st) => [st, Number(summary.rows.find((x) => x.status === st)?.n ?? 0)])),
       items: page.map((e) => ({
         id: e.id, kind: e.kind, locale: e.locale, recipient: maskEmail(e.to_email), status: e.status, attempts: e.attempts, maxAttempts: e.max_attempts,
         nextAttemptAt: e.status === 'queued' ? iso(e.next_attempt_at) : null, lastAttemptAt: e.attempts > 0 ? iso(e.updated_at) : null,
-        lastError: scrubEmails(e.last_error), provider: e.provider, providerMessageId: e.provider_message_id, sentAt: iso(e.sent_at), createdAt: iso(e.created_at),
+        lastError: scrubEmails(e.last_error), skipReason: e.skip_reason, provider: e.provider, providerMessageId: e.provider_message_id, sentAt: iso(e.sent_at), createdAt: iso(e.created_at),
         registration: e.registration_id ? { id: e.registration_id, trackingId: e.tracking_id } : null,
         retryable: e.status === 'failed' && RETRYABLE_KINDS.includes(e.kind),
       })),

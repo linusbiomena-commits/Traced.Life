@@ -34,9 +34,8 @@ describe('staff-side accounts', () => {
     expect((await t.client().post('/auth/account-setup', { token, password: GOOD_PASSWORD })).status).toBe(400);
     const signIn = await t.client().post('/auth/sign-in', { email: 'new.staff@example.com', password: GOOD_PASSWORD });
     expect(signIn.status).toBe(200);
-    // Security hardening (migration 0027): Partner Staff need two-step verification; the server refuses protected
-    // operations until it is set up and verified in the session.
-    expect(signIn.body.user).toMatchObject({ roles: ['collection_staff'], emailVerified: true, mfa: { required: true, enrolled: false, verified: false } });
+    // Two-step verification is optional for every role (migration 0028).
+    expect(signIn.body.user).toMatchObject({ roles: ['collection_staff'], emailVerified: true, mfa: { required: false, enrolled: false, verified: false } });
   });
 
   it('privileged sessions are short-lived (12h absolute, 30 min idle)', async () => {
@@ -65,11 +64,11 @@ describe('permission enforcement on the audit-log endpoint', () => {
     expect(rows[0]!.metadata).toEqual({ missing: ['audit.read'] });
   });
 
-  it('admins must enrol in MFA, then verify it in every new session', async () => {
+  it('admins may enrol in MFA voluntarily; once enrolled they verify it in every new session', async () => {
     const admin = await t.staff(['admin']);
     const me = await admin.c.get('/auth/me');
-    expect(me.body.user.mfa).toEqual({ required: true, enrolled: false, verified: false });
-    expect((await admin.c.get('/admin/audit-logs')).body.error.code).toBe('MFA_SETUP_REQUIRED');
+    expect(me.body.user.mfa).toEqual({ required: false, enrolled: false, verified: false });
+    expect((await admin.c.get('/admin/audit-logs')).status).toBe(200);
 
     const setup = await admin.c.post('/auth/mfa/setup');
     expect(setup.body.otpauthUrl).toMatch(/^otpauth:\/\/totp\/TRACED:/);

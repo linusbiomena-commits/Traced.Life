@@ -516,9 +516,10 @@ describe('who can see what', () => {
     await assignBranch(t, elsewhere.userId, otherBranch);
     expect((await elsewhere.c.get('/staff/reports')).body.items).toHaveLength(0);
     expect((await elsewhere.c.get(`/staff/reports/${pid}/file?part=0`)).status).toBe(403);
-    // Partner viewers must use two-step verification (medical reports).
+    // Two-step is optional (migration 0028); a partner viewer with no assigned branch still sees no report.
     const noMfa = await t.staff(['partner_report_viewer']);
-    expect((await noMfa.c.get('/staff/reports')).status).toBe(403);
+    expect((await noMfa.c.get('/staff/reports')).body.items).toHaveLength(0);
+    expect((await noMfa.c.get(`/staff/reports/${pid}/file?part=0`)).status).toBe(403);
     // Collection staff keep seeing availability only (existing order view flag).
     const views = (await t.db.query(`SELECT count(*)::int AS n FROM audit_logs WHERE action IN ('report.viewed', 'report.downloaded') AND target_id = $1`, [rep.id])).rows[0].n;
     expect(views).toBe(0); // K1 D5: no partner ever opened the file

@@ -4,13 +4,14 @@ import { t } from '../core/i18n.js';
 import { can } from '../core/app.js';
 import { pageUrl } from '../core/paths.js';
 import { alertBox, errorMessage, loading, setBusy } from '../core/ui.js';
-import { adminPage, branchText, card, checkbox, control, input, ltr, qs, roleLabel, select, table, when, yesNo } from './admin-common.js';
+import { adminPage, branchText, card, checkbox, control, input, ltr, qs, roleLabel, select, STAFF_ROLES, table, when, yesNo } from './admin-common.js';
 
 // Staff accounts: list, filters and invitations. Only roles the server says this account may
-// grant are offered (admins: collection staff and lab operators; super admins: all staff roles).
+// grant are offered (admins: collection staff and lab operators; super admins: all staff roles). No role is
+// pre-ticked: the inviter chooses each role explicitly.
 export default async function render({ app, session }) {
   const q = input({ type: 'search', maxlength: 200 });
-  const role = select([['', t('admin.filter.any')], ...['collection_staff', 'home_visit_coordinator', 'lab_operator', 'admin', 'auditor', 'super_admin'].map((r) => [r, roleLabel(r)])], '');
+  const role = select([['', t('admin.filter.any')], ...STAFF_ROLES.map((r) => [r, roleLabel(r)])], '');
   const status = select([['', t('admin.filter.any')], ['active', t('admin.status.active')], ['pending', t('admin.staff.pending')], ['suspended', t('admin.status.suspended')], ['deactivated', t('admin.status.deactivated')]], '');
   const list = h('div', {}, loading());
   let branches = [];
@@ -50,7 +51,7 @@ export default async function render({ app, session }) {
     const email = input({ type: 'email', maxlength: 254, autocomplete: 'off' });
     const name = input({ maxlength: 200, autocomplete: 'off' });
     const locale = select([['en', t('field.language.en')], ['ar', t('field.language.ar')]], 'en');
-    const roleBoxes = grantable.map((r) => ({ role: r, ...checkbox(roleLabel(r), r === 'collection_staff') }));
+    const roleBoxes = grantable.map((r) => ({ role: r, ...checkbox(roleLabel(r), false) }));
     const branchBoxes = branches.map((b) => ({ id: b.id, ...checkbox(branchText(b)) }));
     const status2 = h('div', { 'aria-live': 'polite' });
     const submit = h('button', { type: 'submit', class: 'p-btn p-btn--dark' }, t('admin.staff.inviteSubmit'));
@@ -77,6 +78,8 @@ export default async function render({ app, session }) {
         mount(notice, alertBox('success', t('admin.staff.invited', { email: res.staff.email })));
         email.value = '';
         name.value = '';
+        // The next invitation starts with no role or branch ticked, so it never inherits this one's access.
+        for (const b of [...roleBoxes, ...branchBoxes]) b.box.checked = false;
         await load();
       } catch (err) {
         mount(status2, alertBox('error', errorMessage(err)));

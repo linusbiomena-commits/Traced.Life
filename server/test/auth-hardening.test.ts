@@ -19,7 +19,7 @@ afterAll(async () => t.close());
 const reason = 'Authenticator phone lost; identity confirmed by phone call';
 
 describe('super-admin two-step verification reset', () => {
-  it('clears the authenticator and recovery codes, ends sessions, audits, and forces re-enrolment', async () => {
+  it('clears the authenticator and recovery codes, ends sessions, audits; re-enrolment is voluntary', async () => {
     const lab = await t.mfaStaff(['lab_operator']);
     expect((await lab.c.get('/lab/dashboard')).status).not.toBe(401);
     // K4: a fresh authenticator code is required; a wrong one resets nothing (audited).
@@ -38,11 +38,12 @@ describe('super-admin two-step verification reset', () => {
     expect((await lab.c.get('/auth/me')).status).toBe(401);
     const audit = await t.db.query(`SELECT metadata FROM audit_logs WHERE action = 'staff.mfa_reset' AND target_id = $1`, [lab.userId]);
     expect(audit.rows[0].metadata.reason).toBe(reason);
-    // Next sign-in must enrol again before reaching the lab API.
+    // Two-step is optional (migration 0028): the next sign-in works with the password; re-enrolment is voluntary.
     const c = t.client();
     const signIn = await c.post('/auth/sign-in', { email: lab.email, password: GOOD_PASSWORD });
     expect(signIn.status).toBe(200);
-    expect((await c.get('/lab/dashboard')).status).toBe(403);
+    expect((await c.get('/auth/me')).body.user.mfa).toEqual({ required: false, enrolled: false, verified: false });
+    expect(String((await c.get('/lab/dashboard')).body?.error?.code ?? '')).not.toMatch(/^MFA_/);
     const setup = await c.post('/auth/mfa/setup');
     expect(setup.status).toBe(200);
     expect((await c.post('/auth/mfa/enable', { code: totpCode(setup.body.secret) })).status).toBe(200);

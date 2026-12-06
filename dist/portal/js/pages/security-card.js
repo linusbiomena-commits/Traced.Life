@@ -4,15 +4,15 @@ import { t } from '../core/i18n.js';
 import { pageUrl } from '../core/paths.js';
 import { alertBox, errorMessage, setBusy } from '../core/ui.js';
 
-// Account security card shared by Admin and Partner Portal settings (security hardening):
-// shows the two-step verification status; enrolled accounts can replace their recovery codes (needs a current
-// authenticator code); accounts that have not enrolled get a self-service "Set up" action.
+// Account security card shared by Admin and Partner Portal settings. Two-step verification is optional for every
+// role (owner policy): accounts that have not enrolled get a voluntary "Set up" action; enrolled accounts can replace
+// their recovery codes (current authenticator code) or turn two-step off (password + current code or recovery code).
 export function securityCard(session) {
   const status = h('dl', { class: 'p-dl p-mt-m' },
     h('dt', {}, t('admin.settings.mfaStatus')),
     h('dd', {}, t(session.mfa.enrolled ? 'admin.settings.mfaOn' : 'admin.settings.mfaOff')),
     h('dt', {}, t('admin.settings.mfaRequired')),
-    h('dd', {}, t(session.mfa.required ? 'admin.yes' : 'admin.no')));
+    h('dd', {}, t('admin.settings.mfaOptional')));
 
   if (!session.mfa.enrolled) {
     return h('section', { class: 'p-card', 'aria-labelledby': 'mfaset' }, h('h2', { class: 'p-h2', id: 'mfaset' }, t('admin.settings.mfaTitle')),
@@ -47,10 +47,50 @@ export function securityCard(session) {
       setBusy(btn, false);
     }
   });
+  // Voluntary turn-off.
+  const pw = h('input', { class: 'p-input', id: nextId('offpw'), type: 'password', autocomplete: 'current-password' });
+  const offCode = h('input', { class: 'p-input', id: nextId('offc'), inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, dir: 'ltr' });
+  const offRec = h('input', { class: 'p-input', id: nextId('offr'), autocomplete: 'off', maxlength: 20, dir: 'ltr' });
+  const useRec = h('input', { type: 'checkbox', id: nextId('offu') });
+  const recField = h('div', { class: 'p-field', hidden: true }, h('label', { class: 'p-label', for: offRec.id }, t('admin.mfa.recoveryCode')), offRec);
+  const codeField = h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: offCode.id }, t('admin.mfa.code')), offCode);
+  useRec.addEventListener('change', () => { recField.hidden = !useRec.checked; codeField.hidden = useRec.checked; });
+  const offOut = h('div', { 'aria-live': 'polite' });
+  const offBtn = h('button', { type: 'submit', class: 'p-btn p-btn--ghost' }, t('admin.settings.offSubmit'));
+  const offForm = h('form', { novalidate: true, 'data-mfa-off': '' }, offOut,
+    h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: pw.id }, t('admin.settings.offPassword')), pw),
+    codeField,
+    h('div', { class: 'p-field' }, h('label', { for: useRec.id }, useRec, ' ', t('admin.mfa.useRecovery'))),
+    recField,
+    h('div', { class: 'p-actions' }, offBtn));
+  offForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    mount(offOut);
+    const body = useRec.checked ? { password: pw.value, recoveryCode: offRec.value.trim() } : { password: pw.value, code: offCode.value.trim() };
+    if (!pw.value || (useRec.checked ? !body.recoveryCode : !/^\d{6}$/.test(body.code))) {
+      mount(offOut, alertBox('error', t(useRec.checked ? 'admin.mfa.codeRequired' : 'admin.export.needCode')));
+      return;
+    }
+    setBusy(offBtn, true);
+    try {
+      await api('POST', '/auth/mfa/disable', body);
+      mount(offOut, alertBox('success', t('admin.settings.offDone')));
+      setTimeout(() => location.reload(), 1200);
+    } catch (err) {
+      mount(offOut, alertBox('error', errorMessage(err)));
+    } finally {
+      pw.value = ''; offCode.value = ''; offRec.value = '';
+      setBusy(offBtn, false);
+    }
+  });
+
   return h('section', { class: 'p-card', 'aria-labelledby': 'mfaset' }, h('h2', { class: 'p-h2', id: 'mfaset' }, t('admin.settings.mfaTitle')),
     status,
     h('h3', { class: 'p-h3 p-mt-m' }, t('admin.settings.codesTitle')),
     h('p', { class: 'p-muted p-mt-s' }, t('admin.settings.codesNote')),
     h('p', { class: 'p-muted p-mt-s' }, t('admin.settings.lostDevice')),
-    h('div', { class: 'p-mt-m' }, form));
+    h('div', { class: 'p-mt-m' }, form),
+    h('h3', { class: 'p-h3 p-mt-m' }, t('admin.settings.offTitle')),
+    h('p', { class: 'p-muted p-mt-s' }, t('admin.settings.offNote')),
+    h('div', { class: 'p-mt-m' }, offForm));
 }

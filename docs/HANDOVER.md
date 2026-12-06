@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-12-06 ~14:00 Riyadh. Pilot backend `traced-api:8f5a084` (security hardening on top of D16), website `dpl_F8inVBgGRvvZ2bv179cKLaxuGyez`, `traced_preview` 0001–0027, production 0001–0011 untouched. Next: owner enrols two-step on the owner account, chooses a second super administrator, approves the privileged-account review list; mandatory staff two-step stays off until the owner approves it.
+**Last updated:** 2026-12-06 ~18:30 Riyadh. Pilot backend `traced-api:8f5a084` (unchanged), website `dpl_F8inVBgGRvvZ2bv179cKLaxuGyez`, `traced_preview` 0001–0027, production 0001–0011 untouched. **Owner decision: two-step verification is optional for every role** (no mandatory MFA; `vm_59 mandatory` is refused). Local, not deployed: optional two-step (0028), QR e-mail "skipped" outcome (0029), in-page report viewer, bilingual labels. Next: owner signs in to Oracle so the approved privileged-account clean-up can run (exact list, dry run first); owner approves deploying the local batch.
 
 | Item | State |
 |---|---|
@@ -56,13 +56,22 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**6 Dec ~18:30 Riyadh: owner master plan (optional two-step + remediation batch). LOCAL ONLY, nothing deployed.**
+
+- **Policy:** two-step optional for every role (migration 0028, additive). Accounts that turned it on always verify; others use their password; new self-service turn-off (password + code). `PILOT_MFA_OPTIONAL` has no effect from 0028; `vm_59` refuses `mandatory`. Owner account is not asked to enrol.
+- **Also local:** QR e-mails without an active QR → "skipped" with reason (0029), customer resend refused without an active QR; shared in-page PDF viewer (bundled pdf.js, no header change); ~120 EN/AR labels + coverage test; staff role filter/invite fixes; e-mail monitor lists all 12 kinds.
+- **Tests:** backend 511/511 (54 files); browser suite: see the latest session report.
+- **Deploying this batch (needs owner approval):** `vm_22` + `vm_41`, then `vm_02 <vault> <ref> traced_preview` immediately followed by `vm_23 <ref>`, then Vercel. Never apply 0028 under the old image (it would let enrolled accounts skip verification).
+- **Privileged-account clean-up (owner-approved exact list, kept privately):** tool commit `e95b2d5` (exact-list mode, no 0028/0029). Steps after the owner's Oracle sign-in: `vm_57` → `vm_22` + `vm_41` → `vm_02 <vault> e95b2d5 traced_preview` (build only, no new migrations) → upload list to `traced-db-backups/ops/` → `vm_58 e95b2d5 deactivate dry ops/<list>` → `… yes …` → `vm_57`.
+- **Open approvals:** fresh-code operations for accounts without two-step; report workflow redesign (two-person release stays on); Arabic review; deployment of this batch.
+
 **6 Dec ~13:40 Riyadh: security hardening DEPLOYED to the restricted pilot (owner-authorised; migration 0027).**
 
 - **Code:** `e90e700` + `8f5a084` (test timeout) + `1a0528f` (read-only checks). Details: `docs/security/staff-two-step-verification.md`. Local: backend 500/500, browser 33/33.
 - **Pre-deployment:** `vm_22` backup `db/preview/traced_preview-20261206T101706Z.dump.gpg` (67 entries, 1,290,819 bytes, sha256 993ff254…); `vm_41` restore into NEW `traced_preview_r_20261206_pre0027` (0001–0026; 98 samples / 158 registrations / 27 report files / 485 custody / 4,850 audit; audit chain intact).
 - **Deployment:** `vm_02 <vault> 8f5a084 traced_preview` → Applied 1 (0027), re-run 0, roles applied; `vm_23 8f5a084` healthy (rollback `vm_23 e81b56b`); Vercel `dpl_F8inVBgGRvvZ2bv179cKLaxuGyez` (rollback `dpl_DWWPwpvTYQXLvJqPvfuYX7cARebF`). Flags: `PILOT_MFA_OPTIONAL=true` (accounts that already use two-step must still verify), `DEV_IDENTITY_VERIFICATION=true` (synthetic test accounts only). Gate: public 200, portals 303, portal JS + API 401, Store 200.
 - **Live checks:** `vm_13` 215/215, `vm_28` 21/21; `vm_60` simulation guard: 0 simulated checks on non-synthetic accounts.
-- **Pending owner actions:** enrol two-step (Settings → Two-step verification → Set up); second super administrator; approve the privileged-account list (`vm_58 8f5a084 deactivate` dry run → `deactivate yes`); approve mandatory two-step (`vm_59 mandatory`, revert `vm_59 optional`).
+- **Pending owner actions (superseded at ~18:30 by the optional two-step decision):** ~~enrol two-step~~ (voluntary); second super administrator (recommended, separate authorisation); privileged-account list (now approved, exact-list mode); ~~mandatory two-step~~ (not approved).
 
 **6 Dec ~12:10 Riyadh: independent operational ERP audit COMPLETED (audit only, no fixes).** Live journey steps 1–23 (release skipped by owner decision). Consolidated report + issue register (65 issues: 4 critical-before-real-patients, 6 high, 32 medium, 23 low) kept OUTSIDE this public repository: `../TRACED Audit Evidence (private)/ERP-operational-audit-report-2026-12.md`. Shared UAT password set from OCI Vault on 19 allowlisted uat-* accounts (`vm_56`, image `1e809c7`; API still `e81b56b`). Next: owner prioritises fixes from the register.
 

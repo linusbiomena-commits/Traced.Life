@@ -1,14 +1,15 @@
 #!/bin/bash
-# TRACED VM: switch two-step verification on the PILOT between "optional for accounts that have not enrolled"
-# (PILOT_MFA_OPTIONAL=true, the 28 Nov 2026 pilot setting) and "mandatory for every staff role" (false, the same
-# behaviour production always has). OWNER APPROVAL REQUIRED. Run only after the owner's own super-admin account has
-# enrolled an authenticator and saved its recovery codes (Admin → Settings → Two-step verification).
-# Effect of "mandatory": every staff account must set up two-step at its next sign-in (it is taken to the setup page;
-# not locked out) and protected operations are refused until it has. Customers are unaffected.
-# Rollback: run again with "optional".
-# Usage (root): vm_59_pilot_mfa_mode.sh mandatory|optional
+# TRACED VM: DEPRECATED. Two-step verification is optional for every role by owner decision (6 Dec 2026), made
+# permanent by migration 0028: accounts that turned it on must always verify; nobody is forced to enrol.
+# "mandatory" is REFUSED. "optional" is kept only to restore the pilot setting on images built before 0028
+# (from 0028 on, PILOT_MFA_OPTIONAL has no effect).
+# Usage (root): vm_59_pilot_mfa_mode.sh optional
 set -euo pipefail
-case "${1:-}" in mandatory) VAL=false;; optional) VAL=true;; *) echo "usage: vm_59_pilot_mfa_mode.sh mandatory|optional"; exit 2;; esac
+case "${1:-}" in
+  optional) VAL=true;;
+  mandatory) echo "refusing: mandatory two-step verification is not approved (two-step is optional for every role)"; exit 2;;
+  *) echo "usage: vm_59_pilot_mfa_mode.sh optional"; exit 2;;
+esac
 . /etc/traced/api.conf
 [ "$MODE" = preview ] && [ "$DB" = traced_preview ] || { echo "refusing: not the pilot (preview on traced_preview)"; exit 1; }
 GEN=/usr/local/sbin/traced-api-env

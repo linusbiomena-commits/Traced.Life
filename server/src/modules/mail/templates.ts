@@ -224,3 +224,6 @@ ${button}
 </td></tr></table></td></tr></table></body></html>`;
   return { subject: copy.subject, text, html };
 }
+
+/** Every template kind (used by the admin e-mail monitor and label checks). */
+export const TEMPLATES: Readonly<Record<TemplateName, true>> = Object.freeze(Object.fromEntries(Object.keys(COPY).map((k) => [k, true])) as Record<TemplateName, true>);

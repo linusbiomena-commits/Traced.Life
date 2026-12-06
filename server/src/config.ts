@@ -50,8 +50,8 @@ const schema = z.object({
   // Development only: apply pending migrations at start-up. Set false where the server connects with a
   // role that cannot run DDL (e.g. the OCI restricted preview as traced_app); migrations then run separately.
   AUTO_MIGRATE: bool.default(true),
-  // Restricted pilot only (owner request, 28 Nov 2026): privileged roles may use plain sign-in without
-  // two-step verification. Refused in production, where MFA stays mandatory for privileged roles.
+  // NO EFFECT since migration 0028 (owner policy 6 Dec 2026: two-step verification is optional for every role and
+  // accounts that turned it on always verify). Still parsed so existing environment files keep loading.
   PILOT_MFA_OPTIONAL: bool.default(false),
   // Restricted pilot only (Phase 9 Stage B): birth month + year (no day) and an optional mobile number at
   // registration. Refused in production until the approved consent pack and the laboratory accept it (K1/K2).
@@ -162,7 +162,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (e.PILOT_BRANCH_DIRECTORY) throw new Error('PILOT_BRANCH_DIRECTORY is for the restricted pilot only; real branches must be authorised by the partner first');
     if (e.PILOT_REPORT_RELEASE) throw new Error('PILOT_REPORT_RELEASE is for the restricted pilot only; real report release needs the approved clinical release policy and storage');
     if (e.PILOT_REPORTS) throw new Error('PILOT_REPORTS is for the restricted pilot only (synthetic reports on the server disk); production reports need the approved private bucket');
-    if (e.PILOT_MFA_OPTIONAL) throw new Error('PILOT_MFA_OPTIONAL is for the restricted pilot only; production requires two-step verification for privileged roles');
     // Production must state its proxy chain explicitly; a guessed value either trusts forgeable
     // headers or puts every client into one rate-limit bucket.
     if (e.TRUSTED_PROXY_HOPS === undefined) throw new Error('TRUSTED_PROXY_HOPS must be set explicitly in production');

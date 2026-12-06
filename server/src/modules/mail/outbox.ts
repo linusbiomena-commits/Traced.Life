@@ -2,6 +2,7 @@ import type { Deps } from '../../context.ts';
 import type { Queryable } from '../../db/pool.ts';
 import { decrypt, encrypt } from '../../lib/crypto.ts';
 import { log } from '../../lib/logger.ts';
+import { auditSafe } from '../audit/audit.service.ts';
 import { activeCustomerToken, qrUrl, renderQrPng } from '../qr/qr.service.ts';
 import { buildLink } from '../auth/links.ts';
 import { MailSendError, type MailMessage } from './mailer.ts';
@@ -22,6 +23,14 @@ export type OutboxEntry = {
   data?: Record<string, string>;
   dedupeKey?: string | null;
 };
+
+/** The e-mail is no longer needed (for example its QR code was already used): closed as 'skipped', not a failure. */
+export class MailSkipped extends Error {
+  constructor(readonly reason: string) {
+    super(reason);
+    this.name = 'MailSkipped';
+  }
+}
 
 const BACKOFF_SECONDS = [60, 5 * 60, 15 * 60, 60 * 60, 6 * 60 * 60];
 const PAYLOAD_CONTEXT = 'email_outbox.payload';
@@ -66,8 +75,11 @@ async function buildMessage(deps: Deps, job: Job): Promise<MailMessage> {
       [job.registration_id],
     );
     const r = rows[0];
-    const token = r ? await activeCustomerToken(deps.db, deps, job.registration_id!) : null;
-    if (!r || !r.tracking_id || !token) throw new MailSendError('registration has no tracking ID or active QR', false);
+    if (!r || !r.tracking_id) throw new MailSendError('registration has no tracking ID', false);
+    const token = await activeCustomerToken(deps.db, deps, job.registration_id!);
+    // The QR was used at a collection, replaced or revoked before this e-mail was processed: sending an inactive QR
+    // would only mislead the customer, and this is an expected outcome, not a delivery failure.
+    if (!token) throw new MailSkipped('qr_no_longer_active');
     const ar = job.locale === 'ar';
     msg.data = {
       name: r.contact_full_name, // the account holder / guardian, never the patient
@@ -90,8 +102,8 @@ async function buildMessage(deps: Deps, job: Job): Promise<MailMessage> {
 }
 
 /** Sends due emails. Safe to run concurrently (rows are claimed with SKIP LOCKED). */
-export async function processOutbox(deps: Deps, limit = 20): Promise<{ sent: number; retried: number; failed: number }> {
-  const result = { sent: 0, retried: 0, failed: 0 };
+export async function processOutbox(deps: Deps, limit = 20): Promise<{ sent: number; retried: number; failed: number; skipped: number }> {
+  const result = { sent: 0, retried: 0, failed: 0, skipped: 0 };
   // Phase 7: a message whose sender died mid-send (instance stopped, crash) is retried after its
   // lock expires, but only up to max_attempts; one that keeps killing the sender is failed here
   // instead of being retried forever. The provider idempotency key stops a duplicate delivery
@@ -122,6 +134,16 @@ export async function processOutbox(deps: Deps, limit = 20): Promise<{ sent: num
       );
       result.sent++;
     } catch (err) {
+      if (err instanceof MailSkipped) {
+        await deps.db.query(
+          `UPDATE email_outbox SET status = 'skipped', skip_reason = $2, last_error = NULL, locked_until = NULL, payload_enc = NULL WHERE id = $1`,
+          [job.id, err.reason],
+        );
+        await auditSafe(deps.db, { actorUserId: null, actorRole: 'system', action: 'email.skipped', outcome: 'success', targetType: 'email', targetId: job.id,
+          metadata: { kind: job.kind, reason: err.reason, registrationId: job.registration_id } });
+        result.skipped++;
+        continue;
+      }
       const retryable = !(err instanceof MailSendError) || err.retryable;
       const final = !retryable || job.attempts >= job.max_attempts;
       const message = (err instanceof MailSendError ? err.message : `${(err as Error).name}: ${(err as Error).message}`).slice(0, 300);

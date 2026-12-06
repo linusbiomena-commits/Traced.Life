@@ -4,7 +4,7 @@ import { formatDate, lang, statusLabel, t } from '../core/i18n.js';
 import { pageUrl } from '../core/paths.js';
 import { alertBox, errorMessage, focusTitle, setBusy } from '../core/ui.js';
 import {
-  actionForm, adminPage, ageText, branchText, card, checkbox, control, dl, genderText, input, ltr, relationshipText, select, statusBadge, table, when, yesNo,
+  actionForm, adminPage, ageText, branchText, card, checkbox, control, dl, genderText, historyReason, input, ltr, relationshipText, roleLabel, select, statusBadge, table, when, yesNo,
 } from './admin-common.js';
 
 // Full registration record for authorised administrators. The server audits every view
@@ -134,12 +134,12 @@ function draw(app, { registration: r, permissions, activeBranches }) {
       r.qr.history.map((q) => [t(`admin.qr.${q.status}`), `${when(q.issuedAt)}${q.issuedBy ? ` · ${q.issuedBy}` : ''}`, q.revokedAt ? `${when(q.revokedAt)}${q.revokedBy ? ` · ${q.revokedBy}` : ''}` : '–', q.revokeReason || '–', when(q.usedAt)])),
       h('p', { class: 'p-small p-muted p-mt-s' }, t('admin.regd.noTokens'))),
     card(t('admin.regd.statusHistory'), table([t('admin.col.time'), t('admin.col.status'), t('admin.col.role'), t('admin.col.reason')],
-      r.statusHistory.map((x) => [when(x.at), statusLabel(x.to), x.actorRole ? t(`admin.role.${x.actorRole}`) : '–', x.reason || '–']))),
+      r.statusHistory.map((x) => [when(x.at), statusLabel(x.to), roleLabel(x.actorRole), historyReason(x.reason)]))),
     r.branchTransfers.length ? card(t('admin.regd.transfers'), table([t('admin.col.time'), t('admin.regd.from'), t('admin.regd.to'), t('admin.col.reason'), t('admin.regd.by')],
       r.branchTransfers.map((x) => [when(x.at), branchText(x.from), branchText(x.to), x.reason, x.actorEmail]))) : null,
     r.patientCorrections.length ? card(t('admin.regd.corrections'), table([t('admin.col.time'), t('admin.regd.fields'), t('admin.regd.previous'), t('admin.col.reason'), t('admin.regd.by')],
       r.patientCorrections.map((x) => [when(x.at), x.changedFields.map((f) => t(`admin.field.${f}`)).join(lang === 'ar' ? '، ' : ', '),
-        x.previous ? Object.entries(x.previous).map(([k, v]) => `${t(`admin.prev.${k}`)}: ${v}`).join(' · ') : t('admin.regd.unreadable'), x.reason || '–', x.actorEmail || t(`admin.role.${x.actorRole || 'customer'}`)])),
+        x.previous ? Object.entries(x.previous).map(([k, v]) => `${t(`admin.prev.${k}`)}: ${v}`).join(' · ') : t('admin.regd.unreadable'), x.reason || '–', x.actorEmail || roleLabel(x.actorRole || 'customer')])),
       h('p', { class: 'p-small p-muted p-mt-s' }, t('admin.regd.correctionsNote'))) : null,
     card(t('admin.regd.consents'), table([t('admin.regd.document'), t('admin.regd.version'), t('admin.regd.acceptedAt')],
       r.consents.map((c) => [c.title, `${c.version}${c.provisional ? ` · ${t('admin.instr.provisional')}` : ''}`, when(c.acceptedAt)]))),

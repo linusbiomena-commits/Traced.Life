@@ -40,7 +40,15 @@ export const idOrPending = (text) => (text ? ltr(text) : h('span', { class: 'p-m
 export const when = (iso) => (iso ? formatDateTime(iso) : '–');
 export const ageText = (age) => formatAge(age) || '–';
 export const yesNo = (v) => t(v ? 'admin.yes' : 'admin.no');
-export const roleLabel = (r) => t(`admin.role.${r}`);
+// Every staff role, in the order shown in filters (same set the server accepts).
+export const STAFF_ROLES = ['collection_staff', 'home_visit_coordinator', 'mena_inventory', 'lab_operator', 'report_reviewer',
+  'physician_reviewer', 'partner_report_viewer', 'partner_report_downloader', 'admin', 'auditor', 'super_admin'];
+/** First existing translation among `keys`; otherwise `fallback` (never a raw translation key). */
+export const labelFrom = (keys, fallback) => {
+  for (const k of keys) { const v = t(k); if (v !== k) return v; }
+  return fallback;
+};
+export const roleLabel = (r) => (r ? labelFrom([`admin.role.${r}`], r) : '–');
 export const branchText = (b) => (b ? (lang === 'ar' ? b.nameAr : b.nameEn) + (b.code ? ` (${b.code})` : '') : '–');
 export const genderText = (g) => (g ? t(`reg.gender.${g}`) : '–');
 export const relationshipText = (r) => t(`admin.relationship.${r}`);
@@ -119,8 +127,9 @@ export function loadError(host, err) {
   mount(host, alertBox('error', errorMessage(err)));
 }
 
-export const auditActionLabel = (a) => {
-  const key = `admin.audit.action.${a}`;
-  const text = t(key);
-  return text === key ? a : text;
+export const auditActionLabel = (a) => labelFrom([`admin.audit.action.${a}`], a);
+/** Status-history reasons written by the custody service as "custody: <action>" show the action's label. */
+export const historyReason = (r) => {
+  const m = /^custody: ([a-z_]+)$/.exec(r || '');
+  return m ? labelFrom([`admin.audit.action.custody.${m[1]}`], r) : (r || '–');
 };

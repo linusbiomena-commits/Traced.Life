@@ -292,7 +292,7 @@ export function authRoutes(deps: Deps) {
     return c.json({ status: 'password_changed' });
   });
 
-  // ---- Two-step verification (TOTP); required for admin, super admin, lab operator, auditor --
+  // ---- Two-step verification (TOTP): optional for every role (owner policy, migration 0028) -----------
   r.post('/mfa/setup', requireSession, async (c) => {
     const s = session(c);
     if (s.mfaEnrolled) throw new AppError(409, 'MFA_ALREADY_ENABLED', 'Two-step verification is already set up.');
@@ -353,6 +353,42 @@ export function authRoutes(deps: Deps) {
       return codes;
     });
     return c.json({ recoveryCodes });
+  });
+
+  // Voluntary turn-off (owner policy: two-step is optional). Needs an MFA-verified session, the current password AND a
+  // current authenticator code (or an unused recovery code), so a stolen session alone cannot remove the protection.
+  // Clears the secret and recovery codes, ends the account's other sessions and is audited.
+  r.post('/mfa/disable', requireSession, async (c) => {
+    const s = session(c);
+    const body = await parseBody(
+      c,
+      z.strictObject({ password: passwordField, code: z.string().trim().max(10).optional(), recoveryCode: z.string().trim().max(20).optional() })
+        .refine((b) => (b.code === undefined) !== (b.recoveryCode === undefined), { message: 'Send exactly one of code or recoveryCode' }),
+    );
+    if (!s.mfaEnrolled) throw new AppError(409, 'MFA_NOT_ENABLED', 'Two-step verification is not set up.');
+    if (!s.mfaVerified) throw new AppError(409, 'MFA_NOT_VERIFIED', 'Complete two-step verification first.');
+    await enforceRateLimit(db, { key: `mfa_disable:user:${s.userId}`, limit: 5, windowSeconds: 3600 });
+    const { rows } = await db.query<{ password_hash: string | null }>('SELECT password_hash FROM users WHERE id = $1', [s.userId]);
+    const hash = rows[0]?.password_hash;
+    if (!hash || !(await verifyPassword(hash, body.password))) {
+      await auditSafe(db, { ...actorFrom(c), action: 'auth.mfa_disabled', outcome: 'failure', targetType: 'user', targetId: s.userId, metadata: { reason: 'bad_password' } });
+      throw Errors.invalidCredentials();
+    }
+    const ok = body.code !== undefined
+      ? await verifyFreshTotp(db, deps, s.userId, body.code)
+      : await consumeRecoveryCode(db, deps, s.userId, body.recoveryCode!);
+    if (!ok) {
+      await auditSafe(db, { ...actorFrom(c), action: 'auth.mfa_disabled', outcome: 'failure', targetType: 'user', targetId: s.userId, metadata: { reason: 'bad_code' } });
+      throw Errors.invalidMfaCode();
+    }
+    const csrfToken = await withTx(db, async (tx) => {
+      await tx.query('UPDATE users SET mfa_totp_secret_enc = NULL, mfa_pending_secret_enc = NULL, mfa_enabled_at = NULL, mfa_last_used_step = NULL WHERE id = $1', [s.userId]);
+      await tx.query('DELETE FROM mfa_recovery_codes WHERE user_id = $1', [s.userId]);
+      await audit(tx, { ...actorFrom(c), action: 'auth.mfa_disabled', outcome: 'success', targetType: 'user', targetId: s.userId, metadata: { method: body.code !== undefined ? 'totp' : 'recovery_code' } });
+      await revokeAllSessions(tx, s.userId, 'mfa_disabled', s.sessionId);
+      return rotateSession(c, tx, deps, s, { mfaVerified: false });
+    });
+    return c.json({ status: 'mfa_disabled', csrfToken });
   });
 
   r.post('/mfa/verify', requireSession, async (c) => {

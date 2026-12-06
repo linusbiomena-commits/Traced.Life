@@ -61,7 +61,7 @@ async function signedIn(browser: Browser, roles: RoleKey[], name: string, branch
     if (!mfa) return null;
     const setup = await (await post('/api/v1/auth/mfa/setup', {}, s.csrfToken)).json();
     return { secret: setup.secret as string, csrf: s.csrfToken as string };
-  }, { token, email, password: PASSWORD, mfa: true }); // every staff role enrols (migration 0027)
+  }, { token, email, password: PASSWORD, mfa: true }); // enrolled voluntarily (two-step is optional; enrolled accounts must verify)
   if (secret) await page.evaluate(async ({ code, csrf }) => { await fetch('/api/v1/auth/mfa/enable', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: JSON.stringify({ code }) }); }, { code: totp(secret.secret), csrf: secret.csrf });
   return { ctx, page };
 }

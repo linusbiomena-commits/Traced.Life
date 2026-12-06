@@ -182,9 +182,8 @@ export async function setupTestApp(opts: { appRole?: boolean } = {}) {
   };
 
   /**
-   * Creates a staff-side account, sets its password and signs in. Partner Staff roles (collection_staff,
-   * home_visit_coordinator; MFA-required since migration 0027) are enrolled with a real TOTP code so workflow tests
-   * keep working; every other role is returned with MFA not yet done (use mfaStaff), or pass { mfa } explicitly.
+   * Creates a staff-side account, sets its password and signs in. Two-step verification is optional for every role
+   * (migration 0028), so the account is returned without it unless { mfa: true } is passed (or use mfaStaff).
    */
   const staff = async (roles: RoleKey[], email = `staff_${randomBytes(4).toString('hex')}@example.com`, opts: { mfa?: boolean } = {}) => {
     const { userId, setupLink } = await createStaffAccount(deps, {
@@ -197,7 +196,7 @@ export async function setupTestApp(opts: { appRole?: boolean } = {}) {
     if (setup.status !== 200) throw new Error(`setup failed: ${JSON.stringify(setup.body)}`);
     const signIn = await c.post('/auth/sign-in', { email, password: GOOD_PASSWORD });
     if (signIn.status !== 200) throw new Error(`staff sign-in failed: ${JSON.stringify(signIn.body)}`);
-    const enrol = opts.mfa ?? roles.some((r) => r === 'collection_staff' || r === 'home_visit_coordinator');
+    const enrol = opts.mfa ?? false;
     if (!enrol) return { c, email, userId, secret: undefined as string | undefined };
     const mfaSetup = await c.post('/auth/mfa/setup');
     const secret: string = mfaSetup.body.secret;

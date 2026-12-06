@@ -1,35 +1,41 @@
 # Staff two-step verification, identity-simulation guard and privileged-account review
 
-Security hardening of 6 Dec 2026 (migration 0027). Local implementation; pilot deployment needs owner approval.
+Security hardening of 6 Dec 2026 (migrations 0027 and 0028). Local implementation; pilot deployment needs owner approval.
 
-## 1. Policy
+## 1. Policy (owner decision, 6 Dec 2026: optional for every role)
 
-| Role | Two-step verification |
+Two-step verification is **optional for every role**, staff and customers alike (migration 0028, additive; it
+supersedes the "required" flags of 0027 without rewriting it). Nobody is forced to enrol and no screen demands it.
+
+| Account state | Sign-in |
 |---|---|
-| Partner Staff (`collection_staff`), home-visit coordinator | **Required** (new in 0027) |
-| LinusBio MENA inventory, laboratory operator, report reviewer, physician reviewer, partner report viewer/downloader, admin, super admin, auditor | Required (unchanged) |
-| Customer | Not required |
+| Two-step **not** turned on | E-mail and password |
+| Two-step turned on | E-mail and password, then the authenticator code (or a one-time recovery code). **Always**: there is no bypass for an account that has turned it on |
 
-Enforcement is on the server: `requirePermission` / `requireAnyPermission` call `assertMfa` before any permission
-check. An account that has not enrolled gets `403 MFA_SETUP_REQUIRED`; an enrolled account that signed in with only its
-password gets `403 MFA_REQUIRED` until it enters a code. The portals redirect to the two-step page, but they are not
-the control. Automation (journey scripts, tests) enrols with real authenticator codes; nothing bypasses the check.
+On the server, `requirePermission` / `requireAnyPermission` still call `assertMfa` before any permission check. A
+session needs a second step exactly when its account has two-step turned on (`requiresMfa` follows the account, not
+the role); until the code is entered such a session gets `403 MFA_REQUIRED`. Role permissions, branch isolation,
+rate limiting, lockout, password reset and session security are unchanged.
 
-**Pilot setting `PILOT_MFA_OPTIONAL`** (refused in production). When `true`, accounts that have **not** enrolled can
-still use plain sign-in. From 0027 on, an account that **has** enrolled must always pass its second step, even in that
-mode, so the owner and administrators can protect their accounts before the pilot switches to mandatory.
-`vm_59_pilot_mfa_mode.sh mandatory|optional` switches it (owner approval). Re-running `vm_07` resets it to optional.
+`PILOT_MFA_OPTIONAL` has **no effect** from 0028 on (kept only so existing environment files still load).
+`vm_59_pilot_mfa_mode.sh` is deprecated and refuses `mandatory`.
 
-## 2. Enrolment (self-service)
+**Operations that ask for a fresh authenticator code.** Releasing or revoking a report review, revoking a laboratory
+report, creating a personal-data export and resetting another person's two-step verification still require a current
+code from the person doing it. An account without two-step cannot perform them until it turns two-step on. Whether
+these should instead accept password re-authentication for accounts without two-step is an open owner decision; the
+current behaviour is unchanged until it is approved.
 
-1. Sign in. If two-step is required, the portal opens **Set up two-step verification** automatically. Otherwise, go to
-   **Settings → Two-step verification → Set up two-step verification** (Admin and Partner Portal settings).
-2. **Start setup**, then scan the QR code with an authenticator app (or type the key shown under it).
-3. Enter the 6-digit code and choose **Turn on two-step verification**.
-4. Save the 10 one-time recovery codes somewhere safe and offline, then choose **I have saved my codes**.
+## 2. Turning two-step on or off (self-service)
 
-Enrolment ends the account's other sessions. Settings shows the status ("On" / "Not set up", and whether the role
-requires it).
+**On:** Admin or Partner Portal → **Settings → Two-step verification → Set up two-step verification** → **Start
+setup** → scan the QR code (or type the key) → enter the 6-digit code → **Turn on two-step verification** → save the
+10 one-time recovery codes offline → **I have saved my codes**. Enrolment ends the account's other sessions.
+
+**Off:** Settings → Two-step verification → **Turn off two-step verification**. Needs the account password **and** a
+current authenticator code (or a recovery code), in a session that has already passed its second step. Turning it off
+removes the authenticator secret and every recovery code, ends all other sessions, and is audited
+(`auth.mfa_disabled`; refused attempts are audited with the reason). Rate limited (5 per hour).
 
 ## 3. Recovery
 
@@ -38,22 +44,19 @@ requires it).
   current authenticator code; the old set stops working).
 - **Phone and recovery codes lost:** a super administrator opens Admin → Staff → the account → **Reset two-step
   verification** (needs a reason and the super admin's own fresh code; refused for one's own account; audited
-  `staff.mfa_reset`). The person sets it up again at the next sign-in.
+  `staff.mfa_reset`). The account can then sign in with its password and may set two-step up again from Settings.
 - **No lockout of the last super administrator:** keep at least **two** named super administrators on real e-mail
   domains, each enrolled with recovery codes stored separately. The privileged-account tool (section 5) refuses to
   run if no real-domain super admin would remain active.
 
-## 4. Safe transition on the pilot (owner approval at each step)
+## 4. Deployment notes (owner approval required)
 
 1. Back up (`vm_22`) and check the restore (`vm_41`).
-2. Deploy the new backend (`vm_02 <vault> <ref> traced_preview` → migration 0027; `vm_23 <ref>`) and the portal (Vercel).
-   `PILOT_MFA_OPTIONAL` stays `true`, so nobody is forced yet.
-3. The owner enrols their own super-admin account and a second super administrator, and stores the recovery codes.
-4. Privileged-account review (section 5): inventory, owner decision, then deactivation of approved synthetic accounts.
-5. Owner approves `vm_59_pilot_mfa_mode.sh mandatory`. Every staff account then sets up two-step at its next sign-in.
-   Rollback: `vm_59_pilot_mfa_mode.sh optional`.
-6. Fixed UAT accounts: whoever uses them enrols their own authenticator at first sign-in (the shared password from the
-   Vault is unchanged). The one-time `uat-seed.mjs` relies on plain sign-in and is not re-run after step 5.
+2. Build and deploy the backend that contains 0028 **together**: `vm_02 <vault> <ref> traced_preview` (applies the
+   migrations) immediately followed by `vm_23 <ref>`, then the portal. Do not apply 0028 under an older image: the older
+   code reads the role flag and would let an enrolled account skip its second step.
+3. After deployment: an enrolled account is asked for its code on every fresh sign-in; an account without two-step signs
+   in with its password and is never sent to a setup page.
 
 ## 5. Privileged-account review
 
@@ -82,6 +85,7 @@ The staff-led document check and guardian verification are unchanged and remain 
 
 ## 7. Tests
 
-`staff-mfa-mandatory.test.ts` (every staff role, server gate, re-sign-in), `pilot-mfa-optional.test.ts` (enrolled
-accounts verify even in pilot mode), `identity-simulation-guard.test.ts`, `privileged-accounts.test.ts`; browser:
-Partner Portal sign-in → two-step enrolment through the real page (`e2e/helpers.ts` `enrolTwoStepUi`).
+`optional-two-step.test.ts` (every role signs in without enrolment; enrolled accounts always verify; voluntary
+enrolment; turning off needs password and code, ends other sessions, is audited and rate limited),
+`identity-simulation-guard.test.ts`, `privileged-accounts.test.ts`; browser: voluntary setup and the turn-off form in
+the Admin and Partner Portal settings (`admin.spec.ts`, `staff.spec.ts`, `login.spec.ts`).

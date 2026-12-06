@@ -55,10 +55,11 @@ describe('local test-account CLI (dev:test-accounts)', () => {
     const a = await ensureTestAccount(t.db, t.config, auditor, false);
     expect(a.link).toContain('/traced/admin/accept-invite/');
     expect((await t.client().post('/auth/account-setup', { token: token(a.link!), password: GOOD_PASSWORD })).status).toBe(200);
-    // Privileged accounts still have to enrol MFA: no admin endpoint works yet.
+    // Two-step verification is optional (migration 0028): the auditor works with the password, within its role.
     const c = t.client();
     await c.post('/auth/sign-in', { email: auditor.email, password: GOOD_PASSWORD });
-    expect((await c.get('/admin/stats')).body.error.code).toBe('MFA_SETUP_REQUIRED');
+    expect((await c.get('/admin/stats')).status).toBe(200);
+    expect((await c.post('/admin/staff', { email: 'x@example.com', fullName: 'X', roles: ['collection_staff'] })).status).toBe(403);
   });
 
   it('never changes an existing account that has other roles', async () => {

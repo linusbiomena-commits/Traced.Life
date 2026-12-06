@@ -1,8 +1,10 @@
 import { api, ApiError } from './api.js';
+import { openPdfViewer } from './pdf-viewer.js';
 
 // Phase 9 Milestone 5: opening a report PDF without any public or permanent URL. The authenticated API returns the
 // file in parts (each under the hosting response limit); the browser joins them, checks the SHA-256 the server
-// states, and hands the PDF to the browser's own viewer as a short-lived object URL that is revoked after use.
+// states, and shows it in the shared in-page viewer (core/pdf-viewer.js, bundled pdf.js). Downloads use a short-lived
+// object URL that is revoked after use.
 // Nothing is written to localStorage, IndexedDB or the HTTP cache (API responses are no-store).
 
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -33,24 +35,6 @@ export async function fetchReportFile(path, onProgress) {
 
 const REVOKE_AFTER_MS = 120_000;
 
-/**
- * Opens the PDF in a new tab. The tab is opened synchronously on the click (so pop-up blockers allow it) and
- * receives the object URL when the file is ready. Returns false if the browser refused to open a tab.
- */
-export function openReportTab() {
-  const w = window.open('about:blank', '_blank');
-  return {
-    ok: Boolean(w),
-    show(blob) {
-      const url = URL.createObjectURL(blob);
-      if (w && !w.closed) w.location.href = url;
-      setTimeout(() => URL.revokeObjectURL(url), REVOKE_AFTER_MS);
-      return url;
-    },
-    close() { if (w && !w.closed) w.close(); },
-  };
-}
-
 export function saveReport(blob, fileName) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -64,36 +48,17 @@ export function saveReport(blob, fileName) {
 }
 
 /** Wires a View button and an optional Download button to one report path (purpose=view / purpose=download). */
-export function reportButtons({ h, t, path, canDownload = true, onError }) {
+export function reportButtons({ h, t, path, canDownload = true, onError, title }) {
   const view = h('button', { type: 'button', class: 'p-btn p-btn--dark' }, t('rep.view'));
   const download = canDownload ? h('button', { type: 'button', class: 'p-btn p-btn--ghost' }, t('rep.download')) : null;
   const note = h('span', { class: 'p-small p-muted', 'aria-live': 'polite' });
   const busy = (b, on) => { b.disabled = on; b.setAttribute('aria-busy', on ? 'true' : 'false'); };
-  view.addEventListener('click', async () => {
-    const tab = openReportTab();
-    busy(view, true);
-    try {
-      const { blob } = await fetchReportFile(`${path}${path.includes('?') ? '&' : '?'}purpose=view`, (i, n) => { note.textContent = n > 1 ? t('rep.loadingParts', { i, n }) : t('rep.loading'); });
-      if (tab.ok) tab.show(blob);
-      else {
-        const url = URL.createObjectURL(blob);
-        note.replaceChildren(h('a', { href: url, target: '_blank', rel: 'noopener' }, t('rep.openHere')));
-        setTimeout(() => URL.revokeObjectURL(url), REVOKE_AFTER_MS);
-        return;
-      }
-      note.textContent = '';
-    } catch (err) {
-      tab.close();
-      note.textContent = '';
-      onError?.(err);
-    } finally {
-      busy(view, false);
-    }
-  });
-  download?.addEventListener('click', async () => {
+  const fetchFor = (purpose, onProgress) => fetchReportFile(`${path}${path.includes('?') ? '&' : '?'}purpose=${purpose}`, onProgress);
+  async function doDownload() {
+    if (!download) return;
     busy(download, true);
     try {
-      const { blob, fileName } = await fetchReportFile(`${path}${path.includes('?') ? '&' : '?'}purpose=download`, (i, n) => { note.textContent = n > 1 ? t('rep.loadingParts', { i, n }) : t('rep.loading'); });
+      const { blob, fileName } = await fetchFor('download', (i, n) => { note.textContent = n > 1 ? t('rep.loadingParts', { i, n }) : t('rep.loading'); });
       saveReport(blob, fileName);
       note.textContent = '';
     } catch (err) {
@@ -102,6 +67,11 @@ export function reportButtons({ h, t, path, canDownload = true, onError }) {
     } finally {
       busy(download, false);
     }
+  }
+  // View: in-page viewer (no new tab, so pop-up blockers and browser PDF settings do not matter).
+  view.addEventListener('click', () => {
+    openPdfViewer({ h, t, title, load: (onProgress) => fetchFor('view', onProgress), onDownload: download ? doDownload : undefined });
   });
+  download?.addEventListener('click', doDownload);
   return h('div', { class: 'p-actions' }, view, download, note);
 }

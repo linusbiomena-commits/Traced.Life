@@ -9,7 +9,7 @@ import type { Config } from '../../src/config.ts';
 import { createStaffAccount } from '../../src/modules/accounts/accounts.service.ts';
 import { MemoryMailer } from '../../src/modules/mail/mailer.ts';
 import type { RoleKey } from '../../src/modules/rbac/catalogue.ts';
-import { enrolTwoStepUi, mailLink, noHorizontalScroll, PASSWORD, signUpAndSignIn, uniqueEmail } from './helpers.ts';
+import { mailLink, noHorizontalScroll, PASSWORD, signUpAndSignIn, uniqueEmail } from './helpers.ts';
 import { saveScreenshot } from './redact-qr.ts';
 
 const SHOTS = path.resolve('docs/phase-5/screenshots');
@@ -93,7 +93,7 @@ async function customerRegistration(browser: Browser, firstName: string) {
   return { page, ctx, reg, email };
 }
 
-test('admin invitation → set password → sign in → two-step setup with recovery codes → dashboard', async ({ page }) => {
+test('admin invitation → set password → sign in → dashboard; optional two-step setup from Settings with recovery codes', async ({ page }) => {
   const { email, setupLink } = await invite(['admin'], 'Hessa Alharbi');
   await page.context().setExtraHTTPHeaders({ 'x-forwarded-for': ip() });
   await page.goto(setupLink);
@@ -106,6 +106,18 @@ test('admin invitation → set password → sign in → two-step setup with reco
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await shot(page, '01-admin-sign-in-en');
   await page.locator('form').getByRole('button', { name: 'Sign in' }).click();
+  // Two-step verification is optional (owner policy): password sign-in goes straight to the dashboard.
+  await page.waitForURL('**/traced/admin/');
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  const nav = page.getByRole('navigation', { name: 'Admin navigation' });
+  for (const item of ['Dashboard', 'Registrations', 'Staff', 'Branches', 'Instructions', 'Emails', 'Audit log', 'Settings']) await expect(nav.getByRole('link', { name: item })).toBeVisible();
+  await expect(page.getByText('Customer accounts')).toBeVisible();
+  await shot(page, '04-admin-dashboard-en');
+  // Voluntary setup from Settings.
+  await nav.getByRole('link', { name: 'Settings' }).click();
+  const card = page.locator('section[aria-labelledby="mfaset"]');
+  await expect(card.getByText('Optional (recommended)')).toBeVisible();
+  await card.getByRole('link', { name: 'Set up two-step verification' }).click();
   await page.waitForURL('**/traced/admin/two-step/**');
   await page.getByRole('button', { name: 'Start setup' }).click();
   await expect(page.locator('.p-mfa-qr')).toBeVisible();
@@ -123,12 +135,8 @@ test('admin invitation → set password → sign in → two-step setup with reco
   await page.locator('.p-recovery').evaluate((el) => el.querySelectorAll('li').forEach((li) => { li.textContent = 'XXXXX-XXXXX'; })); // don't keep real codes in screenshots
   await shot(page, '03-admin-recovery-codes-en');
   await page.getByRole('button', { name: 'I have saved my codes' }).click();
-  await page.waitForURL('**/traced/admin/');
-  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
-  const nav = page.getByRole('navigation', { name: 'Admin navigation' });
-  for (const item of ['Dashboard', 'Registrations', 'Staff', 'Branches', 'Instructions', 'Emails', 'Audit log', 'Settings']) await expect(nav.getByRole('link', { name: item })).toBeVisible();
-  await expect(page.getByText('Customer accounts')).toBeVisible();
-  await shot(page, '04-admin-dashboard-en');
+  await page.waitForURL('**/traced/admin/settings/**');
+  await expect(page.locator('section[aria-labelledby="mfaset"]').getByText('On (authenticator app)')).toBeVisible();
 });
 
 test('access control in the browser: customers and collection staff get “No access”; signed-out users go to admin sign-in', async ({ browser, page }) => {
@@ -151,16 +159,15 @@ test('access control in the browser: customers and collection staff get “No ac
   await sp.getByLabel('Email address', { exact: true }).fill(staff.email);
   await sp.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await sp.locator('form').getByRole('button', { name: 'Sign in' }).click();
-  await enrolTwoStepUi(sp); // Partner Staff need two-step verification
-  await sp.waitForURL('**/traced/staff/');
+  await sp.waitForURL('**/traced/staff/'); // two-step verification is optional
   for (const path of ['/traced/admin/', '/traced/admin/registrations/', '/traced/admin/audit/']) {
     await sp.goto(path);
     await expect(sp.getByRole('heading', { name: 'No access' })).toBeVisible();
   }
   expect((await sp.request.get('/api/v1/admin/registrations')).status()).toBe(403);
   await sctx.close();
-  // An admin who hasn't passed two-step verification in this session is sent to it.
-  const { email, setupLink } = await invite(['admin'], 'Mfa Pending');
+  // An admin who has not turned on two-step verification uses the admin area with the password (optional policy).
+  const { email, setupLink } = await invite(['admin'], 'Mfa Optional');
   await page.goto(setupLink);
   await page.getByLabel('New password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Activate account' }).click();
@@ -168,9 +175,9 @@ test('access control in the browser: customers and collection staff get “No ac
   await page.getByLabel('Email address', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.locator('form').getByRole('button', { name: 'Sign in' }).click();
-  await page.waitForURL('**/traced/admin/two-step/**');
+  await page.waitForURL('**/traced/admin/');
   await page.goto('/traced/admin/staff/');
-  await page.waitForURL('**/traced/admin/two-step/**');
+  await expect(page.getByRole('heading', { name: 'Staff', exact: true })).toBeVisible();
 });
 
 test('registrations: search, full record, branch transfer, patient correction and QR revocation; customer sees the change', async ({ browser }) => {
@@ -230,8 +237,11 @@ test('staff management: invite collection staff with branches, change branches, 
   await form.getByLabel('Full name').fill('Abeer Alshehri');
   await form.getByText(/Riyadh/).first().click();
   await expect(form.getByLabel('Administrator')).toHaveCount(0); // admins can't grant admin roles
+  await expect(form.getByLabel('Partner Staff', { exact: true })).not.toBeChecked(); // no role is pre-ticked
+  await form.getByLabel('Partner Staff', { exact: true }).check();
   await form.getByRole('button', { name: 'Send invitation' }).click();
   await expect(page.getByText(`Invitation sent to ${email}.`).first()).toBeVisible();
+  await expect(form.getByLabel('Partner Staff', { exact: true })).not.toBeChecked(); // the next invitation does not inherit it
   expect(await mailLink(email, 'account_setup')).toContain('/traced/staff/accept-invite/');
   await shot(page, '09-staff-list-invite-en');
   await page.getByRole('link', { name: 'Abeer Alshehri' }).click();

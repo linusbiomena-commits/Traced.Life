@@ -73,6 +73,17 @@ describe('portal pages', () => {
       for (const m of src.matchAll(/localStorage\.(?:setItem|getItem)\(([^,)]+)/g)) expect(['LANG_KEY', 'BRANCH_KEY'], name).toContain(m[1]);
     }
   });
+  it('the bundled PDF viewer is the unmodified installed pdf.js build, served from the portal origin', () => {
+    const pkg = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+    const installed = JSON.parse(readFileSync(path.join(ROOT, 'node_modules/pdfjs-dist/package.json'), 'utf8')).version;
+    expect(pkg.dependencies?.['pdfjs-dist'] ?? pkg.devDependencies?.['pdfjs-dist']).toBe(installed);
+    for (const f of ['pdf.min.mjs', 'pdf.worker.min.mjs', 'LICENSE']) {
+      expect(readFileSync(path.join(ROOT, 'dist/portal/vendor/pdfjs', f)).equals(readFileSync(path.join(ROOT, 'node_modules/pdfjs-dist', f === 'LICENSE' ? f : `build/${f}`))), f).toBe(true);
+    }
+    const viewer = readFileSync(path.join(PORTAL_JS, 'core/pdf-viewer.js'), 'utf8');
+    expect(viewer).toContain("isEvalSupported: false");
+    expect(viewer).not.toMatch(/createObjectURL|window\.open/); // no blob: URL or new tab for viewing
+  });
 });
 
 // Regression (owner report, 3 Dec 2026): the header logo of all 55 public pages had been rewritten to the Store packages
