@@ -29,12 +29,15 @@ import { assertLabAccess, labQuestionnaireView } from '../operations/lab-view.ts
 
 // Migration 0025 (owner instruction, 1 Dec 2026): mandatory LinusBio MENA Central Inventory between the partner and the
 // laboratory. 'dispatched' now means "dispatched to the laboratory" by LinusBio MENA (international shipment).
-export type SampleStatus = 'collected' | 'packaged' | 'ready_for_dispatch' | 'dispatched_to_mena' | 'received_at_mena' | 'on_hold_at_mena'
+// Migration 0026 (D16, 6 Dec 2026): partners no longer dispatch. 'ready_for_dispatch' means "Ready for MENA pickup"; LinusBio
+// MENA collects at the branch ('picked_up_from_partner' = picked up, in transit to MENA Central Inventory) and confirms arrival
+// ('received_at_mena'). 'dispatched_to_mena' remains only for historical records (courier data kept, still receivable).
+export type SampleStatus = 'collected' | 'packaged' | 'ready_for_dispatch' | 'picked_up_from_partner' | 'dispatched_to_mena' | 'received_at_mena' | 'on_hold_at_mena'
   | 'ready_for_shipment' | 'dispatched' | 'in_transit' | 'received_by_laboratory' | 'analysis_in_progress' | 'analysis_completed' | 'report_available' | 'rejected';
-export const SAMPLE_STATUSES: SampleStatus[] = ['collected', 'packaged', 'ready_for_dispatch', 'dispatched_to_mena', 'received_at_mena', 'on_hold_at_mena',
+export const SAMPLE_STATUSES: SampleStatus[] = ['collected', 'packaged', 'ready_for_dispatch', 'picked_up_from_partner', 'dispatched_to_mena', 'received_at_mena', 'on_hold_at_mena',
   'ready_for_shipment', 'dispatched', 'in_transit', 'received_by_laboratory', 'analysis_in_progress', 'analysis_completed', 'report_available', 'rejected'];
 /** Statuses before the international dispatch: never visible to any laboratory (K1). */
-export const PRE_LAB_STATUSES: SampleStatus[] = ['collected', 'packaged', 'ready_for_dispatch', 'dispatched_to_mena', 'received_at_mena', 'on_hold_at_mena', 'ready_for_shipment'];
+export const PRE_LAB_STATUSES: SampleStatus[] = ['collected', 'packaged', 'ready_for_dispatch', 'picked_up_from_partner', 'dispatched_to_mena', 'received_at_mena', 'on_hold_at_mena', 'ready_for_shipment'];
 export const REJECTION_REASONS = ['damaged_packaging', 'missing_sample', 'unreadable_label', 'identification_mismatch', 'insufficient_sample', 'other'] as const;
 export type RejectionReason = (typeof REJECTION_REASONS)[number];
 
@@ -50,8 +53,10 @@ export type Side = 'branch' | 'central' | 'laboratory';
 export const ACTIONS = {
   package: { from: ['collected'], to: 'packaged', side: 'branch' },
   ready_for_dispatch: { from: ['packaged'], to: 'ready_for_dispatch', side: 'branch' },
-  dispatch_to_mena: { from: ['ready_for_dispatch'], to: 'dispatched_to_mena', side: 'branch' },
-  receive_at_mena: { from: ['dispatched_to_mena'], to: 'received_at_mena', side: 'central' },
+  // D16: the partner's domestic dispatch ('dispatch_to_mena') is retired; LinusBio MENA picks the sample up at the branch.
+  pickup_from_partner: { from: ['ready_for_dispatch'], to: 'picked_up_from_partner', side: 'central' },
+  // Arrival at Central Inventory: after a MENA pickup, or for a historical partner dispatch (records kept as they were).
+  receive_at_mena: { from: ['picked_up_from_partner', 'dispatched_to_mena'], to: 'received_at_mena', side: 'central' },
   accept_for_shipment: { from: ['received_at_mena', 'on_hold_at_mena'], to: 'ready_for_shipment', side: 'central' },
   hold_at_mena: { from: ['received_at_mena', 'ready_for_shipment'], to: 'on_hold_at_mena', side: 'central' },
   reject_at_mena: { from: ['received_at_mena', 'on_hold_at_mena', 'ready_for_shipment'], to: 'rejected', side: 'central' },
@@ -66,7 +71,7 @@ export type CustodyAction = keyof typeof ACTIONS;
 
 export type ActionInput = {
   code: string; // scanned permanent Kit QR content or typed Kit ID (identifies the physical sample)
-  action: CustodyAction | 'dispatch';
+  action: CustodyAction | 'dispatch' | 'dispatch_to_mena';
   expectedStatus: SampleStatus; // what the operator saw; a different current status is a conflict
   idempotencyKey: string;
   courier?: string;
@@ -78,7 +83,9 @@ export type ActionInput = {
   reasonCategory?: RejectionReason;
   remarks?: string;
   reportDeliveryConfirmed?: boolean;
-  centralLocationId?: string; // dispatch to LinusBio MENA: receiving location (defaults to the only active one)
+  centralLocationId?: string; // receiving LinusBio MENA location (defaults to the only active one)
+  pickupBranchId?: string; // D16: the partner branch the MENA employee is collecting from (must be the kit's own branch)
+  pickupBatch?: string; // D16: internal reference shared by kits confirmed together (never a business identifier)
 };
 
 type SampleRow = {
@@ -153,8 +160,8 @@ function core(s: SampleRow) {
 }
 
 async function custodyFacts(db: Queryable, sampleId: string) {
-  const { rows } = await db.query<{ to_status: string; occurred_at: Date; handover: Record<string, string>; condition: string | null; reason_category: string | null; remarks: string | null }>(
-    `SELECT to_status, occurred_at, handover, condition, reason_category, remarks FROM custody_events WHERE sample_id = $1 ORDER BY id`, [sampleId]);
+  const { rows } = await db.query<{ id: string; to_status: string; occurred_at: Date; handover: Record<string, string>; condition: string | null; reason_category: string | null; remarks: string | null }>(
+    `SELECT id, to_status, occurred_at, handover, condition, reason_category, remarks FROM custody_events WHERE sample_id = $1 ORDER BY id`, [sampleId]);
   const last = (st: string) => [...rows].reverse().find((r) => r.to_status === st);
   const d = last('dispatched');
   const rcv = last('received_by_laboratory');
@@ -167,6 +174,14 @@ async function custodyFacts(db: Queryable, sampleId: string) {
     // Migration 0025: partner → LinusBio MENA leg (logistics only).
     menaDispatch: (() => { const m = last('dispatched_to_mena'); return m ? { at: iso(m.occurred_at), courier: m.handover.courier ?? null, trackingNumber: m.handover.shipmentTrackingNumber ?? null, packageCondition: m.condition, location: m.handover.centralLocation ?? null } : null; })(),
     menaReceipt: (() => { const m = last('received_at_mena'); return m ? { at: iso(m.occurred_at), condition: m.condition, notes: m.remarks } : null; })(),
+    // D16: ready for MENA pickup (partner) and the physical pickup by LinusBio MENA, with the partner's acknowledgement.
+    readyForPickup: (() => { const m = last('ready_for_dispatch'); return m && m.handover.readyFor === 'mena_pickup' ? { at: iso(m.occurred_at), packageCondition: m.condition, notes: m.remarks } : null; })(),
+    menaPickup: await (async () => {
+      const m = last('picked_up_from_partner');
+      if (!m) return null;
+      const ack = (await db.query<{ acknowledged_at: Date }>('SELECT acknowledged_at FROM custody_handover_acknowledgements WHERE custody_event_id = $1', [m.id])).rows[0];
+      return { at: iso(m.occurred_at), packageCondition: m.condition, discrepancies: m.remarks, location: m.handover.pickupLocation ?? null, partnerAcknowledgedAt: ack ? iso(ack.acknowledged_at) : null };
+    })(),
     menaHold: (() => { const m = last('on_hold_at_mena'); return m ? { at: iso(m.occurred_at), reason: m.remarks } : null; })(),
     shipment: d && d.handover.shipmentId ? { id: d.handover.shipmentId, laboratory: d.handover.destinationLaboratory ?? null } : null,
   };
@@ -181,19 +196,22 @@ export async function menaSampleView(db: Queryable, s: SampleRow) {
   return {
     ...core(s), identifiers: { kitId: s.kit_code, customerId: s.customer_code, orderId: s.tracking_id, partnerId: s.partner_ref },
     originPartner: s.partner_code ? { code: s.partner_code, name: s.partner_name } : null,
-    menaDispatch: f.menaDispatch, menaReceipt: f.menaReceipt, menaHold: f.menaHold, rejection: f.rejection,
+    readyForPickup: f.readyForPickup, menaPickup: f.menaPickup, menaDispatch: f.menaDispatch, menaReceipt: f.menaReceipt, menaHold: f.menaHold, rejection: f.rejection,
     internationalDispatch: f.dispatch ? { ...f.dispatch, laboratory: f.shipment?.laboratory ?? null, shipmentId: f.shipment?.id ?? null } : null,
-    steps: f.steps, allowedActions: allowedActions('central', s.status).filter((a) => a !== 'dispatch_to_laboratory'),
+    // The pickup is confirmed from the Partner Pickups page (partner branch chosen first); shipments from their own page.
+    steps: f.steps, allowedActions: allowedActions('central', s.status).filter((a) => a !== 'dispatch_to_laboratory' && a !== 'pickup_from_partner'),
   };
 }
-export const MENA_SAMPLE_KEYS = ['allowedActions', 'branch', 'collectedAt', 'id', 'identifiers', 'internationalDispatch', 'kitId', 'menaDispatch', 'menaHold', 'menaReceipt', 'originPartner', 'rejection', 'sampleType', 'status', 'statusChangedAt', 'steps', 'trackingId'];
+export const MENA_SAMPLE_KEYS = ['allowedActions', 'branch', 'collectedAt', 'id', 'identifiers', 'internationalDispatch', 'kitId', 'menaDispatch', 'menaHold', 'menaPickup', 'menaReceipt', 'originPartner', 'readyForPickup', 'rejection', 'sampleType', 'status', 'statusChangedAt', 'steps', 'trackingId'];
 
 /** Collection staff view: operational data plus the patient's age and gender only (unchanged rule). */
 export async function staffSampleView(db: Queryable, s: SampleRow) {
   const f = await custodyFacts(db, s.id);
   // Migration 0025: the branch's own dispatch is the one to LinusBio MENA (a legacy direct dispatch is shown as before).
+  // D16: historical partner dispatches keep their courier data (read-only); new samples are picked up by LinusBio MENA.
   const dispatch = f.menaDispatch ? { to: 'mena', at: f.menaDispatch.at, courier: f.menaDispatch.courier, shipmentTrackingNumber: f.menaDispatch.trackingNumber } : f.dispatch;
-  return { ...core(s), patientAge: age(s.dob), patientGender: s.gender, dispatch, steps: f.steps, allowedActions: allowedActions('branch', s.status) };
+  const pickup = f.menaPickup ? { at: f.menaPickup.at, packageCondition: f.menaPickup.packageCondition, partnerAcknowledgedAt: f.menaPickup.partnerAcknowledgedAt } : null;
+  return { ...core(s), patientAge: age(s.dob), patientGender: s.gender, readyForPickup: f.readyForPickup, pickup, dispatch, steps: f.steps, allowedActions: allowedActions('branch', s.status) };
 }
 
 /**
@@ -225,7 +243,7 @@ export async function labSampleView(db: Queryable, s: SampleRow, deps?: Deps) {
   };
 }
 
-export const STAFF_SAMPLE_KEYS = ['allowedActions', 'branch', 'collectedAt', 'dispatch', 'id', 'kitId', 'patientAge', 'patientGender', 'sampleType', 'status', 'statusChangedAt', 'steps', 'trackingId'];
+export const STAFF_SAMPLE_KEYS = ['allowedActions', 'branch', 'collectedAt', 'dispatch', 'id', 'kitId', 'patientAge', 'patientGender', 'pickup', 'readyForPickup', 'sampleType', 'status', 'statusChangedAt', 'steps', 'trackingId'];
 export const LAB_SAMPLE_KEYS = ['allowedActions', 'branch', 'collectedAt', 'dispatch', 'id', 'identifiers', 'kitId', 'lisId', 'patientAge', 'patientGender', 'patientInitials', 'questionnaire', 'receipt', 'rejection', 'report', 'sampleType', 'status', 'statusChangedAt', 'steps', 'trackingId'];
 
 function invalid(code: string, message: string) {
@@ -241,19 +259,23 @@ export async function recordCustodyAction(deps: Deps, actor: SessionInfo, side: 
   opts: { shipment?: { id: string; courier: string; trackingNumber: string; laboratoryId: string; laboratoryCode: string; locationCode: string }; tx?: Queryable } = {}) {
   // Migration 0025: the former direct partner-to-laboratory dispatch is retired (every sample goes through LinusBio MENA).
   if (input.action === 'dispatch') throw invalid('DIRECT_LAB_DISPATCH_NOT_ALLOWED', 'Samples are dispatched to LinusBio MENA, never directly to the laboratory.');
+  // D16: partners do not arrange couriers or dispatch; LinusBio MENA collects ready samples at the branch.
+  if (input.action === 'dispatch_to_mena') throw invalid('DOMESTIC_DISPATCH_RETIRED', 'Partners no longer dispatch samples. Mark the sample ready for MENA pickup; LinusBio MENA collects it at the branch.');
   const rule = ACTIONS[input.action];
   if (!rule || rule.side !== side) throw invalid('ACTION_NOT_ALLOWED', 'This action is not available here.');
   // The international dispatch happens only through a LinusBio MENA shipment (all kits of the shipment together).
   if (input.action === 'dispatch_to_laboratory' && !opts.shipment) throw invalid('SHIPMENT_REQUIRED', 'Dispatch to the laboratory from an international shipment.');
-  const needed = side === 'branch' ? 'custody.record_branch' : side === 'laboratory' ? 'custody.record_lab' : input.action === 'dispatch_to_laboratory' ? 'mena.ship' : 'mena.receive';
+  const needed = side === 'branch' ? 'custody.record_branch' : side === 'laboratory' ? 'custody.record_lab'
+    : input.action === 'dispatch_to_laboratory' ? 'mena.ship' : input.action === 'pickup_from_partner' ? 'mena.pickup' : 'mena.receive';
   if (!actor.permissions.has(needed)) throw Errors.forbidden();
 
   if (input.action === 'receive' && !input.condition) throw invalid('CONDITION_REQUIRED', 'Record the condition of the sample on receipt.');
-  if ((input.action === 'dispatch_to_mena' || input.action === 'receive_at_mena') && !input.condition) {
+  if ((input.action === 'ready_for_dispatch' || input.action === 'pickup_from_partner' || input.action === 'receive_at_mena') && !input.condition) {
     throw invalid('CONDITION_REQUIRED', 'Record the package condition.');
   }
+  if (input.action === 'pickup_from_partner' && !input.pickupBranchId) throw invalid('PICKUP_BRANCH_REQUIRED', 'Choose the partner branch you are collecting from.');
   let centralLocation: { id: string; code: string } | null = null;
-  if (input.action === 'dispatch_to_mena') {
+  if (input.action === 'pickup_from_partner') {
     const locs = (await deps.db.query<{ id: string; code: string }>('SELECT id, code FROM central_locations WHERE active ORDER BY code')).rows;
     centralLocation = input.centralLocationId ? locs.find((l) => l.id === input.centralLocationId) ?? null : locs.length === 1 ? locs[0]! : null;
     if (!centralLocation) throw invalid('CENTRAL_LOCATION_REQUIRED', 'Choose the LinusBio MENA receiving location.');
@@ -274,6 +296,11 @@ export async function recordCustodyAction(deps: Deps, actor: SessionInfo, side: 
 
   const { sample: found, identifiedBy } = await resolveSample(deps.db, deps, input.code);
   if (side === 'branch') await assertBranchAccess(deps.db, actor, found, meta);
+  // D16: a kit is collected only at its own partner branch (a kit of another branch scanned there is refused, unchanged).
+  if (input.action === 'pickup_from_partner' && found.branch_id !== input.pickupBranchId) {
+    await auditSafe(deps.db, { ...meta, action: 'custody.pickup_wrong_branch', outcome: 'denied', targetType: 'sample', targetId: found.id });
+    throw new AppError(409, 'PICKUP_WRONG_BRANCH', 'This kit belongs to another partner branch. Do not collect it here.');
+  }
 
   const run = <T>(fn: (tx: Queryable) => Promise<T>) => (opts.tx ? fn(opts.tx) : withTx(deps.db, fn));
   try {
@@ -295,26 +322,55 @@ export async function recordCustodyAction(deps: Deps, actor: SessionInfo, side: 
       if (side === 'laboratory') await assertLabAccess(tx, actor.userId, { id: found.id });
       // Milestone 4: after a required consent is withdrawn, no further laboratory processing (Part A §10.2). The lab learns
       // only that processing is not permitted, never the consent details. Receipt and rejection stay possible.
+      // D16: "Ready for MENA pickup" only when the collection requirements are still met (Partner ID where required, as at
+      // collection: partnerRefRequired in operations.service; required consents not withdrawn). Kit, customer and order
+      // association come from the resolved sample itself.
+      if (input.action === 'ready_for_dispatch') {
+        const c = await consentState(tx, found.registration_id);
+        if (c && c.requiredWithdrawn.length) throw new AppError(409, 'PROCESSING_NOT_PERMITTED', 'A required consent was withdrawn. This sample cannot be released for pickup. Contact LinusBio MENA.');
+        const reg = (await tx.query<{ collection_method: string; partner_id: string | null }>(
+          'SELECT r.collection_method, b.partner_id FROM registrations r JOIN collection_branches b ON b.id = $2 WHERE r.id = $1', [found.registration_id, cur.branch_id])).rows[0]!;
+        if (c && reg.collection_method !== 'home_kit' && reg.partner_id && !found.partner_ref) {
+          throw new AppError(409, 'PARTNER_REF_MISSING', 'Enter the Partner ID for this order before marking the sample ready for pickup.');
+        }
+        if (!found.kit_code || !found.tracking_id || !found.customer_code) throw new AppError(409, 'IDENTIFIERS_INCOMPLETE', 'This sample is missing its Kit ID, Customer ID or Order ID. Contact LinusBio MENA.');
+      }
       if (side === 'laboratory' && ['start_analysis', 'complete_analysis', 'report_available'].includes(input.action)) {
         const c = await consentState(tx, found.registration_id);
         if (c && c.requiredWithdrawn.length) throw new AppError(409, 'PROCESSING_NOT_PERMITTED', 'Further processing of this sample is not permitted. Contact LinusBio MENA.');
       }
 
       const handover: Record<string, string> = {};
-      if (input.action === 'dispatch_to_mena') {
-        // Domestic leg: Wareed → LinusBio MENA. Transport details are optional (hand delivery is possible).
-        if (input.courier?.trim()) handover.courier = input.courier.trim().slice(0, 120);
-        if (input.shipmentTrackingNumber?.trim()) handover.shipmentTrackingNumber = input.shipmentTrackingNumber.trim().slice(0, 120);
-        handover.handedOverBy = 'collection_branch';
+      if (input.action === 'ready_for_dispatch') {
+        // D16: the sample stays in partner custody until LinusBio MENA physically collects it. Identifier snapshot for the record.
+        handover.readyFor = 'mena_pickup';
+        handover.packagingStatus = 'packaged';
         handover.originBranch = found.b_code;
         if (found.partner_code) handover.originPartner = found.partner_code;
+        handover.kitId = found.kit_code!;
+        handover.customerId = found.customer_code!;
+        handover.orderId = found.tracking_id;
+        if (found.partner_ref) handover.partnerId = found.partner_ref;
+        handover.custody = 'partner';
+      }
+      if (input.action === 'pickup_from_partner') {
+        // D16: physical collection at the branch by the signed-in LinusBio MENA employee (recorded_by). The responsible
+        // partner employee is the one who marked the kit ready (system record); their own acknowledgement is separate.
+        const ready = (await tx.query<{ recorded_by: string }>(
+          `SELECT recorded_by FROM custody_events WHERE sample_id = $1 AND to_status = 'ready_for_dispatch' ORDER BY id DESC LIMIT 1`, [found.id])).rows[0];
+        handover.pickedUpBy = 'linusbio_mena';
+        handover.originBranch = found.b_code;
+        if (found.partner_code) handover.originPartner = found.partner_code;
+        handover.pickupLocation = `partner_branch:${found.b_code}`;
+        if (ready) handover.readyMarkedBy = ready.recorded_by;
         handover.centralLocation = centralLocation!.code;
-        handover.verification = 'dispatch_record_only';
+        if (input.pickupBatch) handover.pickupBatch = input.pickupBatch;
+        handover.verification = identifiedBy === 'kit_qr' ? 'kit_label_scanned_at_pickup' : 'kit_id_entered_at_pickup';
         await tx.query('UPDATE samples SET central_location_id = $2 WHERE id = $1', [found.id, centralLocation!.id]);
       }
       if (input.action === 'receive_at_mena') {
         const loc = (await tx.query<{ code: string }>('SELECT l.code FROM samples s JOIN central_locations l ON l.id = s.central_location_id WHERE s.id = $1', [found.id])).rows[0];
-        handover.receivedFrom = 'partner_branch_shipment';
+        handover.receivedFrom = cur.status === 'picked_up_from_partner' ? 'mena_pickup' : 'partner_branch_shipment';
         if (loc) handover.centralLocation = loc.code;
         handover.verification = identifiedBy === 'kit_qr' ? 'kit_label_scanned_on_receipt' : 'kit_id_entered_on_receipt';
       }
@@ -341,11 +397,12 @@ export async function recordCustodyAction(deps: Deps, actor: SessionInfo, side: 
         `INSERT INTO custody_events (sample_id, registration_id, event_type, from_status, to_status, recorded_by, actor_role, location_type, branch_id,
                                      identified_by, handover, condition, reason_category, remarks, idempotency_key, request_id)
          VALUES ($1, $2, 'transition', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
-        [found.id, found.registration_id, cur.status, rule.to, actor.userId, role, side === 'branch' ? 'branch' : side === 'central' ? 'central_inventory' : 'laboratory',
-          side === 'branch' ? cur.branch_id : null, identifiedBy, JSON.stringify(handover), input.condition ?? null,
+        [found.id, found.registration_id, cur.status, rule.to, actor.userId, role,
+          side === 'branch' || input.action === 'pickup_from_partner' ? 'branch' : side === 'central' ? 'central_inventory' : 'laboratory',
+          side === 'branch' || input.action === 'pickup_from_partner' ? cur.branch_id : null, identifiedBy, JSON.stringify(handover), input.condition ?? null,
           input.action === 'reject' || input.action === 'reject_at_mena' ? input.reasonCategory : null, (input.remarks ?? input.custodyNote)?.trim().slice(0, 1000) || null, input.idempotencyKey, meta.requestId]);
       // Milestone 4: a home self-collection kit is "forwarded to the laboratory" when its sample leaves the branch.
-      if (input.action === 'dispatch_to_mena') {
+      if (input.action === 'pickup_from_partner') {
         await tx.query(
           `INSERT INTO home_kit_events (registration_id, status, courier, tracking_number, actor_user_id, actor_role)
            SELECT r.id, 'forwarded_to_laboratory', NULL, NULL, $2, $3 FROM registrations r WHERE r.id = $1 AND r.collection_method = 'home_kit'`,
@@ -471,7 +528,8 @@ export async function customerTimeline(db: Queryable, registrationId: string, cr
   const recollections = await db.query<{ created_at: Date }>('SELECT created_at FROM recollection_authorizations WHERE registration_id = $1 ORDER BY id', [registrationId]);
   const map: Record<string, string> = {
     // Migration 0025: partner → LinusBio MENA → laboratory. A legacy direct dispatch shows as "sent to the laboratory".
-    collected: 'sample_collected', dispatched_to_mena: 'sample_dispatched', received_at_mena: 'received_at_linusbio', dispatched: 'sent_to_laboratory',
+    // D16: the MENA pickup at the branch is the moment the sample leaves the partner (same customer step as the old dispatch).
+    collected: 'sample_collected', picked_up_from_partner: 'sample_dispatched', dispatched_to_mena: 'sample_dispatched', received_at_mena: 'received_at_linusbio', dispatched: 'sent_to_laboratory',
     received_by_laboratory: 'received_by_laboratory',
     analysis_in_progress: 'analysis_in_progress', analysis_completed: 'analysis_completed', report_available: 'report_available', rejected: 'sample_issue',
   };
@@ -483,6 +541,33 @@ export async function customerTimeline(db: Queryable, registrationId: string, cr
   for (const r of recollections.rows) steps.push({ step: 'recollection_required', at: r.created_at.toISOString() });
   steps.sort((a, b) => a.at.localeCompare(b.at));
   return steps;
+}
+
+/**
+ * D16: partner-side acknowledgement of the physical handover, by the signed-in partner employee of the kit's branch, AFTER
+ * LinusBio MENA confirmed the pickup. Append-only evidence (one per pickup); never changes the status and never stands in
+ * for the pickup itself. Nobody can acknowledge on someone else's behalf: the acknowledging account is the session's.
+ */
+export async function acknowledgeHandover(deps: Deps, actor: SessionInfo, code: string, note: string | undefined, meta: AuditMeta) {
+  if (!actor.permissions.has('custody.record_branch')) throw Errors.forbidden();
+  const { sample } = await resolveSample(deps.db, deps, code);
+  assertNotQuarantined(sample);
+  await assertBranchAccess(deps.db, actor, sample, meta);
+  return withTx(deps.db, async (tx) => {
+    await tx.query('SELECT 1 FROM samples WHERE id = $1 FOR UPDATE', [sample.id]);
+    const ev = (await tx.query<{ id: string; branch_id: string | null }>(
+      `SELECT id, branch_id FROM custody_events WHERE sample_id = $1 AND to_status = 'picked_up_from_partner' AND event_type = 'transition' ORDER BY id DESC LIMIT 1`, [sample.id])).rows[0];
+    if (!ev) throw new AppError(409, 'PICKUP_NOT_CONFIRMED', 'LinusBio MENA has not confirmed a pickup of this kit yet. Hand it over only to LinusBio MENA staff, who confirm the pickup first.');
+    const done = (await tx.query<{ acknowledged_at: Date }>('SELECT acknowledged_at FROM custody_handover_acknowledgements WHERE custody_event_id = $1', [ev.id])).rows[0];
+    if (done) return { acknowledged: true, replayed: true, at: iso(done.acknowledged_at) };
+    const role = primaryRole(actor.roles) ?? 'unknown';
+    const row = (await tx.query<{ acknowledged_at: Date }>(
+      `INSERT INTO custody_handover_acknowledgements (custody_event_id, sample_id, branch_id, acknowledged_by, actor_role, note, request_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING acknowledged_at`,
+      [ev.id, sample.id, sample.branch_id, actor.userId, role, note?.trim().slice(0, 1000) || null, meta.requestId])).rows[0]!;
+    await audit(tx, { ...meta, action: 'custody.handover_acknowledged', outcome: 'success', targetType: 'sample', targetId: sample.id, metadata: { kitId: sample.kit_code, custodyEventId: Number(ev.id) } });
+    return { acknowledged: true, replayed: false, at: iso(row.acknowledged_at) };
+  });
 }
 
 export const newIdempotencyKey = () => randomUUID();

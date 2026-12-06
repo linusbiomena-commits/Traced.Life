@@ -1,5 +1,7 @@
 # LinusBio MENA Central Inventory, international shipment and laboratory workflow (migration 0025)
 
+> **Superseded in part by D16 (6 Dec 2026, migration 0026):** partners no longer dispatch by domestic courier. LinusBio MENA physically picks ready kits up at the partner branch, then confirms arrival. See `partner-pickup.md`. Inspection, international shipment and the laboratory steps below are unchanged.
+
 Owner instructions of 1 Dec 2026 ("Mandatory Central Inventory, International Shipment and Laboratory Workflow
 Correction" and "Final Central Inventory, Courier Logistics, Laboratory Workflow and Live Deployment"). Supersedes the
 direct partner-to-laboratory dispatch. The Collection Staff portal (registration QR, Partner ID → Kit ID, single Link

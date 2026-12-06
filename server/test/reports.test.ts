@@ -77,7 +77,7 @@ async function analysed(patient: Record<string, unknown> = {}, contact: Record<s
     instructionsId: ready.collectionInstructions.id, checklist: ready.collectionInstructions.checklist.map((i: { id: string }) => i.id) });
   const sample = col.body.collection.sample as { id: string; kitId: string };
   const code = kit.qr;
-  for (const [a, s, x] of [['package', 'collected', {}], ['ready_for_dispatch', 'packaged', {}], ['dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'T-1' }]] as const) {
+  for (const [a, s, x] of [['package', 'collected', {}], ['ready_for_dispatch', 'packaged', { condition: 'intact' }], ['dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'T-1' }]] as const) {
     expect((await act(staffRuh.c, 'staff', code, a, s, x)).status).toBe(200);
   }
   for (const [a, s, x] of [['receive', 'dispatched', { condition: 'intact' }], ['start_analysis', 'received_by_laboratory', {}], ['complete_analysis', 'analysis_in_progress', {}]] as const) {

@@ -295,16 +295,35 @@ export async function scanKit(db: Queryable, deps: Deps, code: string) {
 export async function staffKits(db: Queryable, userId: string) {
   const { rows } = await db.query(
     `SELECT k.id, k.kit_code, k.status, k.status_changed_at, b.code AS branch_code, b.name_en, b.name_ar, d.shipment_ref, d.dispatched_at,
-            (SELECT s.status FROM samples s WHERE s.kit_ref = k.id ORDER BY s.collected_at DESC LIMIT 1) AS sample_status
+            (SELECT s.status FROM samples s WHERE s.kit_ref = k.id ORDER BY s.collected_at DESC LIMIT 1) AS sample_status,
+            EXISTS (SELECT 1 FROM samples s JOIN custody_events e ON e.sample_id = s.id WHERE s.kit_ref = k.id AND e.to_status = 'picked_up_from_partner' AND e.event_type = 'transition') AS picked_up
        FROM kits k JOIN collection_branches b ON b.id = k.branch_id
        JOIN staff_branch_assignments a ON a.branch_id = k.branch_id AND a.user_id = $1 AND a.revoked_at IS NULL
        LEFT JOIN LATERAL (SELECT kd.shipment_ref, kd.dispatched_at FROM kit_events e JOIN kit_dispatches kd ON kd.id = e.dispatch_id
                            WHERE e.kit_id = k.id ORDER BY e.id DESC LIMIT 1) d ON true
-      -- Migration 0025: also the branch's collected kits until they reach LinusBio MENA (and 30 days after leaving).
+      -- Migration 0025 / D16: also the branch's collected kits (with history after they left the branch).
       WHERE k.status IN ('dispatched', 'received', 'assigned')
-         OR (k.status = 'consumed' AND EXISTS (SELECT 1 FROM samples s WHERE s.kit_ref = k.id AND s.legacy_quarantined_at IS NULL
-               AND (s.status IN ('collected', 'packaged', 'ready_for_dispatch') OR (s.status = 'dispatched_to_mena' AND s.status_changed_at > now() - interval '30 days'))))
-      ORDER BY k.kit_seq LIMIT 500`, [userId]);
+         OR (k.status = 'consumed' AND EXISTS (SELECT 1 FROM samples s WHERE s.kit_ref = k.id AND s.legacy_quarantined_at IS NULL))
+      ORDER BY k.status_changed_at DESC LIMIT 500`, [userId]);
   return rows.map((r) => ({ id: r.id, kitId: r.kit_code, status: r.status, statusChangedAt: iso(r.status_changed_at), branch: { code: r.branch_code, nameEn: r.name_en, nameAr: r.name_ar },
-    shipmentRef: r.shipment_ref, dispatchedAt: iso(r.dispatched_at), sampleStatus: r.sample_status ?? null }));
+    shipmentRef: r.shipment_ref, dispatchedAt: iso(r.dispatched_at), sampleStatus: r.sample_status ?? null, pickedUp: Boolean(r.picked_up) }));
+}
+
+/**
+ * D16: Partner inventory figures for the staff member's own branches, counted in the database. Unused kits and collected
+ * samples are kept apart; "picked up" counts kits LinusBio MENA physically collected; "left" includes historical dispatches.
+ */
+export async function staffKitSummary(db: Queryable, userId: string) {
+  const r = (await db.query<Record<string, number>>(
+    `WITH mine AS (SELECT branch_id FROM staff_branch_assignments WHERE user_id = $1 AND revoked_at IS NULL),
+          smp AS (SELECT s.id, s.status FROM samples s WHERE s.branch_id IN (SELECT branch_id FROM mine) AND s.legacy_quarantined_at IS NULL AND s.kit_ref IS NOT NULL)
+     SELECT (SELECT count(*) FROM kits WHERE branch_id IN (SELECT branch_id FROM mine) AND status = 'dispatched')::int AS incoming,
+            (SELECT count(*) FROM kits WHERE branch_id IN (SELECT branch_id FROM mine) AND status = 'received')::int AS available,
+            (SELECT count(*) FROM kits WHERE branch_id IN (SELECT branch_id FROM mine) AND status = 'assigned')::int AS linked,
+            (SELECT count(*) FROM smp WHERE status = 'collected')::int AS collected,
+            (SELECT count(*) FROM smp WHERE status = 'packaged')::int AS packaged,
+            (SELECT count(*) FROM smp WHERE status = 'ready_for_dispatch')::int AS awaiting_pickup,
+            (SELECT count(*) FROM smp WHERE EXISTS (SELECT 1 FROM custody_events e WHERE e.sample_id = smp.id AND e.to_status = 'picked_up_from_partner' AND e.event_type = 'transition'))::int AS picked_up,
+            (SELECT count(*) FROM smp WHERE status NOT IN ('collected', 'packaged', 'ready_for_dispatch'))::int AS left_branch`, [userId])).rows[0]!;
+  return { incoming: r.incoming, available: r.available, linked: r.linked, collected: r.collected, packaged: r.packaged, awaitingPickup: r.awaiting_pickup, pickedUp: r.picked_up, history: r.left_branch };
 }

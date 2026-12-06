@@ -10,7 +10,7 @@ import { requirePermission } from '../../middleware/rbac.ts';
 import { audit } from '../audit/audit.service.ts';
 import { renderQrPng, renderQrSvg } from '../qr/qr.service.ts';
 import {
-  allocateKits, dispatchKits, KIT_LABEL_SIZES, KIT_STATUSES, kitRecord, kitStats, listBatches, listKits, markKits, receiveKits, recoverKit, recordKitLabelPrints, scanKit, staffKits, unallocateKits,
+  allocateKits, dispatchKits, KIT_LABEL_SIZES, KIT_STATUSES, kitRecord, kitStats, listBatches, listKits, markKits, receiveKits, recoverKit, recordKitLabelPrints, scanKit, staffKits, staffKitSummary, unallocateKits,
 } from './inventory.ts';
 import { generateKits, kitQrUrl, kitToken, resolveKit } from './kits.ts';
 
@@ -168,6 +168,8 @@ export function staffKitRoutes(deps: Deps) {
   const receive = requirePermission(deps, 'kit.receive');
 
   r.get('/kits', receive, async (c) => c.json({ items: await staffKits(db, c.get('session')!.userId) }));
+  // D16: Partner inventory counts for the staff member's own branches (database counts, branch isolation).
+  r.get('/kits/summary', receive, async (c) => c.json(await staffKitSummary(db, c.get('session')!.userId)));
 
   r.post('/kits/receive', receive, async (c) => {
     const body = await parseBody(c, z.strictObject({ kitIds: kitIds.optional(), code: z.string().trim().min(1).max(300).optional() }));

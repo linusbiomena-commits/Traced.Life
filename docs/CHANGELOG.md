@@ -1,5 +1,9 @@
 # TRACED: Changelog
 
+## 2026-12-06: Partner Portal rename + LinusBio MENA physical pickup (D16, migration 0026)
+- "Collection Staff Portal" is now **Partner Portal** / بوابة الشركاء (roles, URLs and API unchanged). Partner Staff mark kits **Ready for MENA pickup** (validated, condition required, no courier); domestic dispatch is refused by the backend (`DOMESTIC_DISPATCH_RETIRED`).
+- New Central Inventory → **Partner Pickups** (`mena.pickup`): queue filters, camera/USB/typed scan, per-kit verification, individual or batch **Confirm pickup from Partner** (one event per kit), new status `picked_up_from_partner`, separate arrival scan. Append-only partner handover acknowledgement. Partner inventory counts from the database. Kit Details and customer timelines updated. Legacy `dispatched_to_mena` records stay receivable; no pickups fabricated. Details `docs/milestone-k/partner-pickup.md`.
+
 ## 2026-12-03: Shop anchor scroll inlined (final); press link fixed; icon finding retracted
 - Live re-check showed the deferred anchor script could wait ~3 s behind third-party deferred scripts; the code is now inlined (`scripts/public-snippets/anchor-scroll.js`, patch step 8) and keeps the packages in place while images load. Commit `5326d7a`, Vercel `dpl_14WHWJMN44YAkDxHoUfdqSTA5rRc`; live 20/20 fresh loads at the packages (0.49–0.93 s), before DOMContentLoaded.
 - Press article folder renamed from `…traced™-…` to an ASCII slug (EN + AR), two links updated, permanent redirects from the old address; 2 regression tests. Header Shop/My Account names verified in Chromium's accessibility tree (finding was a tool false positive).

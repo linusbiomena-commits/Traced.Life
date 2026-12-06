@@ -94,7 +94,7 @@ describe('D10: five business identifiers, no Sample ID', () => {
     expect((await staff.c.post('/staff/samples/scan', { code: `${reg.trackingId}-S01` })).status).toBe(404);
 
     await act(staff.c, 'staff', kit!.qr, 'package', 'collected');
-    await act(staff.c, 'staff', kit!.qr, 'ready_for_dispatch', 'packaged');
+    await act(staff.c, 'staff', kit!.qr, 'ready_for_dispatch', 'packaged', { condition: 'intact' });
     expect((await act(staff.c, 'staff', kit!.qr, 'dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: 'D10-1', laboratoryId: LAB })).status).toBe(200);
     expect((await act(lab.c, 'lab', kit!.kitId, 'receive', 'dispatched', { condition: 'intact' })).status).toBe(200);
     const labView = (await lab.c.post('/lab/samples/scan', { code: kit!.qr })).body.sample;
@@ -128,7 +128,7 @@ describe('D10: five business identifiers, no Sample ID', () => {
     const first = await collect(sid);
     expect(first.status).toBe(200);
     await act(staff.c, 'staff', k1!.qr, 'package', 'collected');
-    await act(staff.c, 'staff', k1!.qr, 'ready_for_dispatch', 'packaged');
+    await act(staff.c, 'staff', k1!.qr, 'ready_for_dispatch', 'packaged', { condition: 'intact' });
     await act(staff.c, 'staff', k1!.qr, 'dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: 'D10-2', laboratoryId: LAB });
     const rej = await act(lab.c, 'lab', k1!.qr, 'reject', 'dispatched', { reasonCategory: 'damaged_packaging', remarks: 'Synthetic: tube cracked' });
     expect(rej.status, JSON.stringify(rej.body)).toBe(200);

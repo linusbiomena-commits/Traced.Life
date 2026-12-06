@@ -38,7 +38,7 @@ export default async function render({ app }) {
   const scanner = sampleScanner(async (code) => {
     try {
       reportResult(await api('POST', '/staff/kits/receive', { code }));
-      await load();
+      await Promise.all([load(), loadSummary()]);
     } catch (err) {
       mount(scanner.status, alertBox('error', errorMessage(err)));
     }
@@ -51,7 +51,7 @@ export default async function render({ app }) {
     try {
       reportResult(await api('POST', '/staff/kits/receive', { kitIds: [...selected] }));
       selected.clear();
-      await load();
+      await Promise.all([load(), loadSummary()]);
     } catch (err) {
       mount(note, alertBox('error', errorMessage(err)));
     } finally {
@@ -59,11 +59,21 @@ export default async function render({ app }) {
     }
   });
 
-  // Migration 0025: categories of the branch's kits (unused kits vs. collected samples).
+  // D16: Partner inventory categories (unused kits vs. collected samples). Counts come from the database (/staff/kits/summary).
+  const LEFT = (k) => k.status === 'consumed' && k.sampleStatus && !['collected', 'packaged', 'ready_for_dispatch'].includes(k.sampleStatus);
   const CATS = {
     incoming: (k) => k.status === 'dispatched', available: (k) => k.status === 'received', linked: (k) => k.status === 'assigned',
-    collected: (k) => ['collected', 'packaged', 'ready_for_dispatch'].includes(k.sampleStatus), sent: (k) => k.sampleStatus === 'dispatched_to_mena',
+    collected: (k) => k.sampleStatus === 'collected', packaged: (k) => k.sampleStatus === 'packaged', awaitingPickup: (k) => k.sampleStatus === 'ready_for_dispatch',
+    pickedUp: (k) => k.pickedUp, history: LEFT,
   };
+  const summary = h('div', { class: 'p-stats', 'data-partner-inventory': '' });
+  async function loadSummary() {
+    try {
+      const s = await api('GET', '/staff/kits/summary');
+      mount(summary, Object.keys(CATS).map((c) => h('button', { type: 'button', class: 'p-stat', 'data-cat': c, onclick: () => { cat.value = c; load(); } },
+        h('span', { class: 'p-stat__value' }, String(s[c] ?? 0)), h('span', { class: 'p-stat__label' }, t(`kit.cat.${c}`)))));
+    } catch (err) { mount(summary, alertBox('error', errorMessage(err))); }
+  }
   const cat = h('select', { class: 'p-input', id: 'kit-cat', 'aria-label': t('kit.category') }, h('option', { value: '' }, t('kit.cat.all')),
     Object.keys(CATS).map((c) => h('option', { value: c }, t(`kit.cat.${c}`))));
   cat.addEventListener('change', () => load());
@@ -89,8 +99,9 @@ export default async function render({ app }) {
     h('p', { class: 'p-badge p-badge--muted' }, t('staff.portal')),
     h('div', { class: 'p-mt-s' }, pageHeading(t('kit.staffTitle'), t('kit.staffLead'))),
     h('div', { class: 'p-stack' }, scanner.el, note, homeKitReturn(),
+      h('section', { class: 'p-card p-stack' }, h('h2', { class: 'p-h2' }, t('kit.inventoryTitle')), summary),
       h('section', { class: 'p-card p-stack' }, h('h2', { class: 'p-h2' }, t('kit.staffListTitle')),
         h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: 'kit-cat' }, t('kit.category')), cat), list, h('div', { class: 'p-actions' }, receiveBtn)))));
   focusTitle();
-  await load();
+  await Promise.all([load(), loadSummary()]);
 }

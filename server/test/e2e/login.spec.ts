@@ -68,7 +68,7 @@ test('customer sign-in page shows discreet Staff Login | Admin Login links (EN, 
   await expect(page.getByRole('link', { name: 'Create an account' })).toBeVisible(); // existing link kept
   await shot(page, 'a01-customer-sign-in-links-en');
   await links.getByRole('link', { name: 'Staff Login' }).click();
-  await expect(page.getByRole('heading', { name: 'Staff sign in' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Partner Portal sign in' })).toBeVisible();
   await page.goBack();
   await page.getByRole('link', { name: 'Admin Login' }).click();
   await expect(page.getByRole('heading', { name: 'Admin sign in' })).toBeVisible();

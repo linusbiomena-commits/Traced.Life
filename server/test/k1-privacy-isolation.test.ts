@@ -57,7 +57,7 @@ async function collected(patient = { firstName: 'Canaryfirst', lastName: 'Canary
 async function dispatchedTo(labId: string) {
   const c = await collected();
   await act(staff.c, 'staff', c.sample.kitId, 'package', 'collected');
-  await act(staff.c, 'staff', c.sample.kitId, 'ready_for_dispatch', 'packaged');
+  await act(staff.c, 'staff', c.sample.kitId, 'ready_for_dispatch', 'packaged', { condition: 'intact' });
   expect((await act(staff.c, 'staff', c.sample.kitId, 'dispatch', 'ready_for_dispatch', { courier: 'Aramex', shipmentTrackingNumber: 'K1-1', laboratoryId: labId })).status).toBe(200);
   return c;
 }
@@ -70,7 +70,7 @@ describe('K1: dispatch names its destination laboratory', () => {
   it('a dispatch without a laboratory is refused', async () => {
     const c = await collected();
     await act(staff.c, 'staff', c.sample.kitId, 'package', 'collected');
-    await act(staff.c, 'staff', c.sample.kitId, 'ready_for_dispatch', 'packaged');
+    await act(staff.c, 'staff', c.sample.kitId, 'ready_for_dispatch', 'packaged', { condition: 'intact' });
     // Migration 0025: the laboratory is chosen by LinusBio MENA at the international shipment, where it is required.
     expect((await act0(staff.c, 'staff', c.sample.kitId, 'dispatch', 'ready_for_dispatch', { courier: 'Aramex', shipmentTrackingNumber: 'K1-2' })).body.error.code).toBe('DIRECT_LAB_DISPATCH_NOT_ALLOWED');
     await expect(toLab(t, staff.c, c.sample.kitId, { courier: 'Aramex', shipmentTrackingNumber: 'K1-2' })).rejects.toThrow(/shipment prepared failed: 422/);
@@ -120,7 +120,7 @@ describe('K1: laboratory isolation on every lab endpoint', () => {
     // A legacy sample dispatched before a laboratory was required (no destination): invisible to every laboratory.
     const legacy = await collected();
     await act(staff.c, 'staff', legacy.sample.kitId, 'package', 'collected');
-    await act(staff.c, 'staff', legacy.sample.kitId, 'ready_for_dispatch', 'packaged');
+    await act(staff.c, 'staff', legacy.sample.kitId, 'ready_for_dispatch', 'packaged', { condition: 'intact' });
     await t.db.query(`UPDATE samples SET status = 'dispatched' WHERE id = $1`, [legacy.sample.id]);
     for (const l of [labA, labB]) {
       expect((await l.c.post('/lab/samples/scan', { code: legacy.sample.kitId })).status).toBe(404);
@@ -158,7 +158,7 @@ describe('K1: identity data per role', () => {
   it('laboratory: "M. A." initials of the tested person (never the representative), age and gender; Arabic names supported', async () => {
     const child = await collected({ firstName: 'Mohammed', lastName: 'Ahmed' }); // the customer helper's representative is "Fatimah Al-Harbi"
     await act(staff.c, 'staff', child.sample.kitId, 'package', 'collected');
-    await act(staff.c, 'staff', child.sample.kitId, 'ready_for_dispatch', 'packaged');
+    await act(staff.c, 'staff', child.sample.kitId, 'ready_for_dispatch', 'packaged', { condition: 'intact' });
     await act(staff.c, 'staff', child.sample.kitId, 'dispatch', 'ready_for_dispatch', { courier: 'Aramex', shipmentTrackingNumber: 'K1-3', laboratoryId: LAB_A });
     const view = (await labA.c.post('/lab/samples/scan', { code: child.sample.kitId })).body.sample;
     expect(view.patientInitials).toBe('M. A.');
@@ -171,7 +171,7 @@ describe('K1: identity data per role', () => {
 
     const ar = await collected({ firstName: 'عبدالرحمن', lastName: 'القحطاني' });
     await act(staff.c, 'staff', ar.sample.kitId, 'package', 'collected');
-    await act(staff.c, 'staff', ar.sample.kitId, 'ready_for_dispatch', 'packaged');
+    await act(staff.c, 'staff', ar.sample.kitId, 'ready_for_dispatch', 'packaged', { condition: 'intact' });
     await act(staff.c, 'staff', ar.sample.kitId, 'dispatch', 'ready_for_dispatch', { courier: 'Aramex', shipmentTrackingNumber: 'K1-4', laboratoryId: LAB_A });
     const arView = (await labA.c.post('/lab/samples/scan', { code: ar.sample.kitId })).body.sample;
     expect(arView.patientInitials).toBe('ع. ا.');

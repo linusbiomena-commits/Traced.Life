@@ -52,7 +52,7 @@ describe('application running as traced_app', () => {
     expect(collected.body.collection.sample.kitId).toBe(kit.kitId);
     const code = kit.qr;
     expect((await act(staff.c, 'staff', code, 'package', 'collected')).status).toBe(200);
-    expect((await act(staff.c, 'staff', code, 'ready_for_dispatch', 'packaged')).status).toBe(200);
+    expect((await act(staff.c, 'staff', code, 'ready_for_dispatch', 'packaged', { condition: 'intact' })).status).toBe(200);
     expect((await act(staff.c, 'staff', code, 'dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'TEST-1' })).status).toBe(200);
     expect((await act(lab.c, 'lab', code, 'receive', 'dispatched', { condition: 'intact' })).status).toBe(200);
     expect((await act(lab.c, 'lab', code, 'start_analysis', 'received_by_laboratory')).status).toBe(200);

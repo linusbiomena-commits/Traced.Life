@@ -157,7 +157,7 @@ describe('who sees the residence', () => {
     const done = await staff.c.post(`/staff/collection-sessions/${sid}/collect`, { instructionsId: v.collectionInstructions.id, checklist: v.collectionInstructions.checklist.map((i: { id: string }) => i.id), collectionArea: 'back_of_head' });
     expect(done.status, JSON.stringify(done.body)).toBe(200);
     for (const [action, expectedStatus] of [['package', 'collected'], ['ready_for_dispatch', 'packaged']] as const) {
-      expect((await staff.c.post('/staff/samples/action', { code: kit!.qr, action, expectedStatus, idempotencyKey: randomUUID() })).status).toBe(200);
+      expect((await staff.c.post('/staff/samples/action', { code: kit!.qr, action, expectedStatus, idempotencyKey: randomUUID(), ...(action === 'ready_for_dispatch' ? { condition: 'intact' } : {}) })).status).toBe(200);
     }
     await toLab(t, staff.c, kit!.qr, { courier: 'DHL', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'DHL-R-1' });
     const lab = await t.labOperator();

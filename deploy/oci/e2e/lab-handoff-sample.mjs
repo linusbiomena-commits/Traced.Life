@@ -118,10 +118,13 @@ async function main() {
   step('sample collected', col.status === 200, `status ${col.status} ${col.body?.error?.code ?? ''}`);
   const act = (c, base, action, expectedStatus, extra = {}) => c.post(`${base}/samples/action`, { code: kq, action, expectedStatus, idempotencyKey: randomUUID(), ...extra });
   step('packaged', (await act(collector, '/staff', 'package', 'collected')).status === 200);
-  step('ready for dispatch', (await act(collector, '/staff', 'ready_for_dispatch', 'packaged')).status === 200);
-  step('Wareed: Dispatch to LinusBio MENA', (await act(collector, '/staff', 'dispatch_to_mena', 'ready_for_dispatch', { condition: 'intact', courier: 'Wareed van', shipmentTrackingNumber: `DOM-${STAMP}` })).body?.status === 'dispatched_to_mena');
-  const rec = await act(mena, '/admin/mena', 'receive_at_mena', 'dispatched_to_mena', { condition: 'intact', remarks: 'Seal intact (synthetic)' });
-  step('LinusBio MENA receipt (Kit QR)', rec.body?.status === 'received_at_mena');
+  step('ready for MENA pickup', (await act(collector, '/staff', 'ready_for_dispatch', 'packaged', { condition: 'intact' })).status === 200);
+  // D16: LinusBio MENA collects the kit at the partner branch (no partner courier), the partner acknowledges, MENA confirms arrival.
+  const pu = await mena.post('/admin/mena/pickups/confirm', { branchId: ruh.id, items: [{ code: kq, idempotencyKey: randomUUID(), condition: 'intact', remarks: 'Synthetic pickup' }] });
+  step('LinusBio MENA: Confirm pickup from Partner (Kit QR)', pu.body?.results?.[0]?.status === 'picked_up_from_partner');
+  step('Partner Staff: handover acknowledged', (await collector.post('/staff/samples/acknowledge-handover', { code: kq, note: 'Synthetic handover' })).body?.acknowledged === true);
+  const rec = await act(mena, '/admin/mena', 'receive_at_mena', 'picked_up_from_partner', { condition: 'intact', remarks: 'Seal intact (synthetic)' });
+  step('LinusBio MENA arrival (Kit QR)', rec.body?.status === 'received_at_mena');
   step('inspection: accepted for shipment preparation', (await act(mena, '/admin/mena', 'accept_for_shipment', 'received_at_mena')).body?.status === 'ready_for_shipment');
   const awb = `LABTEST-${STAMP}`;
   const sh = await mena.post('/admin/mena/shipments', { laboratoryId: lab.id, courier: 'DHL Express', trackingNumber: awb, shipmentDate: today, notes: 'Laboratory handoff test (synthetic)', sampleIds: [rec.body?.sample?.id] });

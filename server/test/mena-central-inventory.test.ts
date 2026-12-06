@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MENA_SAMPLE_KEYS } from '../src/modules/custody/custody.service.ts';
 import { ensurePartnerRef, linkTestKit } from './helpers/kits.ts';
-import { menaClient } from './helpers/mena.ts';
+import { menaClient, menaPickup } from './helpers/mena.ts';
 import { assignBranch, customerWithRegistration, decodeQrPng, getBinary } from './helpers/registration.ts';
 import { setupTestApp, type TestClient, type TestEnv } from './helpers/test-app.ts';
 
@@ -41,7 +41,7 @@ async function ready() {
   const col = await staff.c.post(`/staff/collection-sessions/${v.collectionSessionId}/collect`, { instructionsId: r.collectionInstructions.id, checklist: r.collectionInstructions.checklist.map((i: { id: string }) => i.id) });
   expect(col.status, JSON.stringify(col.body)).toBe(200);
   for (const [action, expectedStatus] of [['package', 'collected'], ['ready_for_dispatch', 'packaged']]) {
-    expect((await staff.c.post('/staff/samples/action', { code: kit.qr, action, expectedStatus, idempotencyKey: randomUUID() })).status).toBe(200);
+    expect((await staff.c.post('/staff/samples/action', { code: kit.qr, action, expectedStatus, idempotencyKey: randomUUID(), ...(action === 'ready_for_dispatch' ? { condition: 'intact' } : {}) })).status).toBe(200);
   }
   return { kit, cust, sampleId: col.body.collection.sample.id as string };
 }
@@ -58,35 +58,37 @@ describe('Wareed → LinusBio MENA → laboratory', () => {
     const s = await ready();
     // Direct partner-to-laboratory dispatch is refused.
     expect((await staffAct(s.kit.qr, 'dispatch', 'ready_for_dispatch', { courier: 'X', shipmentTrackingNumber: 'Y', laboratoryId: LAB_A })).body.error.code).toBe('DIRECT_LAB_DISPATCH_NOT_ALLOWED');
-    // MENA cannot receive before the partner dispatch.
+    // MENA cannot receive before the pickup.
     expect((await menaAct(mena, s.kit.qr, 'receive_at_mena', 'ready_for_dispatch', { condition: 'intact' })).body.error.code).toBe('TRANSITION_NOT_ALLOWED');
-    // Wareed: Dispatch to LinusBio MENA (package condition required; domestic transport optional).
-    expect((await staffAct(s.kit.qr, 'dispatch_to_mena', 'ready_for_dispatch')).body.error.code).toBe('CONDITION_REQUIRED');
-    const d = await staffAct(s.kit.qr, 'dispatch_to_mena', 'ready_for_dispatch', { condition: 'intact', courier: 'Wareed van', shipmentTrackingNumber: 'WRD-DOM-1', remarks: 'cool box 1' });
+    // D16: the partner no longer dispatches (backend refusal, courier data or not).
+    expect((await staffAct(s.kit.qr, 'dispatch_to_mena', 'ready_for_dispatch', { condition: 'intact', courier: 'Wareed van', shipmentTrackingNumber: 'WRD-DOM-1' })).body.error.code).toBe('DOMESTIC_DISPATCH_RETIRED');
+    // LinusBio MENA picks the kit up at the branch (Kit QR scanned; package condition; no courier).
+    const d = await menaPickup(t, s.kit.qr, { remarks: 'cool box 1' });
     expect(d.status, JSON.stringify(d.body)).toBe(200);
-    expect(d.body.status).toBe('dispatched_to_mena');
+    expect(d.body.results[0]).toMatchObject({ ok: true, status: 'picked_up_from_partner', kitId: s.kit.kitId });
     // Collection staff cannot confirm MENA receipt (no MENA permission).
-    expect((await staff.c.post('/admin/mena/samples/action', { code: s.kit.qr, action: 'receive_at_mena', expectedStatus: 'dispatched_to_mena', idempotencyKey: randomUUID(), condition: 'intact' })).status).toBe(403);
+    expect((await staff.c.post('/admin/mena/samples/action', { code: s.kit.qr, action: 'receive_at_mena', expectedStatus: 'picked_up_from_partner', idempotencyKey: randomUUID(), condition: 'intact' })).status).toBe(403);
     // An admin may monitor but not receive (least privilege).
-    expect((await menaAct(admin.c, s.kit.qr, 'receive_at_mena', 'dispatched_to_mena', { condition: 'intact' })).status).toBe(403);
+    expect((await menaAct(admin.c, s.kit.qr, 'receive_at_mena', 'picked_up_from_partner', { condition: 'intact' })).status).toBe(403);
     // Not visible to the laboratory yet.
     expect((await labA.c.post('/lab/samples/scan', { code: s.kit.qr })).body.error.code).toBe('SAMPLE_NOT_RECOGNISED');
     // MENA incoming queue lists it with the four identifiers known at this stage, never patient data.
     const queue = (await mena.get('/admin/mena/samples?view=awaiting_receipt')).body.items;
     const row = queue.find((x: { kitId: string }) => x.kitId === s.kit.kitId);
-    expect(row).toMatchObject({ kitId: s.kit.kitId, orderId: s.cust.registration.trackingId, customerId: expect.stringMatching(/^CUS-SA-/), partnerId: expect.stringMatching(/^WRD-T/), originPartner: 'WAREED', status: 'dispatched_to_mena' });
-    expect(row.dispatchToMena).toMatchObject({ courier: 'Wareed van', trackingNumber: 'WRD-DOM-1' });
+    expect(row).toMatchObject({ kitId: s.kit.kitId, orderId: s.cust.registration.trackingId, customerId: expect.stringMatching(/^CUS-SA-/), partnerId: expect.stringMatching(/^WRD-T/), originPartner: 'WAREED', status: 'picked_up_from_partner' });
+    expect(row.dispatchToMena).toBeNull();
+    expect(row.menaPickup).toMatchObject({ packageCondition: 'intact' });
     // Scan at MENA (Kit QR): logistics view only.
     const scan = (await mena.post('/admin/mena/scan', { code: s.kit.qr })).body.sample;
     expect(Object.keys(scan).sort()).toEqual(MENA_SAMPLE_KEYS);
     expect(scan.allowedActions).toEqual(['receive_at_mena']);
     expect(JSON.stringify(scan)).not.toMatch(/patientAge|patientGender|initials|firstName|dateOfBirth|questionnaire|consent/i);
     // Receipt (condition required), duplicate receipt refused.
-    expect((await menaAct(mena, s.kit.qr, 'receive_at_mena', 'dispatched_to_mena')).body.error.code).toBe('CONDITION_REQUIRED');
-    const rec = await menaAct(mena, s.kit.qr, 'receive_at_mena', 'dispatched_to_mena', { condition: 'intact', remarks: 'seal intact' });
+    expect((await menaAct(mena, s.kit.qr, 'receive_at_mena', 'picked_up_from_partner')).body.error.code).toBe('CONDITION_REQUIRED');
+    const rec = await menaAct(mena, s.kit.qr, 'receive_at_mena', 'picked_up_from_partner', { condition: 'intact', remarks: 'seal intact' });
     expect(rec.status, JSON.stringify(rec.body)).toBe(200);
     expect(rec.body.sample.menaReceipt).toMatchObject({ condition: 'intact', notes: 'seal intact' });
-    expect((await menaAct(mena, s.kit.qr, 'receive_at_mena', 'dispatched_to_mena', { condition: 'intact' })).body.error.code).toBe('STATUS_CHANGED');
+    expect((await menaAct(mena, s.kit.qr, 'receive_at_mena', 'picked_up_from_partner', { condition: 'intact' })).body.error.code).toBe('STATUS_CHANGED');
     // International dispatch before acceptance is refused.
     expect((await ship([s.sampleId])).body.error.code).toBe('NOT_READY_FOR_SHIPMENT');
     // Hold (reason required) blocks shipment; acceptance resolves it.
@@ -119,7 +121,7 @@ describe('Wareed → LinusBio MENA → laboratory', () => {
     // Full custody history with the responsible side of each step; the customer sees no logistics internals.
     const ev = (await t.db.query<{ to_status: string; location_type: string }>('SELECT to_status, location_type FROM custody_events WHERE sample_id = $1 ORDER BY id', [s.sampleId])).rows;
     expect(ev.map((e) => `${e.location_type}:${e.to_status}`)).toEqual([
-      'branch:collected', 'branch:packaged', 'branch:ready_for_dispatch', 'branch:dispatched_to_mena', 'central_inventory:received_at_mena',
+      'branch:collected', 'branch:packaged', 'branch:ready_for_dispatch', 'branch:picked_up_from_partner', 'central_inventory:received_at_mena',
       'central_inventory:on_hold_at_mena', 'central_inventory:ready_for_shipment', 'central_inventory:dispatched', 'laboratory:received_by_laboratory']);
     const mine = (await s.cust.c.get(`/me/registrations/${s.cust.registration.id}`)).body.registration;
     expect(mine.timeline.map((x: { step: string }) => x.step)).toEqual(['registration_completed', 'sample_collected', 'sample_dispatched', 'received_at_linusbio', 'sent_to_laboratory', 'received_by_laboratory']);
@@ -131,8 +133,8 @@ describe('Wareed → LinusBio MENA → laboratory', () => {
   it('consolidated shipment: several kits, each keeps its own records; all-or-nothing dispatch', async () => {
     const a = await ready(); const b = await ready();
     for (const x of [a, b]) {
-      await staffAct(x.kit.qr, 'dispatch_to_mena', 'ready_for_dispatch', { condition: 'intact' });
-      await menaAct(mena, x.kit.qr, 'receive_at_mena', 'dispatched_to_mena', { condition: 'intact' });
+      await menaPickup(t, x.kit.qr);
+      await menaAct(mena, x.kit.qr, 'receive_at_mena', 'picked_up_from_partner', { condition: 'intact' });
       await menaAct(mena, x.kit.qr, 'accept_for_shipment', 'received_at_mena');
     }
     const ready_ = (await mena.get('/admin/mena/ready')).body.items.map((x: { kitId: string }) => x.kitId);
@@ -159,8 +161,8 @@ describe('Wareed → LinusBio MENA → laboratory', () => {
 
   it('K1: another laboratory never sees a kit shipped to laboratory A; the laboratory is fixed by the shipment', async () => {
     const s = await ready();
-    await staffAct(s.kit.qr, 'dispatch_to_mena', 'ready_for_dispatch', { condition: 'intact' });
-    await menaAct(mena, s.kit.qr, 'receive_at_mena', 'dispatched_to_mena', { condition: 'intact' });
+    await menaPickup(t, s.kit.qr);
+    await menaAct(mena, s.kit.qr, 'receive_at_mena', 'picked_up_from_partner', { condition: 'intact' });
     await menaAct(mena, s.kit.qr, 'accept_for_shipment', 'received_at_mena');
     const sh = await ship([s.sampleId], LAB_B);
     await mena.post(`/admin/mena/shipments/${sh.body.shipment.id}/dispatch`, {});
@@ -174,8 +176,8 @@ describe('Wareed → LinusBio MENA → laboratory', () => {
 
   it('rejection at MENA needs a reason, keeps the Kit ID and history, and the order can be recollected with a new kit', async () => {
     const s = await ready();
-    await staffAct(s.kit.qr, 'dispatch_to_mena', 'ready_for_dispatch', { condition: 'damaged' });
-    await menaAct(mena, s.kit.qr, 'receive_at_mena', 'dispatched_to_mena', { condition: 'damaged', remarks: 'tube cracked' });
+    await menaPickup(t, s.kit.qr, { condition: 'damaged', remarks: 'outer bag torn' });
+    await menaAct(mena, s.kit.qr, 'receive_at_mena', 'picked_up_from_partner', { condition: 'damaged', remarks: 'tube cracked' });
     expect((await menaAct(mena, s.kit.qr, 'reject_at_mena', 'received_at_mena')).body.error.code).toBe('REJECTION_REASON_REQUIRED');
     expect((await menaAct(mena, s.kit.qr, 'reject_at_mena', 'received_at_mena', { reasonCategory: 'damaged_packaging' })).body.status).toBe('rejected');
     expect((await ship([s.sampleId])).body.error.code).toBe('NOT_READY_FOR_SHIPMENT');
@@ -211,7 +213,7 @@ describe('Wareed → LinusBio MENA → laboratory', () => {
     const db = (await t.db.query<{ n: string }>(`SELECT count(*) AS n FROM samples WHERE status = 'rejected' AND legacy_quarantined_at IS NULL`)).rows[0]!.n;
     expect(sum.samples.rejected).toBe(Number(db));
     expect(Object.keys(sum.kits).sort()).toEqual(['allocated', 'damaged', 'linked', 'partner_received', 'unused']);
-    expect(Object.keys(sum.samples).sort()).toEqual(['at_laboratory', 'awaiting_receipt', 'dispatched', 'in_transit', 'on_hold', 'ready_for_shipment', 'received', 'rejected']);
+    expect(Object.keys(sum.samples).sort()).toEqual(['at_laboratory', 'awaiting_pickup', 'awaiting_receipt', 'dispatched', 'in_transit', 'on_hold', 'ready_for_shipment', 'received', 'rejected']);
     expect((await staff.c.get('/admin/mena/summary')).status).toBe(403);
     expect((await labA.c.get('/admin/mena/summary')).status).toBe(403);
   });

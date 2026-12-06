@@ -62,6 +62,7 @@ const ACCESS = {
   // Migration 0025: LinusBio MENA central inventory, receipt and international shipments.
   'admin-mena': 'admin',
   'admin-mena-receive': 'admin',
+  'admin-mena-pickups': 'admin',
   'admin-shipments': 'admin',
   'staff-kits': 'staff',
   'kit-info': 'any',
@@ -110,6 +111,7 @@ const ADMIN_PAGE_PERMS = {
   'admin-kit-scan': ['kit.manage'],
   'admin-kit-labels': ['kit.manage'],
   'admin-mena-receive': ['mena.view'],
+  'admin-mena-pickups': ['mena.view'],
   'admin-report': ['report.review', 'report.physician_review'],
 };
 const ADMIN_PERMS = ['stats.read', 'registration.read_full', 'staff.manage', 'admin.manage', 'branch.manage', 'instructions.draft', 'email.manage', 'audit.read', 'report.review', 'report.physician_review', 'mena.view'];

@@ -25,11 +25,12 @@ export const PAGES = [
   { id: 'registrations', dir: 'account/registrations', title: { en: 'My orders', ar: 'طلباتي' } },
   { id: 'registration', dir: 'account/registration', title: { en: 'Registration details', ar: 'تفاصيل التسجيل' } },
   { id: 'qr-info', dir: 'c', title: { en: 'TRACED collection QR code', ar: 'رمز QR لجمع عينة TRACED' } },
-  { id: 'staff-dashboard', dir: 'staff', title: { en: 'Staff portal', ar: 'بوابة الموظفين' } },
-  { id: 'staff-sign-in', dir: 'staff/sign-in', title: { en: 'Staff sign in', ar: 'تسجيل دخول الموظفين' } },
+  // D16 (6 Dec 2026): the "Staff portal" is the Partner Portal; URLs (/staff/...) unchanged for bookmarks and QR workflows.
+  { id: 'staff-dashboard', dir: 'staff', title: { en: 'Partner Portal', ar: 'بوابة الشركاء' } },
+  { id: 'staff-sign-in', dir: 'staff/sign-in', title: { en: 'Partner Portal sign in', ar: 'تسجيل الدخول إلى بوابة الشركاء' } },
   { id: 'staff-scan', dir: 'staff/scan', title: { en: 'Scan QR code', ar: 'مسح رمز QR' } },
   { id: 'staff-history', dir: 'staff/history', title: { en: 'Collection history', ar: 'سجل جمع العينات' } },
-  { id: 'staff-settings', dir: 'staff/settings', title: { en: 'Staff settings', ar: 'إعدادات الموظف' } },
+  { id: 'staff-settings', dir: 'staff/settings', title: { en: 'Partner Portal settings', ar: 'إعدادات بوابة الشركاء' } },
   { id: 'staff-accept-invite', dir: 'staff/accept-invite', title: { en: 'Set up your account', ar: 'إعداد حسابك' } },
   { id: 'admin-accept-invite', dir: 'admin/accept-invite', title: { en: 'Set up your account', ar: 'إعداد حسابك' } },
   { id: 'admin-dashboard', dir: 'admin', title: { en: 'Admin dashboard', ar: 'لوحة الإدارة' } },
@@ -61,7 +62,9 @@ export const PAGES = [
   { id: 'admin-kit-scan', dir: 'admin/kit-scan', title: { en: 'Scan kit', ar: 'مسح المجموعة' } },
   // Migration 0025: LinusBio MENA central inventory.
   { id: 'admin-mena', dir: 'admin/central-inventory', title: { en: 'Central inventory', ar: 'المخزون المركزي' } },
-  { id: 'admin-mena-receive', dir: 'admin/central-inventory/receive', title: { en: 'Receive samples at LinusBio MENA', ar: 'استلام العينات في لينوس بيو مينا' } },
+  { id: 'admin-mena-receive', dir: 'admin/central-inventory/receive', title: { en: 'Arrival at LinusBio MENA Central Inventory', ar: 'وصول العينات إلى المخزون المركزي في لينوس بيو مينا' } },
+  // D16 (6 Dec 2026): physical pickup of ready samples at partner branches.
+  { id: 'admin-mena-pickups', dir: 'admin/central-inventory/pickups', title: { en: 'Partner Pickups', ar: 'الاستلام من الشركاء' } },
   { id: 'admin-shipments', dir: 'admin/shipments', title: { en: 'International shipments', ar: 'الشحنات الدولية' } },
   { id: 'admin-kit-labels', dir: 'admin/kit-labels', title: { en: 'Kit labels', ar: 'ملصقات المجموعات' } },
   { id: 'staff-kits', dir: 'staff/kits', title: { en: 'Kits', ar: 'المجموعات' } },

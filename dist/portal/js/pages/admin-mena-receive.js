@@ -7,7 +7,8 @@ import { adminPage } from './admin-common.js';
 import { KIT_SCANNER_LABELS, kitCodeFrom, ltr } from './kit-common.js';
 import { newKey, sampleBadge, sampleScanner, stepsList } from './sample-common.js';
 
-// Migration 0025: LinusBio MENA receipt and inspection. Scan the permanent Kit QR (camera, USB scanner or typed Kit ID);
+// Migration 0025 / D16: arrival at LinusBio MENA Central Inventory (after the MENA pickup at the partner branch, or a
+// historical partner dispatch) and inspection. Scan the permanent Kit QR (camera, USB scanner or typed Kit ID);
 // the scan itself changes nothing. Actions follow the current status and the employee's permission (server-checked):
 // receive (package condition, discrepancies) → accept for shipment / hold (reason) / reject (reason). Logistics data only.
 const REASONS = ['damaged_packaging', 'missing_sample', 'unreadable_label', 'identification_mismatch', 'insufficient_sample', 'other'];
@@ -59,7 +60,7 @@ export default async function render({ app }) {
   }
 
   function view(s, message) {
-    const d = s.menaDispatch; const r = s.menaReceipt; const i = s.internationalDispatch;
+    const d = s.menaDispatch; const r = s.menaReceipt; const i = s.internationalDispatch; const rd = s.readyForPickup; const pu = s.menaPickup;
     mount(result, h('section', { class: 'p-card p-stack', 'aria-labelledby': 'mena-kit' },
       message ? alertBox('success', message) : null,
       h('div', { class: 'p-row p-row--between' }, h('h2', { class: 'p-h2 p-ltr', id: 'mena-kit', dir: 'ltr' }, s.kitId || '–'), sampleBadge(s.status)),
@@ -70,12 +71,16 @@ export default async function render({ app }) {
         h('dt', {}, t('staffkit.partnerRef')), h('dd', {}, ltr(s.identifiers.partnerId)),
         h('dt', {}, t('mena.origin')), h('dd', {}, `${s.originPartner?.code || '–'} · ${s.branch?.code || ''}`),
         h('dt', {}, t('staff.collectedAt')), h('dd', {}, formatDateTime(s.collectedAt)),
-        d ? [h('dt', {}, t('mena.dispatchedToMenaAt')), h('dd', {}, `${formatDateTime(d.at)} · ${t(`mena.condition.${d.packageCondition || 'intact'}`)}${d.courier ? ` · ${d.courier}` : ''}${d.trackingNumber ? ` · ${d.trackingNumber}` : ''}`)] : null,
+        rd ? [h('dt', {}, t('pickup.readyAt')), h('dd', {}, [formatDateTime(rd.at), rd.packageCondition ? t(`mena.condition.${rd.packageCondition}`) : null, rd.notes].filter(Boolean).join(' · '))] : null,
+        pu ? [h('dt', {}, t('pickup.pickedUpAt')), h('dd', {}, [formatDateTime(pu.at), pu.packageCondition ? t(`mena.condition.${pu.packageCondition}`) : null, pu.discrepancies,
+          pu.partnerAcknowledgedAt ? t('partner.ack.doneAt', { at: formatDateTime(pu.partnerAcknowledgedAt) }) : t('pickup.ackPending')].filter(Boolean).join(' · '))] : null,
+        d ? [h('dt', {}, t('partner.historicalDispatch')), h('dd', {}, `${formatDateTime(d.at)} · ${t(`mena.condition.${d.packageCondition || 'intact'}`)}${d.courier ? ` · ${d.courier}` : ''}${d.trackingNumber ? ` · ${d.trackingNumber}` : ''}`)] : null,
         r ? [h('dt', {}, t('mena.receivedAt')), h('dd', {}, `${formatDateTime(r.at)} · ${t(`mena.condition.${r.condition || 'intact'}`)}${r.notes ? ` · ${r.notes}` : ''}`)] : null,
         s.menaHold && s.status === 'on_hold_at_mena' ? [h('dt', {}, t('mena.holdReason')), h('dd', {}, s.menaHold.reason)] : null,
         i ? [h('dt', {}, t('mena.internationalDispatch')), h('dd', {}, [i.courier, i.shipmentTrackingNumber, i.laboratory].filter(Boolean).join(' · '))] : null),
       s.allowedActions.length ? s.allowedActions.map((a) => actionForm(s, a))
-        : alertBox('info', null, s.status === 'ready_for_shipment' ? t('mena.readyHint') : t('mena.noAction')),
+        : alertBox('info', null, s.status === 'ready_for_shipment' ? t('mena.readyHint') : s.status === 'ready_for_dispatch' ? t('pickup.useQueue') : t('mena.noAction')),
+      s.status === 'ready_for_dispatch' ? h('p', {}, h('a', { href: pageUrl('admin-mena-pickups') }, t('pickup.title'))) : null,
       s.status === 'ready_for_shipment' ? h('p', {}, h('a', { href: pageUrl('admin-shipments') }, t('mena.shipmentsTitle'))) : null,
       h('details', { class: 'p-details' }, h('summary', {}, t('sample.history')), stepsList(s.steps))));
     result.querySelector('h2')?.focus?.();

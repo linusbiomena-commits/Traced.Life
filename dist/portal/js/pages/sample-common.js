@@ -43,8 +43,12 @@ export function sampleScanner(onCode, parse = kitCodeFrom, labels = {}) {
       busy = false;
     }
   };
+  // labels.continuous (D16 batch pickup): keep the camera on for the next kit; the same code is ignored for 3 seconds.
+  let last = { text: '', at: 0 };
   const scanner = new QrScanner(video, (text) => {
-    stopCamera();
+    if (!labels.continuous) stopCamera();
+    else if (text === last.text && Date.now() - last.at < 3000) return;
+    last = { text, at: Date.now() };
     handle(text);
   });
   const start = h('button', { type: 'button', class: 'p-btn p-btn--dark' }, t('sample.startCamera'));

@@ -78,6 +78,7 @@ export const PERMISSIONS = [
   'mena.view',
   'mena.receive',
   'mena.ship',
+  'mena.pickup', // D16 (migration 0026): physical pickup at partner branches
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -100,7 +101,7 @@ export const ROLE_PERMISSIONS: Record<RoleKey, Permission[]> = {
   admin: [...ADMIN_COMMON, 'report.view_status', 'report.manage', 'kit.manage', 'org.manage', 'questionnaire.read_sample', 'questionnaire.read_lifestyle', 'consent.withdraw_record', 'payment.record', 'home_visit.manage', 'home_kit.manage', 'data_rights.manage', 'mena.view'],
   super_admin: [...ADMIN_COMMON, 'report.export_pii', 'admin.manage', 'form.approve', 'consent.manage', 'report.view_status', 'report.manage', 'report.correct', 'kit.manage', 'org.manage', 'questionnaire.read_sample', 'questionnaire.read_lifestyle', 'consent.withdraw_record', 'payment.record', 'home_visit.manage', 'home_kit.manage', 'data_rights.manage', 'mena.view'],
   auditor: ['audit.read', 'stats.read', 'report.export'],
-  mena_inventory: ['mena.view', 'mena.receive', 'mena.ship'],
+  mena_inventory: ['mena.view', 'mena.pickup', 'mena.receive', 'mena.ship'],
 };
 
 /** Roles that may only be granted to staff-side accounts (never mixed with `customer`). */

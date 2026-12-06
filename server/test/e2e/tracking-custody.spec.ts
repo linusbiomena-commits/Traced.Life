@@ -134,12 +134,55 @@ async function staffAction(page: Page, kitId: string, label: string, extra?: (fo
   await expect(page.getByText(/^Recorded:/)).toBeVisible();
 }
 
-/** Migration 0025: LinusBio MENA receives (Kit QR / Kit ID), accepts and ships the kit to the laboratory, in the admin portal. */
-async function menaInBrowser(browser: Browser, kitId: string, courier: string, awb: string, shotPrefix?: string) {
+/** Partner Staff: "Mark ready for MENA pickup" (package condition; no courier fields, no dispatch action). */
+async function readyForPickup(page: Page, kitId: string) {
+  await staffAction(page, kitId, 'Mark ready for MENA pickup', async (form) => {
+    await expect(form.getByLabel(/Courier|Tracking|airway/i)).toHaveCount(0);
+    await form.getByLabel('Package condition').selectOption('intact');
+    await form.getByLabel('Notes (optional)').fill('sealed bag');
+  });
+  await expect(page.locator('.p-badge').filter({ hasText: 'Ready for MENA pickup' }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: /Dispatch/ })).toHaveCount(0);
+}
+
+/**
+ * D16: LinusBio MENA picks the kit up at the partner branch (Partner Pickups: branch, scan, condition, confirm), the partner
+ * employee acknowledges the handover, then MENA confirms arrival (Kit QR / Kit ID), accepts and ships it to the laboratory.
+ */
+async function menaInBrowser(browser: Browser, kitId: string, courier: string, awb: string, shotPrefix?: string, partner?: Page) {
   const mena = await signedIn(browser, ['mena_inventory'], 'Mona Mena');
   await mena.page.goto('/traced/admin/central-inventory/');
-  await expect(mena.page.locator('tr', { hasText: kitId })).toBeVisible(); // incoming queue (awaiting MENA receipt)
-  if (shotPrefix) await shot(mena.page, `${shotPrefix}-mena-incoming`);
+  await expect(mena.page.locator('tr', { hasText: kitId })).toBeVisible(); // ready for MENA pickup (at the partner)
+  if (shotPrefix) await shot(mena.page, `${shotPrefix}-mena-awaiting-pickup`);
+  await mena.page.goto('/traced/admin/central-inventory/pickups/');
+  const branchSel = mena.page.getByLabel('Partner branch');
+  await expect(branchSel.locator('option', { hasText: 'DEV-RUH-01' })).toHaveCount(1);
+  await branchSel.selectOption((await branchSel.locator('option', { hasText: 'DEV-RUH-01' }).getAttribute('value'))!);
+  const row = mena.page.locator('[data-pickup-queue] tr', { hasText: kitId });
+  await expect(row).toBeVisible();
+  await expect(row).toContainText('sealed bag');
+  await mena.page.getByLabel('Kit label content or Kit ID').fill(kitId); // typed Kit ID / USB scanner input
+  await mena.page.getByRole('button', { name: 'Find kit' }).click();
+  await expect(mena.page.getByText(`Kit ${kitId} verified and added to the list.`)).toBeVisible();
+  await mena.page.getByLabel(`Condition at pickup ${kitId}`).selectOption('intact');
+  if (shotPrefix) await shot(mena.page, `${shotPrefix}-mena-pickup-scanned`);
+  mena.page.once('dialog', (d) => d.accept());
+  await mena.page.getByRole('button', { name: 'Confirm pickup from Partner' }).click();
+  await expect(mena.page.getByText(/Pickup recorded for 1 kit\(s\); 0 refused/)).toBeVisible();
+  if (shotPrefix) await shot(mena.page, `${shotPrefix}-mena-pickup-confirmed`);
+  if (partner) {
+    // The partner employee acknowledges the physical handover with their own account (after MENA's confirmation).
+    await partner.goto('/traced/staff/samples/');
+    await partner.getByLabel('Kit label content or Kit ID').fill(kitId);
+    const scanned = partner.waitForResponse((r) => r.url().endsWith('/api/v1/staff/samples/scan'));
+    await partner.getByRole('button', { name: 'Find sample' }).click();
+    await scanned;
+    const ack = partner.locator('form[data-ack]');
+    await ack.getByRole('checkbox').check();
+    await ack.getByRole('button', { name: 'Acknowledge handover' }).click();
+    await expect(partner.getByText('Handover acknowledged.')).toBeVisible();
+    if (shotPrefix) await shot(partner, `${shotPrefix}-partner-handover-acknowledged`);
+  }
   await mena.page.goto('/traced/admin/central-inventory/receive/');
   const find = async () => {
     await mena.page.getByLabel('Kit label content or Kit ID').fill(kitId);
@@ -150,7 +193,7 @@ async function menaInBrowser(browser: Browser, kitId: string, courier: string, a
   await find();
   const rec = mena.page.locator('form[data-action="receive_at_mena"]');
   await rec.getByLabel('Package condition').selectOption('intact');
-  await rec.getByRole('button', { name: 'Confirm receipt at LinusBio MENA' }).click();
+  await rec.getByRole('button', { name: 'Confirm arrival at MENA Central Inventory' }).click();
   await expect(mena.page.getByText(/^Recorded:/)).toBeVisible();
   if (shotPrefix) await shot(mena.page, `${shotPrefix}-mena-received`);
   await mena.page.locator('form[data-action="accept_for_shipment"]').getByRole('button', { name: 'Accept for shipment preparation' }).click();
@@ -171,7 +214,7 @@ async function menaInBrowser(browser: Browser, kitId: string, courier: string, a
   if (shotPrefix) {
     await shot(mena.page, `${shotPrefix}-mena-shipment-dispatched`);
     // Arabic (RTL) views of the same pages.
-    for (const [path, name] of [['/ar/traced/admin/central-inventory/?view=dispatched', 'inventory'], ['/ar/traced/admin/shipments/', 'shipments']] as const) {
+    for (const [path, name] of [['/ar/traced/admin/central-inventory/?view=dispatched', 'inventory'], ['/ar/traced/admin/central-inventory/pickups/', 'pickups'], ['/ar/traced/admin/shipments/', 'shipments']] as const) {
       await mena.page.goto(path);
       await expect(mena.page.locator('html')).toHaveAttribute('dir', 'rtl');
       await mena.page.waitForLoadState('networkidle');
@@ -204,19 +247,12 @@ test('full chain of custody: kit link → collection → package → dispatch �
   // Branch custody on the Samples page.
   await staff.page.goto('/traced/staff/samples/');
   await staffAction(staff.page, sampleId, 'Confirm packaging');
-  await staffAction(staff.page, sampleId, 'Mark ready for dispatch');
-  // Migration 0025: Wareed dispatches to LinusBio MENA (never directly to the laboratory).
-  await staffAction(staff.page, sampleId, 'Dispatch to LinusBio MENA', async (form) => {
-    await expect(form.getByText('LinusBio MENA Central Inventory')).toBeVisible();
-    await expect(form.getByLabel('Destination laboratory')).toHaveCount(0);
-    await form.getByLabel('Package condition').selectOption('intact');
-    await form.getByLabel('Courier / driver (optional)').fill('Wareed van');
-  });
-  await expect(staff.page.locator('.p-badge').filter({ hasText: 'Dispatched to LinusBio MENA' }).first()).toBeVisible();
+  // D16: the partner marks the sample ready for MENA pickup (no courier, no dispatch); LinusBio MENA collects it.
+  await readyForPickup(staff.page, sampleId);
   await expect(staff.page.getByText('Female')).toBeVisible(); // age/gender only
   await expect(staff.page.getByText('Danah')).toHaveCount(0);
-  await shot(staff.page, 'b03-staff-samples-dispatched');
-  await menaInBrowser(browser, sampleId, 'SMSA Express', 'SMSA-0001-TEST', 'b03');
+  await shot(staff.page, 'b03-partner-ready-for-mena-pickup');
+  await menaInBrowser(browser, sampleId, 'SMSA Express', 'SMSA-0001-TEST', 'b03', staff.page);
 
   // Laboratory: dashboard shows the expected sample; receipt via the simulated camera.
   const lab = await signedIn(browser, ['lab_operator'], 'Laila Lab');
@@ -315,8 +351,7 @@ test('rejection and admin-authorised recollection: rejected kit kept, new QR, ne
   const sampleId = await collectInBrowser(staff.page, cust.qrText, kit1);
   await staff.page.goto('/traced/staff/samples/');
   await staffAction(staff.page, sampleId, 'Confirm packaging');
-  await staffAction(staff.page, sampleId, 'Mark ready for dispatch');
-  await staffAction(staff.page, sampleId, 'Dispatch to LinusBio MENA', async (form) => { await form.getByLabel('Package condition').selectOption('intact'); });
+  await readyForPickup(staff.page, sampleId);
   await menaInBrowser(browser, sampleId, 'Aramex', 'ARX-9999-TEST');
   const lab = await signedIn(browser, ['lab_operator'], 'Laila Lab');
   await lab.page.goto(`/traced/lab/scan/?sample=${encodeURIComponent(sampleId)}`);

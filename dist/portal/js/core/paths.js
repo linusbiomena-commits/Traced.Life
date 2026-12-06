@@ -40,6 +40,7 @@ export const PAGES = {
   'admin-kit-scan': 'admin/kit-scan/',
   'admin-mena': 'admin/central-inventory/',
   'admin-mena-receive': 'admin/central-inventory/receive/',
+  'admin-mena-pickups': 'admin/central-inventory/pickups/',
   'admin-shipments': 'admin/shipments/',
   'admin-kit-labels': 'admin/kit-labels/',
   'staff-kits': 'staff/kits/',

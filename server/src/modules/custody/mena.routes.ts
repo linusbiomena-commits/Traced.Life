@@ -1,6 +1,7 @@
 // Migration 0025: LinusBio MENA Central Inventory (admin portal). Least privilege:
 //   mena.view    — inventory counts and queues, shipments, logistics-level kit scan (admins: monitoring)
-//   mena.receive — receipt and inspection (accept / hold / reject) of samples dispatched by partners
+//   mena.pickup  — D16: physical pickup at partner branches (scan each Kit QR, confirm the pickup)
+//   mena.receive — arrival at Central Inventory and inspection (accept / hold / reject)
 //   mena.ship    — international shipment preparation and "Dispatch to Laboratory"
 // Logistics data only: never names, initials, age, gender, birth data, answers or consent information.
 import { Hono } from 'hono';
@@ -17,6 +18,7 @@ import { menaSampleView, recordCustodyAction, REJECTION_REASONS, resolveSample }
 import {
   cancelShipment, dispatchShipment, getShipment, inventorySamples, inventorySummary, KIT_VIEWS, listShipments, prepareShipment, readyForShipment, SAMPLE_VIEWS,
 } from './shipments.ts';
+import { checkPickup, confirmPickups, pickupBranches, pickupQueue } from './pickups.ts';
 
 const uuid = z.uuid();
 const MENA_ACTIONS = ['receive_at_mena', 'accept_for_shipment', 'hold_at_mena', 'reject_at_mena'] as const;
@@ -27,6 +29,7 @@ export function menaRoutes(deps: Deps) {
   const view = requirePermission(deps, 'mena.view');
   const receive = requirePermission(deps, 'mena.view', 'mena.receive');
   const ship = requirePermission(deps, 'mena.view', 'mena.ship');
+  const pickup = requirePermission(deps, 'mena.view', 'mena.pickup');
 
   r.get('/mena/summary', view, async (c) => c.json(await inventorySummary(db)));
 
@@ -70,6 +73,34 @@ export function menaRoutes(deps: Deps) {
     const result = await recordCustodyAction(deps, c.get('session')!, 'central', body as never, actorFrom(c));
     const { sample } = await resolveSample(db, deps, body.code);
     return c.json({ ...result, sample: await menaSampleView(db, sample) });
+  });
+
+  // ---- D16: Partner Pickups (physical collection at partner branches) -------------------------------------
+  r.get('/mena/pickups/branches', view, async (c) => c.json({ items: await pickupBranches(db) }));
+  r.get('/mena/pickups', view, async (c) => {
+    const q = check(z.strictObject({
+      status: z.enum(['ready', 'picked_up', 'received']).default('ready'), partner: z.string().trim().regex(/^[A-Z0-9-]{2,32}$/).optional(),
+      branchId: uuid.optional(), q: z.string().trim().max(40).optional(),
+    }), c.req.query());
+    return c.json({ items: await pickupQueue(db, q) });
+  });
+  /** Verifies one scanned kit for the chosen branch. Changes nothing. */
+  r.post('/mena/pickups/check', pickup, async (c) => {
+    const body = await parseBody(c, z.strictObject({ branchId: uuid, code: z.string().trim().min(1).max(300) }));
+    await enforceRateLimit(db, { key: `mena_scan:user:${c.get('session')!.userId}`, limit: 240, windowSeconds: 3600 });
+    const res = await checkPickup(deps, body.branchId, body.code);
+    if (res.sampleId) await audit(db, { ...actorFrom(c), action: 'mena.pickup_checked', outcome: res.eligible ? 'success' : 'failure', targetType: 'sample', targetId: res.sampleId, metadata: { problem: res.problem } });
+    const { sampleId: _omit, ...out } = res;
+    return c.json(out);
+  });
+  /** "Confirm pickup from Partner" for the scanned kits (one or several); each kit is verified and recorded on its own. */
+  r.post('/mena/pickups/confirm', pickup, async (c) => {
+    const body = await parseBody(c, z.strictObject({
+      branchId: uuid,
+      items: z.array(z.strictObject({ code: z.string().trim().min(1).max(300), idempotencyKey: uuid, condition: z.enum(['intact', 'damaged']), remarks: z.string().trim().max(1000).optional() })).min(1).max(100),
+    }));
+    await enforceRateLimit(db, { key: `mena_action:user:${c.get('session')!.userId}`, limit: 300, windowSeconds: 3600 });
+    return c.json(await confirmPickups(deps, c.get('session')!, body.branchId, body.items, actorFrom(c)));
   });
 
   // ---- International shipments --------------------------------------------------------------------

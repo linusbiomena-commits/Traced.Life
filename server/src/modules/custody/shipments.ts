@@ -142,7 +142,10 @@ export async function cancelShipment(deps: Deps, actor: SessionInfo, shipmentId:
 
 /** LinusBio MENA inventory: counts and lists per stage (logistics data only; never patient data). */
 export const SAMPLE_VIEWS = {
-  awaiting_receipt: ['dispatched_to_mena'],
+  // D16: ready at the partner branch (partner custody) → picked up and on the way to Central Inventory (or a historical
+  // partner dispatch) → arrived.
+  awaiting_pickup: ['ready_for_dispatch'],
+  awaiting_receipt: ['picked_up_from_partner', 'dispatched_to_mena'],
   received: ['received_at_mena'],
   on_hold: ['on_hold_at_mena'],
   ready_for_shipment: ['ready_for_shipment'],
@@ -171,12 +174,14 @@ export async function inventorySummary(db: Queryable) {
 
 export async function inventorySamples(db: Queryable, view: keyof typeof SAMPLE_VIEWS) {
   return (await db.query<{ id: string; kit_code: string | null; tracking_id: string; customer_code: string | null; partner_ref: string | null; status: string; status_changed_at: Date;
-    branch_code: string; branch_en: string; branch_ar: string; partner_code: string | null; lab_code: string | null; mena: Record<string, string> | null; mena_at: Date | null; intl: Record<string, string> | null }>(
+    branch_code: string; branch_en: string; branch_ar: string; partner_code: string | null; lab_code: string | null; mena: Record<string, string> | null; mena_at: Date | null;
+    pickup: { at: string; condition: string | null } | null; intl: Record<string, string> | null }>(
     `SELECT s.id, k.kit_code, r.tracking_id, u.customer_code, s.status, s.status_changed_at, b.code AS branch_code, b.name_en AS branch_en, b.name_ar AS branch_ar,
             pa.code AS partner_code, l.code AS lab_code,
             (SELECT o.external_ref FROM order_partner_refs o WHERE o.registration_id = r.id AND o.superseded_at IS NULL LIMIT 1) AS partner_ref,
             (SELECT e.handover FROM custody_events e WHERE e.sample_id = s.id AND e.to_status = 'dispatched_to_mena' ORDER BY e.id DESC LIMIT 1) AS mena,
             (SELECT e.occurred_at FROM custody_events e WHERE e.sample_id = s.id AND e.to_status = 'dispatched_to_mena' ORDER BY e.id DESC LIMIT 1) AS mena_at,
+            (SELECT json_build_object('at', e.occurred_at, 'condition', e.condition) FROM custody_events e WHERE e.sample_id = s.id AND e.to_status = 'picked_up_from_partner' AND e.event_type = 'transition' ORDER BY e.id DESC LIMIT 1) AS pickup,
             (SELECT e.handover FROM custody_events e WHERE e.sample_id = s.id AND e.to_status = 'dispatched' ORDER BY e.id DESC LIMIT 1) AS intl
        FROM samples s JOIN registrations r ON r.id = s.registration_id JOIN users u ON u.id = r.account_user_id JOIN collection_branches b ON b.id = s.branch_id
        LEFT JOIN partners pa ON pa.id = b.partner_id LEFT JOIN kits k ON k.id = s.kit_ref LEFT JOIN laboratories l ON l.id = s.laboratory_id
@@ -184,7 +189,8 @@ export async function inventorySamples(db: Queryable, view: keyof typeof SAMPLE_
     .map((x) => ({
       sampleId: x.id, kitId: x.kit_code, customerId: x.customer_code, orderId: x.tracking_id, partnerId: x.partner_ref, originPartner: x.partner_code,
       originBranch: { code: x.branch_code, nameEn: x.branch_en, nameAr: x.branch_ar }, status: x.status, statusChangedAt: iso(x.status_changed_at),
-      dispatchToMena: x.mena ? { at: iso(x.mena_at), courier: x.mena.courier ?? null, trackingNumber: x.mena.shipmentTrackingNumber ?? null } : null,
+      dispatchToMena: x.mena ? { at: iso(x.mena_at), courier: x.mena.courier ?? null, trackingNumber: x.mena.shipmentTrackingNumber ?? null } : null, // historical only
+      menaPickup: x.pickup ? { at: iso(new Date(x.pickup.at)), packageCondition: x.pickup.condition } : null,
       laboratory: x.lab_code, internationalDispatch: x.intl ? { courier: x.intl.courier ?? null, trackingNumber: x.intl.shipmentTrackingNumber ?? null, shipmentId: x.intl.shipmentId ?? null } : null,
     }));
 }

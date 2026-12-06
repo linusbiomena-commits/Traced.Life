@@ -211,7 +211,7 @@ describe('home self-collection kit (adults only, customer-declared)', () => {
     const act = (action: string, expectedStatus: string, extra: Record<string, unknown> = {}) =>
       staff.c.post('/staff/samples/action', { code: kits[0]!.qr, action, expectedStatus, idempotencyKey: randomUUID(), ...extra });
     expect((await act('package', 'collected')).status).toBe(200);
-    expect((await act('ready_for_dispatch', 'packaged')).status).toBe(200);
+    expect((await act('ready_for_dispatch', 'packaged', { condition: 'intact' })).status).toBe(200);
     expect((await toLab(t, staff.c, kits[0]!.qr, { courier: 'Aramex', shipmentTrackingNumber: 'ARX-LAB-1', laboratoryId: lab01 })).status).toBe(200);
     const st = (await o.c.get(`/me/registrations/${o.reg.id}/progress`)).body.progress;
     expect(st.homeKit.status).toBe('forwarded_to_laboratory');
@@ -236,7 +236,7 @@ describe('laboratory: permanent Kit QR, questionnaire, no consent, lab isolation
     const act = (who: TestClient, base: string, action: string, expectedStatus: string, extra: Record<string, unknown> = {}) =>
       who.post(`${base}/samples/action`, { code: o.kit.qr, action, expectedStatus, idempotencyKey: randomUUID(), ...extra });
     await act(staff.c, '/staff', 'package', 'collected');
-    await act(staff.c, '/staff', 'ready_for_dispatch', 'packaged');
+    await act(staff.c, '/staff', 'ready_for_dispatch', 'packaged', { condition: 'intact' });
     expect((await toLab(t, staff.c, o.kit.qr, { courier: 'DHL', shipmentTrackingNumber: 'DHL-LAB-77', laboratoryId: lab01 })).status).toBe(200);
 
     const labOther = await t.mfaStaff(['lab_operator']); // not assigned to DEV-LAB-01
@@ -280,7 +280,7 @@ describe('laboratory: permanent Kit QR, questionnaire, no consent, lab isolation
     const done = await collect(staff.c, (await staff.c.get(`/staff/collection-sessions/${sid}`)).body, { collectionArea: 'other', collectionAreaNote: 'Nape, scalp end marked' });
     expect(done.status).toBe(200);
     await staff.c.post('/staff/samples/action', { code: o.kit.qr, action: 'package', expectedStatus: 'collected', idempotencyKey: randomUUID() });
-    await staff.c.post('/staff/samples/action', { code: o.kit.qr, action: 'ready_for_dispatch', expectedStatus: 'packaged', idempotencyKey: randomUUID() });
+    await staff.c.post('/staff/samples/action', { code: o.kit.qr, action: 'ready_for_dispatch', expectedStatus: 'packaged', idempotencyKey: randomUUID(), condition: 'intact' });
     await toLab(t, staff.c, o.kit.qr, { courier: 'Wareed', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'WRD-1' });
     const lab = await t.labOperator();
     const q = (await lab.c.post('/lab/samples/scan', { code: o.kit.qr })).body.sample.questionnaire;

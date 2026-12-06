@@ -92,7 +92,7 @@ test('staff invitation → account setup → sign in → dashboard', async ({ pa
   await expect(page.getByRole('heading', { name: 'Hello, Sara' })).toBeVisible();
   await expect(page.getByLabel('Collection branch')).toBeVisible(); // two branches → selector
   await expect(page.getByText('Collected at this branch today')).toBeVisible();
-  await expect(page.getByRole('navigation', { name: 'Staff navigation' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Partner Portal navigation' })).toBeVisible();
   await shot(page, '02-staff-dashboard-en');
 });
 

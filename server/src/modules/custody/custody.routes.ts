@@ -8,7 +8,7 @@ import { enforceRateLimit } from '../../middleware/rate-limit.ts';
 import { requirePermission } from '../../middleware/rbac.ts';
 import { audit } from '../audit/audit.service.ts';
 import {
-  ACTIONS, assertBranchAccess, authorizeRecollection, correctCustody, labSampleView, loadSample,
+  acknowledgeHandover, ACTIONS, assertBranchAccess, authorizeRecollection, correctCustody, labSampleView, loadSample,
   recordCustodyAction, REJECTION_REASONS, resolveSample, SAMPLE_STATUSES, staffSampleView, type CustodyAction,
 } from './custody.service.ts';
 import { CHUNK_BYTES } from '../reports/reports.service.ts';
@@ -22,8 +22,9 @@ const idParam = (c: AppContext) => {
 };
 const actionBody = z.strictObject({
   code: z.string().trim().min(1).max(300),
-  // 'dispatch' (former direct partner-to-laboratory dispatch) is accepted only to answer with an explicit refusal.
-  action: z.enum(['dispatch', ...Object.keys(ACTIONS)] as [string, ...string[]]),
+  // 'dispatch' (former direct partner-to-laboratory dispatch) and 'dispatch_to_mena' (D16: retired partner courier
+  // dispatch) are accepted only to answer with an explicit refusal.
+  action: z.enum(['dispatch', 'dispatch_to_mena', ...Object.keys(ACTIONS)] as [string, ...string[]]),
   expectedStatus: z.enum(SAMPLE_STATUSES as [string, ...string[]]),
   idempotencyKey: uuid,
   courier: z.string().trim().max(120).optional(),
@@ -39,7 +40,7 @@ const actionBody = z.strictObject({
 });
 const scanBody = z.strictObject({ code: z.string().trim().min(1).max(300) });
 
-// ---- Collection staff: branch custody (package, ready, dispatch) and labels ------------------
+// ---- Partner Staff (role collection_staff): branch custody (package, ready for MENA pickup, handover acknowledgement) ----
 export function staffCustodyRoutes(deps: Deps) {
   const { db } = deps;
   const r = new Hono<AppEnv>();
@@ -47,15 +48,17 @@ export function staffCustodyRoutes(deps: Deps) {
 
   /** Samples at the staff member's assigned branches that still need branch-side steps. */
   r.get('/samples', branch, async (c) => {
-    const q = check(z.strictObject({ branchId: uuid.optional(), status: z.enum(['collected', 'packaged', 'ready_for_dispatch', 'dispatched_to_mena']).optional() }), c.req.query());
+    const q = check(z.strictObject({ branchId: uuid.optional(), status: z.enum(['collected', 'packaged', 'ready_for_dispatch', 'picked_up_from_partner', 'dispatched_to_mena']).optional() }), c.req.query());
     const s = c.get('session')!;
     const { rows } = await db.query(
       `SELECT sm.id, sm.status, sm.status_changed_at, sm.collected_at, r.tracking_id, k.kit_code, b.code, b.name_en, b.name_ar, b.city_en, b.city_ar
          FROM samples sm JOIN registrations r ON r.id = sm.registration_id JOIN collection_branches b ON b.id = sm.branch_id LEFT JOIN kits k ON k.id = sm.kit_ref
         WHERE sm.branch_id IN (SELECT branch_id FROM staff_branch_assignments WHERE user_id = $1 AND revoked_at IS NULL)
           AND ($2::uuid IS NULL OR sm.branch_id = $2) AND sm.status = ANY($3::text[])
+          -- D16: picked-up / historically dispatched kits stay listed for 30 days (handover acknowledgement, reference).
+          AND (sm.status NOT IN ('picked_up_from_partner', 'dispatched_to_mena') OR sm.status_changed_at > now() - interval '30 days')
         ORDER BY sm.status_changed_at DESC LIMIT 200`,
-      [s.userId, q.branchId ?? null, q.status ? [q.status] : ['collected', 'packaged', 'ready_for_dispatch', 'dispatched_to_mena']]);
+      [s.userId, q.branchId ?? null, q.status ? [q.status] : ['collected', 'packaged', 'ready_for_dispatch', 'picked_up_from_partner', 'dispatched_to_mena']]);
     return c.json({
       items: rows.map((x) => ({
         id: x.id, trackingId: x.tracking_id, kitId: x.kit_code, status: x.status, statusChangedAt: iso(x.status_changed_at), collectedAt: iso(x.collected_at),
@@ -79,6 +82,15 @@ export function staffCustodyRoutes(deps: Deps) {
     const body = await parseBody(c, actionBody);
     await enforceRateLimit(db, { key: `custody_action:user:${c.get('session')!.userId}`, limit: 120, windowSeconds: 3600 });
     const result = await recordCustodyAction(deps, c.get('session')!, 'branch', body as never, actorFrom(c));
+    const { sample } = await resolveSample(db, deps, body.code);
+    return c.json({ ...result, sample: await staffSampleView(db, sample) });
+  });
+
+  /** D16: the signed-in partner employee acknowledges that they handed this kit to LinusBio MENA (after MENA's pickup). */
+  r.post('/samples/acknowledge-handover', branch, async (c) => {
+    const body = await parseBody(c, z.strictObject({ code: z.string().trim().min(1).max(300), note: z.string().trim().max(1000).optional() }));
+    await enforceRateLimit(db, { key: `custody_action:user:${c.get('session')!.userId}`, limit: 120, windowSeconds: 3600 });
+    const result = await acknowledgeHandover(deps, c.get('session')!, body.code, body.note, actorFrom(c));
     const { sample } = await resolveSample(db, deps, body.code);
     return c.json({ ...result, sample: await staffSampleView(db, sample) });
   });

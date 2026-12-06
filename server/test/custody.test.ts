@@ -60,7 +60,7 @@ const act0 = (c: TestClient, side: 'staff' | 'lab', code: string, action: string
   c.post(`/${side}/samples/action`, { code, action, expectedStatus, idempotencyKey: randomUUID(), ...extra });
 async function toDispatched(code: string) {
   expect((await act(staffRuh.c, 'staff', code, 'package', 'collected')).status).toBe(200);
-  expect((await act(staffRuh.c, 'staff', code, 'ready_for_dispatch', 'packaged')).status).toBe(200);
+  expect((await act(staffRuh.c, 'staff', code, 'ready_for_dispatch', 'packaged', { condition: 'intact' })).status).toBe(200);
   expect((await act(staffRuh.c, 'staff', code, 'dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'TEST-123456' })).status).toBe(200);
 }
 const events = async (sampleRowId: string) => (await t.db.query('SELECT * FROM custody_events WHERE sample_id = $1 ORDER BY id', [sampleRowId])).rows;
@@ -179,20 +179,22 @@ describe('branch custody: package, ready, dispatch', () => {
     expect((await events(sample.id))).toHaveLength(1);
     // Migration 0025: direct partner-to-laboratory dispatch is retired; dispatch to MENA only from "ready for dispatch".
     expect((await act0(staffRuh.c, 'staff', code, 'dispatch', 'collected', { courier: 'X', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'Y' })).body.error.code).toBe('DIRECT_LAB_DISPATCH_NOT_ALLOWED');
-    expect((await act0(staffRuh.c, 'staff', code, 'dispatch_to_mena', 'collected', { condition: 'intact' })).body.error.code).toBe('TRANSITION_NOT_ALLOWED');
+    expect((await act0(staffRuh.c, 'staff', code, 'ready_for_dispatch', 'collected', { condition: 'intact' })).body.error.code).toBe('TRANSITION_NOT_ALLOWED');
     expect((await act(staffRuh.c, 'staff', code, 'package', 'packaged')).body.error.code).toBe('STATUS_CHANGED');
     expect((await act(staffRuh.c, 'staff', code, 'receive', 'collected', { condition: 'intact' })).body.error.code).toBe('ACTION_NOT_ALLOWED');
     expect((await act(staffRuh.c, 'staff', code, 'package', 'collected')).body.status).toBe('packaged');
-    expect((await act(staffRuh.c, 'staff', code, 'ready_for_dispatch', 'packaged')).body.status).toBe('ready_for_dispatch');
-    expect((await act0(staffRuh.c, 'staff', code, 'dispatch_to_mena', 'ready_for_dispatch')).body.error.code).toBe('CONDITION_REQUIRED');
+    expect((await act(staffRuh.c, 'staff', code, 'ready_for_dispatch', 'packaged', { condition: 'intact' })).body.status).toBe('ready_for_dispatch');
+    expect((await act0(staffRuh.c, 'staff', code, 'dispatch_to_mena', 'ready_for_dispatch', { condition: 'intact', courier: 'SMSA' })).body.error.code).toBe('DOMESTIC_DISPATCH_RETIRED');
     expect((await act0(staffRuh.c, 'staff', code, 'dispatch_to_laboratory', 'ready_for_dispatch')).body.error.code).toBe('ACTION_NOT_ALLOWED');
     await act(staffRuh.c, 'staff', code, 'dispatch', 'ready_for_dispatch', { courier: 'Aramex', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'AWB-778899' });
     const d = await act0(staffRuh.c, 'staff', code, 'package', 'dispatched');
     expect(d.body.error.code).toBe('TRANSITION_NOT_ALLOWED');
     const ev = await events(sample.id);
-    expect(ev.map((e) => e.to_status)).toEqual(['collected', 'packaged', 'ready_for_dispatch', 'dispatched_to_mena', 'received_at_mena', 'ready_for_shipment', 'dispatched']);
+    expect(ev.map((e) => e.to_status)).toEqual(['collected', 'packaged', 'ready_for_dispatch', 'picked_up_from_partner', 'received_at_mena', 'ready_for_shipment', 'dispatched']);
     expect(ev[3]).toMatchObject({ from_status: 'ready_for_dispatch', identified_by: 'kit_qr', location_type: 'branch' });
-    expect(ev[3].handover).toMatchObject({ verification: 'dispatch_record_only', centralLocation: 'LBM-MENA-CI', courier: 'Aramex', shipmentTrackingNumber: 'DOM-AWB-778899' });
+    // D16: picked up at the branch by LinusBio MENA (Kit QR scanned at pickup); no domestic courier data.
+    expect(ev[3].handover).toMatchObject({ verification: 'kit_label_scanned_at_pickup', centralLocation: 'LBM-MENA-CI', pickedUpBy: 'linusbio_mena', pickupLocation: 'partner_branch:DEV-RUH-01' });
+    expect(ev[3].handover.courier).toBeUndefined();
     expect(ev[4]).toMatchObject({ location_type: 'central_inventory', identified_by: 'kit_qr' });
     expect(ev[6]).toMatchObject({ from_status: 'ready_for_shipment', location_type: 'central_inventory' });
     expect(ev[6].handover).toMatchObject({ courier: 'Aramex', shipmentTrackingNumber: 'AWB-778899', handedOverBy: 'linusbio_mena' });
@@ -214,7 +216,7 @@ describe('branch custody: package, ready, dispatch', () => {
     expect([a.body.replayed, b.body.replayed].sort()).toEqual([false, true]);
     expect((await events(sample.id)).filter((e) => e.to_status === 'packaged')).toHaveLength(1);
     // The typed Kit ID works as a fallback identification and is recorded as such.
-    expect((await act(staffRuh.c, 'staff', sample.kitId, 'ready_for_dispatch', 'packaged')).status).toBe(200);
+    expect((await act(staffRuh.c, 'staff', sample.kitId, 'ready_for_dispatch', 'packaged', { condition: 'intact' })).status).toBe(200);
     expect((await events(sample.id)).at(-1).identified_by).toBe('kit_id_entry');
   });
 });
@@ -314,7 +316,7 @@ describe('rejection and recollection', () => {
     expect(all.rows).toEqual([{ id: sample.id, kit_code: sample.kitId, status: 'rejected' }, { id: second.body.collection.sample.id, kit_code: newKit.kitId, status: 'collected' }]);
     const detail = (await admin.c.get(`/admin/samples/${sample.id}`)).body.sample;
     expect(detail.registrationSamples).toEqual([{ id: sample.id, kitId: sample.kitId, status: 'rejected' }, { id: second.body.collection.sample.id, kitId: newKit.kitId, status: 'collected' }]);
-    expect((await events(sample.id)).map((e) => e.to_status)).toEqual(['collected', 'packaged', 'ready_for_dispatch', 'dispatched_to_mena', 'received_at_mena', 'ready_for_shipment', 'dispatched', 'rejected']);
+    expect((await events(sample.id)).map((e) => e.to_status)).toEqual(['collected', 'packaged', 'ready_for_dispatch', 'picked_up_from_partner', 'received_at_mena', 'ready_for_shipment', 'dispatched', 'rejected']);
     mine = (await custC.get(`/me/registrations/${registration.id}`)).body.registration;
     expect(mine.timeline.map((s: { step: string }) => s.step)).toEqual(['registration_completed', 'sample_collected', 'sample_dispatched', 'received_at_linusbio', 'sent_to_laboratory', 'sample_issue', 'recollection_required', 'sample_collected']);
   });
@@ -333,7 +335,7 @@ describe('admin custody management and append-only history', () => {
     const detail = (await admin.c.get(`/admin/samples/${sample.id}`)).body;
     expect(detail.sample).toMatchObject({ kitId: sample.kitId, trackingId: registration.trackingId, quarantined: null });
     for (const gone of ['sampleId', 'labelPrints', 'qr']) expect(detail.sample).not.toHaveProperty(gone);
-    expect(detail.sample.events.map((e: { to: string }) => e.to)).toEqual(['collected', 'packaged', 'ready_for_dispatch', 'dispatched_to_mena', 'received_at_mena', 'ready_for_shipment', 'dispatched']);
+    expect(detail.sample.events.map((e: { to: string }) => e.to)).toEqual(['collected', 'packaged', 'ready_for_dispatch', 'picked_up_from_partner', 'received_at_mena', 'ready_for_shipment', 'dispatched']);
     expect(detail.sample.events[6].handover).toMatchObject({ courier: 'SMSA Express', shipmentTrackingNumber: 'TEST-123456' });
     // A wrong dispatch record is corrected by a new event, never by editing.
     const wrong = detail.sample.events[6].id;

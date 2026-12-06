@@ -249,7 +249,10 @@ async function main() {
 
   // 6. Chain of custody and laboratory.
   ok('packaged', (await act(staff.c, 'staff', scode, 'package', 'collected')).status === 200);
-  ok('ready for dispatch', (await act(staff.c, 'staff', scode, 'ready_for_dispatch', 'packaged')).status === 200);
+  // D16: Partner Staff mark the sample "Ready for MENA pickup" (package condition required; no courier).
+  ok('D16 ready for MENA pickup needs the package condition', (await act(staff.c, 'staff', scode, 'ready_for_dispatch', 'packaged')).body?.error?.code === 'CONDITION_REQUIRED');
+  const rdy = await act(staff.c, 'staff', scode, 'ready_for_dispatch', 'packaged', { condition: 'intact', remarks: 'synthetic pilot journey' });
+  ok('D16 ready for MENA pickup', rdy.status === 200 && rdy.body?.status === 'ready_for_dispatch' && rdy.body?.sample?.allowedActions?.length === 0, `status ${rdy.status} ${rdy.body?.error?.code ?? ''}`);
   // K1: the destination laboratory is required, and laboratory operators see only samples routed to their laboratory.
   const labs = (await sa.c.get('/admin/laboratories')).body?.items ?? [];
   const devLab = labs.find((l) => l.code === 'DEV-LAB-01');
@@ -257,21 +260,39 @@ async function main() {
   ok('P2A laboratory operator assigned to the laboratory', (await sa.c.post(`/admin/laboratories/${devLab?.id}/operators`, { userId: (await sa.c.get('/admin/staff')).body?.items?.find((x) => x.email === lab.addr)?.id })).status === 200);
   // Migration 0025: Wareed → LinusBio MENA Central Inventory → courier → laboratory, with the same permanent Kit QR.
   const menaAct = (code, action, expectedStatus, extra = {}) => mena.c.post('/admin/mena/samples/action', { code, action, expectedStatus, idempotencyKey: randomUUID(), ...extra });
+  // D16: LinusBio MENA physically collects ready kits at the partner branch (Partner Pickups), then confirms arrival.
+  const otherBranch = branches.find((b) => b.id !== ruh.id && b.code.startsWith('DEV-'));
+  const pickup = (c, code, branchId = ruh.id) => c.post('/admin/mena/pickups/confirm', { branchId, items: [{ code, idempotencyKey: randomUUID(), condition: 'intact', remarks: 'synthetic pickup' }] });
   const viaMena = async (code, tracking, checks) => {
-    const d = await act(staff.c, 'staff', code, 'dispatch_to_mena', 'ready_for_dispatch', { condition: 'intact', courier: 'Wareed van', shipmentTrackingNumber: `DOM-${tracking}` });
-    if (checks) ok('CI Wareed dispatches to LinusBio MENA (package condition, domestic transport)', d.status === 200 && d.body?.status === 'dispatched_to_mena', `status ${d.status} ${d.body?.error?.code ?? ''}`);
     if (checks) {
-      ok('CI the laboratory cannot see a kit that is only at/for LinusBio MENA', (await lab.c.post('/lab/samples/scan', { code })).body?.error?.code === 'SAMPLE_NOT_RECOGNISED');
-      ok('CI collection staff cannot confirm MENA receipt', (await staff.c.post('/admin/mena/samples/action', { code, action: 'receive_at_mena', expectedStatus: 'dispatched_to_mena', idempotencyKey: randomUUID(), condition: 'intact' })).status === 403);
-      const q = (await mena.c.get('/admin/mena/samples?view=awaiting_receipt')).body?.items ?? [];
-      ok('CI MENA incoming queue lists the kit with its identifiers', q.some((x) => x.orderId === reg.body?.registration?.trackingId && /^CUS-SA-/.test(x.customerId ?? '') && x.status === 'dispatched_to_mena'));
-      const sc = (await mena.c.post('/admin/mena/scan', { code })).body?.sample;
-      ok('CI MENA Kit QR scan: logistics view only, receipt offered', sc?.allowedActions?.join() === 'receive_at_mena' && !/patientAge|patientGender|initials|questionnaire|Preview Child/.test(JSON.stringify(sc)));
+      ok('D16 partner domestic courier dispatch is refused by the backend', (await act(staff.c, 'staff', code, 'dispatch_to_mena', 'ready_for_dispatch', { condition: 'intact', courier: 'Wareed van', shipmentTrackingNumber: `DOM-${tracking}` })).body?.error?.code === 'DOMESTIC_DISPATCH_RETIRED');
+      const q = (await mena.c.get(`/admin/mena/pickups?branchId=${ruh.id}`)).body?.items ?? [];
+      const row = q.find((x) => x.kitId === kitAId);
+      ok('D16 MENA Partner Pickups queue lists the ready kit (partner, branch, date, condition, notes; no patient data)', !!row && row.branch?.code === 'DEV-RUH-01' && row.packageCondition === 'intact' && !!row.readyAt
+        && !/patientAge|patientGender|initials|questionnaire|Preview Child|CUS-SA-/.test(JSON.stringify(q)), JSON.stringify(row ?? null).slice(0, 200));
+      ok('D16 partner staff cannot confirm a pickup', (await pickup(staff.c, code)).status === 403);
+      ok('D16 laboratory operator cannot confirm a pickup', (await pickup(lab.c, code)).status === 403);
+      ok('D16 pickup at the wrong branch is refused', otherBranch ? (await pickup(mena.c, code, otherBranch.id)).body?.results?.[0]?.error === 'PICKUP_WRONG_BRANCH' : true);
+      ok('D16 arrival before pickup is refused', (await menaAct(code, 'receive_at_mena', 'ready_for_dispatch', { condition: 'intact' })).body?.error?.code === 'TRANSITION_NOT_ALLOWED');
+      ok('D16 partner acknowledgement before the pickup is refused', (await staff.c.post('/staff/samples/acknowledge-handover', { code })).body?.error?.code === 'PICKUP_NOT_CONFIRMED');
     }
-    const rec = await menaAct(code, 'receive_at_mena', 'dispatched_to_mena', { condition: 'intact', remarks: 'seal intact' });
+    const pu = await pickup(mena.c, code);
     if (checks) {
-      ok('CI MENA receipt recorded', rec.status === 200 && rec.body?.status === 'received_at_mena', `status ${rec.status} ${rec.body?.error?.code ?? ''}`);
-      ok('CI duplicate MENA receipt refused', (await menaAct(code, 'receive_at_mena', 'dispatched_to_mena', { condition: 'intact' })).body?.error?.code === 'STATUS_CHANGED');
+      ok('D16 MENA confirms pickup from Partner (Kit QR scanned at the branch)', pu.status === 200 && pu.body?.results?.[0]?.ok === true && pu.body?.results?.[0]?.status === 'picked_up_from_partner', `status ${pu.status} ${JSON.stringify(pu.body).slice(0, 160)}`);
+      ok('D16 duplicate pickup is refused', (await pickup(mena.c, code)).body?.results?.[0]?.error === 'ALREADY_PICKED_UP');
+      const ak = await staff.c.post('/staff/samples/acknowledge-handover', { code, note: 'synthetic handover' });
+      ok('D16 partner staff acknowledge the handover with their own account', ak.status === 200 && ak.body?.acknowledged === true && !!ak.body?.sample?.pickup?.partnerAcknowledgedAt, `status ${ak.status} ${ak.body?.error?.code ?? ''}`);
+      ok('CI the laboratory cannot see a kit that is only at/for LinusBio MENA', (await lab.c.post('/lab/samples/scan', { code })).body?.error?.code === 'SAMPLE_NOT_RECOGNISED');
+      ok('CI partner staff cannot confirm MENA arrival', (await staff.c.post('/admin/mena/samples/action', { code, action: 'receive_at_mena', expectedStatus: 'picked_up_from_partner', idempotencyKey: randomUUID(), condition: 'intact' })).status === 403);
+      const q = (await mena.c.get('/admin/mena/samples?view=awaiting_receipt')).body?.items ?? [];
+      ok('CI MENA in-transit queue lists the kit with its identifiers', q.some((x) => x.orderId === reg.body?.registration?.trackingId && /^CUS-SA-/.test(x.customerId ?? '') && x.status === 'picked_up_from_partner'));
+      const sc = (await mena.c.post('/admin/mena/scan', { code })).body?.sample;
+      ok('CI MENA Kit QR scan: logistics view only, arrival offered', sc?.allowedActions?.join() === 'receive_at_mena' && !!sc?.menaPickup && !/patientAge|patientGender|initials|questionnaire|Preview Child/.test(JSON.stringify(sc)));
+    } else if (!(pu.status === 200 && pu.body?.results?.[0]?.ok)) throw new Error(`MENA pickup failed: ${pu.status} ${JSON.stringify(pu.body).slice(0, 200)}`);
+    const rec = await menaAct(code, 'receive_at_mena', 'picked_up_from_partner', { condition: 'intact', remarks: 'seal intact' });
+    if (checks) {
+      ok('CI MENA arrival recorded (second Kit QR scan)', rec.status === 200 && rec.body?.status === 'received_at_mena', `status ${rec.status} ${rec.body?.error?.code ?? ''}`);
+      ok('CI duplicate MENA arrival refused', (await menaAct(code, 'receive_at_mena', 'picked_up_from_partner', { condition: 'intact' })).body?.error?.code === 'STATUS_CHANGED');
       ok('CI shipment before acceptance refused', (await mena.c.post('/admin/mena/shipments', { laboratoryId: devLab?.id, courier: 'DHL Express', trackingNumber: `X-${tracking}`, shipmentDate: new Date().toISOString().slice(0, 10), sampleIds: [rec.body?.sample?.id] })).body?.error?.code === 'NOT_READY_FOR_SHIPMENT');
     }
     await menaAct(code, 'accept_for_shipment', 'received_at_mena');
@@ -282,7 +303,7 @@ async function main() {
     return dd;
   };
   ok('CI direct partner-to-laboratory dispatch is refused', (await act(staff.c, 'staff', scode, 'dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: `PREVIEW-${RUN}`, laboratoryId: devLab?.id })).body?.error?.code === 'DIRECT_LAB_DISPATCH_NOT_ALLOWED');
-  ok('CI MENA cannot receive before the partner dispatch', (await menaAct(scode, 'receive_at_mena', 'ready_for_dispatch', { condition: 'intact' })).body?.error?.code === 'TRANSITION_NOT_ALLOWED');
+  ok('CI MENA cannot receive before the pickup', (await menaAct(scode, 'receive_at_mena', 'ready_for_dispatch', { condition: 'intact' })).body?.error?.code === 'TRANSITION_NOT_ALLOWED');
   const intl = await viaMena(scode, `PREVIEW-${RUN}`, true);
   ok('courier dispatch (LinusBio MENA → DEV-LAB-01)', intl.status === 200 && intl.body?.shipment?.status === 'dispatched', `status ${intl.status} ${intl.body?.error?.code ?? ''}`);
   // Phase 9 D12: the lab single-sample view carries Patient age + Gender only (exact allowlist, no identity).
@@ -457,7 +478,7 @@ async function main() {
   }
   const col2 = await staff.c.post(`/staff/collection-sessions/${v2.collectionSessionId}/collect`, { instructionsId: r2.collectionInstructions.id, checklist: r2.collectionInstructions.checklist.map((i) => i.id), ...(pack ? { collectionArea: 'other', collectionAreaNote: 'Nape, scalp end marked (synthetic)' } : {}) });
   const sc2 = globalThis.__kitB.qr; // the permanent kit QR drives custody
-  await act(staff.c, 'staff', sc2, 'package', 'collected'); await act(staff.c, 'staff', sc2, 'ready_for_dispatch', 'packaged');
+  await act(staff.c, 'staff', sc2, 'package', 'collected'); await act(staff.c, 'staff', sc2, 'ready_for_dispatch', 'packaged', { condition: 'intact' });
   await viaMena(sc2, `PREVIEW2-${RUN}`, false);
   const rej = await act(lab.c, 'lab', sc2, 'reject', 'dispatched', { reasonCategory: 'damaged_packaging', condition: 'damaged', remarks: 'Preview test: tube cracked' });
   ok('laboratory rejection', rej.status === 200 && rej.body?.status === 'rejected');

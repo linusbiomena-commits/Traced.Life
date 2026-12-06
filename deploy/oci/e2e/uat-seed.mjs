@@ -149,12 +149,14 @@ async function main() {
     return r.body?.registration;
   };
   const act0 = (c, side, code, action, expectedStatus, extra = {}) => c.post(`/${side}/samples/action`, { code, action, expectedStatus, idempotencyKey: randomUUID(), ...extra });
-  // Migration 0025: a 'dispatch' goes Wareed → LinusBio MENA (receipt, acceptance) → international shipment to the laboratory.
+  // Migration 0025 + D16: a 'dispatch' goes partner "ready for MENA pickup" → LinusBio MENA pickup at the branch → arrival,
+  // acceptance → international shipment to the laboratory. The partner never dispatches.
   const viaMena = async (code, x) => {
-    const d = await act0(A.collector.c, 'staff', code, 'dispatch_to_mena', 'ready_for_dispatch', { condition: 'intact', courier: 'Wareed van', shipmentTrackingNumber: `DOM-${x.shipmentTrackingNumber}` });
-    if (d.status !== 200) return d;
+    const pu = await A.mena.c.post('/admin/mena/pickups/confirm', { branchId: ruh.id, items: [{ code, idempotencyKey: randomUUID(), condition: 'intact' }] });
+    if (pu.status !== 200 || !pu.body?.results?.[0]?.ok) return { status: pu.status === 200 ? 409 : pu.status, body: pu.body };
+    await A.collector.c.post('/staff/samples/acknowledge-handover', { code, note: 'UAT synthetic handover' });
     const m = (action, expectedStatus, extra = {}) => A.mena.c.post('/admin/mena/samples/action', { code, action, expectedStatus, idempotencyKey: randomUUID(), ...extra });
-    const rec = await m('receive_at_mena', 'dispatched_to_mena', { condition: 'intact' });
+    const rec = await m('receive_at_mena', 'picked_up_from_partner', { condition: 'intact' });
     await m('accept_for_shipment', 'received_at_mena');
     const sh = await A.mena.c.post('/admin/mena/shipments', { laboratoryId: x.laboratoryId, courier: 'DHL Express', trackingNumber: x.shipmentTrackingNumber, shipmentDate: new Date().toISOString().slice(0, 10), sampleIds: [rec.body?.sample?.id] });
     return A.mena.c.post(`/admin/mena/shipments/${sh.body?.shipment?.id}/dispatch`, {});
@@ -178,7 +180,7 @@ async function main() {
     const col = await A.collector.c.post(`/staff/collection-sessions/${sid}/collect`, { instructionsId: ready?.id, checklist: (ready?.checklist ?? []).map((i) => i.id), collectionArea: 'back_of_head' });
     step('  sample collected (staff-verified) under the permanent Kit ID; no Sample ID', col.status === 200 && col.body?.collection?.sample?.kitId === kit.kitId && !('sampleId' in (col.body?.collection?.sample ?? {})),
       `status ${col.status} ${col.body?.error?.code ?? ''}`);
-    for (const [a, s, x] of [['package', 'collected', {}], ['ready_for_dispatch', 'packaged', {}], ['dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: `UAT-SMSA-${partnerRef}`, laboratoryId: devLab?.id }]]) {
+    for (const [a, s, x] of [['package', 'collected', {}], ['ready_for_dispatch', 'packaged', { condition: 'intact' }], ['dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: `UAT-SMSA-${partnerRef}`, laboratoryId: devLab?.id }]]) {
       step(`  ${a} (kit QR)`, (await act(A.collector.c, 'staff', kq, a, s, x)).status === 200);
     }
     step('  laboratory receipt (kit QR)', (await act(A.lab.c, 'lab', kq, 'receive', 'dispatched', { condition: 'intact' })).status === 200);
@@ -299,7 +301,7 @@ async function main() {
   };
   const e1 = await collectE(kitIds[6]);
   step('  first sample collected with kit 7', e1.col.status === 200 && e1.col.body?.collection?.sample?.kitId === kitIds[6].kitId, `${e1.col.status} ${e1.col.body?.error?.code ?? ''}`);
-  for (const [a, s, x] of [['package', 'collected', {}], ['ready_for_dispatch', 'packaged', {}], ['dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: 'UAT-SMSA-E1', laboratoryId: devLab?.id }]]) {
+  for (const [a, s, x] of [['package', 'collected', {}], ['ready_for_dispatch', 'packaged', { condition: 'intact' }], ['dispatch', 'ready_for_dispatch', { courier: 'SMSA Express', shipmentTrackingNumber: 'UAT-SMSA-E1', laboratoryId: devLab?.id }]]) {
     step(`  ${a} (kit QR)`, (await act(A.collector.c, 'staff', e1.kq, a, s, x)).status === 200);
   }
   const rejE = await act(A.lab.c, 'lab', e1.kq, 'reject', 'dispatched', { reasonCategory: 'damaged_packaging', condition: 'damaged', remarks: 'UAT synthetic: tube cracked in transit' });

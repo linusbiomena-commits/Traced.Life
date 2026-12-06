@@ -41,6 +41,7 @@ const PAGES = {
   'admin-kit-scan': () => import('./pages/admin-kit-scan.js'),
   'admin-mena': () => import('./pages/admin-mena.js'),
   'admin-mena-receive': () => import('./pages/admin-mena-receive.js'),
+  'admin-mena-pickups': () => import('./pages/admin-mena-pickups.js'),
   'admin-shipments': () => import('./pages/admin-shipments.js'),
   'admin-kit-labels': () => import('./pages/admin-kit-labels.js'),
   'staff-kits': () => import('./pages/staff-kits.js'),

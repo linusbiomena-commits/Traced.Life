@@ -108,17 +108,27 @@ export async function kitDetails(db: Queryable, session: SessionInfo, kitId: str
     tl.push({ at: iso(e.occurred_at), kind: 'kit', event: e.event_type, from: e.from_status, to: e.to_status, by: e.email, role: e.actor_role, reason: e.reason, ref: kitCode });
   }
   if (sampleIds.length) {
-    for (const e of (await db.query<{ occurred_at: Date; event_type: string; from_status: string | null; to_status: string; email: string | null; actor_role: string; remarks: string | null; reason_category: string | null; location_type: string; handover: Record<string, string>; partner: string | null; lab: string | null }>(
+    for (const e of (await db.query<{ occurred_at: Date; event_type: string; from_status: string | null; to_status: string; email: string | null; actor_role: string; remarks: string | null; reason_category: string | null; location_type: string; handover: Record<string, string>; partner: string | null; lab: string | null; branch: string | null }>(
       `SELECT e.occurred_at, e.event_type, e.from_status, e.to_status, u.email, e.actor_role, e.remarks, e.reason_category, e.location_type, e.handover,
-              p.code AS partner, l.code AS lab
+              p.code AS partner, l.code AS lab, b.code AS branch
          FROM custody_events e JOIN samples s ON s.id = e.sample_id LEFT JOIN users u ON u.id = e.recorded_by
          LEFT JOIN collection_branches b ON b.id = s.branch_id LEFT JOIN partners p ON p.id = b.partner_id LEFT JOIN laboratories l ON l.id = s.laboratory_id
         WHERE e.sample_id = ANY($1::uuid[]) ORDER BY e.id`, [sampleIds])).rows) {
       // Migration 0025: the responsible organisation of each custody step, and the transport reference where recorded.
-      const org = e.location_type === 'branch' ? (e.partner ?? 'partner') : e.location_type === 'central_inventory' ? 'LinusBio MENA' : e.location_type === 'laboratory' ? (e.lab ?? 'laboratory') : 'LinusBio MENA (administration)';
+      // D16: the MENA pickup happens at the partner branch but is done by LinusBio MENA (organisation + location).
+      const org = e.to_status === 'picked_up_from_partner' && e.event_type === 'transition' ? `LinusBio MENA @ ${e.partner ?? 'partner'} ${e.branch ?? ''}`.trim()
+        : e.location_type === 'branch' ? `${e.partner ?? 'partner'}${e.branch ? ` ${e.branch}` : ''}` : e.location_type === 'central_inventory' ? 'LinusBio MENA' : e.location_type === 'laboratory' ? (e.lab ?? 'laboratory') : 'LinusBio MENA (administration)';
       const transport = [e.handover?.courier, e.handover?.shipmentTrackingNumber].filter(Boolean).join(' / ');
       tl.push({ at: iso(e.occurred_at), kind: 'custody', event: e.event_type === 'correction' ? 'correction' : e.to_status, from: e.from_status, to: e.to_status, by: e.email, role: e.actor_role,
         reason: e.reason_category ?? e.remarks, ref: `${kitCode} · ${org}${transport ? ` · ${transport}` : ''}` });
+    }
+    // D16: the partner employee's own acknowledgement of the physical handover (evidence only).
+    for (const a of (await db.query<{ acknowledged_at: Date; email: string | null; actor_role: string; note: string | null; partner: string | null; branch: string }>(
+      `SELECT a.acknowledged_at, u.email, a.actor_role, a.note, p.code AS partner, b.code AS branch FROM custody_handover_acknowledgements a
+         LEFT JOIN users u ON u.id = a.acknowledged_by JOIN collection_branches b ON b.id = a.branch_id LEFT JOIN partners p ON p.id = b.partner_id
+        WHERE a.sample_id = ANY($1::uuid[]) ORDER BY a.id`, [sampleIds])).rows) {
+      tl.push({ at: iso(a.acknowledged_at), kind: 'custody', event: 'handover_acknowledged', from: null, to: null, by: a.email, role: a.actor_role, reason: a.note,
+        ref: `${kitCode} · ${a.partner ?? 'partner'} ${a.branch}` });
     }
   }
   if (reportIds.length) {

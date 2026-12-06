@@ -56,7 +56,7 @@ async function received() {
   const col = await staffRuh.c.post(`/staff/collection-sessions/${sid}/collect`, { instructionsId: ready.collectionInstructions.id, checklist: ready.collectionInstructions.checklist.map((i: { id: string }) => i.id) });
   const sample = col.body.collection.sample as { id: string; kitId: string };
   const code = kit.qr;
-  for (const [a, s, x] of [['package', 'collected', {}], ['ready_for_dispatch', 'packaged', {}], ['dispatch', 'ready_for_dispatch', { courier: 'Aramex', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'A-1' }]] as const) await act(staffRuh.c, 'staff', code, a, s, x);
+  for (const [a, s, x] of [['package', 'collected', {}], ['ready_for_dispatch', 'packaged', { condition: 'intact' }], ['dispatch', 'ready_for_dispatch', { courier: 'Aramex', laboratoryId: DEV_LAB, shipmentTrackingNumber: 'A-1' }]] as const) await act(staffRuh.c, 'staff', code, a, s, x);
   return { cust, sample, code, sid };
 }
 

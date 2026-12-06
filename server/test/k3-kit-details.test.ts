@@ -42,7 +42,7 @@ describe('K3: central Kit Details', () => {
     const act = (c: typeof staffRuh.c, side: string, action: string, expectedStatus: string, extra: Record<string, unknown> = {}) =>
       c.post(`/${side}/samples/action`, { code: kit!.qr, action, expectedStatus, idempotencyKey: randomUUID(), ...extra });
     await act(staffRuh.c, 'staff', 'package', 'collected');
-    await act(staffRuh.c, 'staff', 'ready_for_dispatch', 'packaged');
+    await act(staffRuh.c, 'staff', 'ready_for_dispatch', 'packaged', { condition: 'intact' });
     await toLab(t, staffRuh.c, kit!.qr, { courier: 'SMSA Express', shipmentTrackingNumber: 'K3-1', laboratoryId: LAB });
     await act(lab.c, 'lab', 'receive', 'dispatched', { condition: 'intact' });
     const sampleRowId = (await lab.c.post('/lab/samples/scan', { code: kit!.qr })).body.sample.id;
