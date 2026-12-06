@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-12-03 ~11:00 Riyadh (Account 1). Pilot backend `traced-api:c35df38`, website `dpl_14WHWJMN44YAkDxHoUfdqSTA5rRc` (logo fix `60f1b6c`, Shop scroll + press link `5326d7a`), `traced_preview` 0001–0025, production 0001–0011 untouched. Independent ERP audit in progress.
+**Last updated:** 2026-12-06 ~10:20 Riyadh. Pilot backend `traced-api:e81b56b` (D16 Partner Portal + LinusBio MENA physical pickup), website `dpl_DWWPwpvTYQXLvJqPvfuYX7cARebF`, `traced_preview` 0001–0026, production 0001–0011 untouched. Independent ERP audit to resume (scope now includes Partner Portal + MENA Partner Pickups).
 
 | Item | State |
 |---|---|
@@ -56,6 +56,14 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**6 Dec ~10:20 Riyadh: D16 Partner Portal rename + LinusBio MENA physical pickup DEPLOYED to the restricted pilot (owner-authorised; migration 0026).**
+
+- **Code:** `e81b56b` — details `docs/milestone-k/partner-pickup.md`, decision D16. Local: backend 475/475, browser 33/33.
+- **Pre-deployment:** `vm_22` backup `db/preview/traced_preview-20261206T064900Z.dump.gpg` (66 entries, 1.22 MB, sha256 246deb03…); `vm_41` restore into NEW `traced_preview_r_20261206_pre0026` (0001–0025; 95 samples / 151 registrations / 26 report files / 465 custody / 4,555 audit; audit chain intact).
+- **Deployment:** `vm_02 <vault> e81b56b traced_preview` → Applied 1 (0026), re-run 0, roles applied; `vm_23 e81b56b` healthy (rollback `vm_23_preview_set_ref.sh c35df38`; see partner-pickup.md §9 for in-transit kits); Vercel `dpl_DWWPwpvTYQXLvJqPvfuYX7cARebF` (rollback = previous `dpl_14WHWJMN44YAkDxHoUfdqSTA5rRc`). Gate: pickups/staff pages 303, portal JS + API 401, public 200.
+- **Live:** `vm_13` **213/213** (12 new D16 checks), `vm_28` **21/21**, `vm_31` healthy (memory 2.0 GB available, ClamAV 981 MB). `vm_54` (new, read-only): 0 kits waiting at a partner, 0 legacy `dispatched_to_mena` in transit, 0 pickups fabricated for legacy dispatches; 2 synthetic pickups + 1 acknowledgement from the journey.
+- **Next:** live EN/AR screenshots need the owner to enter the pilot password and sign in as synthetic `uat-mena` / `uat-collector` in Claude's browser pane (never the super admin); then the final report and the independent ERP audit. Test kit TRC-SA-00115 untouched.
+
 **3 Dec ~11:00 Riyadh (Account 1): public website follow-ups DEPLOYED (owner-authorised, frontend only).** Live: Vercel `dpl_14WHWJMN44YAkDxHoUfdqSTA5rRc` (commit `5326d7a`). (1) Shop → packages on phones: inline anchor-scroll code on the two Store pages (`scripts/public-snippets/anchor-scroll.js`, patch step 8); 20/20 live fresh loads at the packages, EN/AR, phone/tablet/desktop. (2) Press article: folder renamed to an ASCII slug (no ™), links fixed, 308 redirects from the old address. (3) Header icon-name finding retracted (Chromium AX tree names both links). Logo, My Account, packages/prices/enquiry, Admin ERP and pilot gate re-verified. No backend deploy, no migration. Details: `docs/website-update-2026-12/logo-fix-2026-12-03/README.md`.
 
 **3 Dec ~10:00 Riyadh (Account 1): public website LOGO navigation fix DEPLOYED (owner-authorised).** Commit `60f1b6c`; Vercel `dpl_7pYQzLHpiicjC6Ph5geCiPNk6ogG` (previous `dpl_HRkeTefDC44Wf2PqLd2DarBB9cHm`, which carried `c35df38`). Root cause: the 1 Dec `storeNav` patch crossed `</a>` and rewrote the header logo of all 55 public pages to the Store packages; fixed in `scripts/patch-public-update-2026-12.mjs` (+ `homeLogo` step), 55 one-line page repairs, 3 regression tests (`frontend.test.ts`). Live: logo → home on every page (EN/AR, desktop, sticky, simulated mobile), Shop → packages, My Account unchanged. Separate findings (not changed): mobile Shop does not scroll to the packages; press-article (™) URL 404; mobile icon links unlabelled. Details `docs/website-update-2026-12/logo-fix-2026-12-03/README.md`. No backend change.
