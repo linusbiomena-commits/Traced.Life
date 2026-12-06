@@ -13,6 +13,10 @@ import { setupTestApp, type TestEnv } from './helpers/test-app.ts';
 // for someone with database-owner access who disables the append-only triggers).
 
 const KEY = randomBytes(32).toString('base64');
+// Tamper tests create their own throw-away database inside the test (clone + seed + super admin with MFA). Under a
+// full parallel run that provisioning alone can approach the default 30 s, so these tests get the same budget as
+// set-up hooks. Only the time limit differs; every assertion is unchanged.
+const OWN_DB_TIMEOUT = 180_000;
 const dirs: string[] = [];
 const sinkDir = () => {
   const d = mkdtempSync(path.join(tmpdir(), 'traced-cp-'));
@@ -140,7 +144,7 @@ describe('tamper detection', () => {
     } finally {
       await t.close();
     }
-  });
+  }, OWN_DB_TIMEOUT);
 
   it('rows cut off the end of the chain are caught by the checkpoint', async () => {
     const { t, sa } = await env();
@@ -156,7 +160,7 @@ describe('tamper detection', () => {
     } finally {
       await t.close();
     }
-  });
+  }, OWN_DB_TIMEOUT);
 
   it('an edited custody event changes the custody digest', async () => {
     const { t, sa } = await env();
@@ -169,7 +173,7 @@ describe('tamper detection', () => {
     } finally {
       await t.close();
     }
-  });
+  }, OWN_DB_TIMEOUT);
 
   it('a deleted or forged checkpoint row is caught by the external copy and the signature', async () => {
     const { t, sa } = await env();
@@ -186,7 +190,7 @@ describe('tamper detection', () => {
     } finally {
       await t.close();
     }
-  });
+  }, OWN_DB_TIMEOUT);
 
   it('a checkpoint signed with another key is reported; a deleted sink file is reported', async () => {
     const { t, sa } = await env();
@@ -200,7 +204,7 @@ describe('tamper detection', () => {
     } finally {
       await t.close();
     }
-  });
+  }, OWN_DB_TIMEOUT);
 
   it('a tampered sink copy is reported', async () => {
     const { t, sa } = await env();
@@ -214,7 +218,7 @@ describe('tamper detection', () => {
     } finally {
       await t.close();
     }
-  });
+  }, OWN_DB_TIMEOUT);
 });
 
 describe('scheduled checkpoint endpoint and scheduler authentication', () => {
