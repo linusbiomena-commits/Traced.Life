@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-12-06 ~10:20 Riyadh. Pilot backend `traced-api:e81b56b` (D16 Partner Portal + LinusBio MENA physical pickup), website `dpl_DWWPwpvTYQXLvJqPvfuYX7cARebF`, `traced_preview` 0001–0026, production 0001–0011 untouched. Independent ERP audit to resume (scope now includes Partner Portal + MENA Partner Pickups).
+**Last updated:** 2026-12-06 ~14:00 Riyadh. Pilot backend `traced-api:8f5a084` (security hardening on top of D16), website `dpl_F8inVBgGRvvZ2bv179cKLaxuGyez`, `traced_preview` 0001–0027, production 0001–0011 untouched. Next: owner enrols two-step on the owner account, chooses a second super administrator, approves the privileged-account review list; mandatory staff two-step stays off until the owner approves it.
 
 | Item | State |
 |---|---|
@@ -56,6 +56,14 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**6 Dec ~13:40 Riyadh: security hardening DEPLOYED to the restricted pilot (owner-authorised; migration 0027).**
+
+- **Code:** `e90e700` + `8f5a084` (test timeout) + `1a0528f` (read-only checks). Details: `docs/security/staff-two-step-verification.md`. Local: backend 500/500, browser 33/33.
+- **Pre-deployment:** `vm_22` backup `db/preview/traced_preview-20261206T101706Z.dump.gpg` (67 entries, 1,290,819 bytes, sha256 993ff254…); `vm_41` restore into NEW `traced_preview_r_20261206_pre0027` (0001–0026; 98 samples / 158 registrations / 27 report files / 485 custody / 4,850 audit; audit chain intact).
+- **Deployment:** `vm_02 <vault> 8f5a084 traced_preview` → Applied 1 (0027), re-run 0, roles applied; `vm_23 8f5a084` healthy (rollback `vm_23 e81b56b`); Vercel `dpl_F8inVBgGRvvZ2bv179cKLaxuGyez` (rollback `dpl_DWWPwpvTYQXLvJqPvfuYX7cARebF`). Flags: `PILOT_MFA_OPTIONAL=true` (accounts that already use two-step must still verify), `DEV_IDENTITY_VERIFICATION=true` (synthetic test accounts only). Gate: public 200, portals 303, portal JS + API 401, Store 200.
+- **Live checks:** `vm_13` 215/215, `vm_28` 21/21; `vm_60` simulation guard: 0 simulated checks on non-synthetic accounts.
+- **Pending owner actions:** enrol two-step (Settings → Two-step verification → Set up); second super administrator; approve the privileged-account list (`vm_58 8f5a084 deactivate` dry run → `deactivate yes`); approve mandatory two-step (`vm_59 mandatory`, revert `vm_59 optional`).
+
 **6 Dec ~12:10 Riyadh: independent operational ERP audit COMPLETED (audit only, no fixes).** Live journey steps 1–23 (release skipped by owner decision). Consolidated report + issue register (65 issues: 4 critical-before-real-patients, 6 high, 32 medium, 23 low) kept OUTSIDE this public repository: `../TRACED Audit Evidence (private)/ERP-operational-audit-report-2026-12.md`. Shared UAT password set from OCI Vault on 19 allowlisted uat-* accounts (`vm_56`, image `1e809c7`; API still `e81b56b`). Next: owner prioritises fixes from the register.
 
 **6 Dec ~10:20 Riyadh: D16 Partner Portal rename + LinusBio MENA physical pickup DEPLOYED to the restricted pilot (owner-authorised; migration 0026).**
