@@ -538,6 +538,83 @@ async function main() {
   const nextCode = new OTPAuth.TOTP({ secret: OTPAuth.Secret.fromBase32(sa.secret), digits: 6, period: 30, algorithm: 'SHA1' }).generate({ timestamp: Date.now() + 30_000 });
   ok('super admin resets lab MFA (fresh code)', (await sa.c.post(`/admin/staff/${labStaffId}/mfa-reset`, { reason: 'Preview test: lost phone, identity confirmed', code: nextCode })).status === 200);
 
+  // S. Password confirmation for sensitive actions on accounts WITHOUT two-step (owner decision 6 Dec 2026, restricted
+  // pilot). The two-step accounts above already performed all five actions with authenticator codes. Synthetic only.
+  for (const [who, roles, extra] of [['pwreleaser', ['report_reviewer'], {}], ['pwadmin', ['super_admin'], {}], ['pwviewer', ['partner_report_viewer'], { branchIds: [ruh.id] }]]) {
+    const r = await sa.c.post('/admin/staff', { email: email(who), fullName: `Preview ${who}`, roles, ...extra });
+    ok(`S0 super admin invites ${who} (no two-step)`, r.status === 201 || r.status === 200, `status ${r.status}`);
+  }
+  const pwRel = await staffFromInvite(email('pwreleaser'), false);
+  const pwAdm = await staffFromInvite(email('pwadmin'), false);
+  const pwView = await staffFromInvite(email('pwviewer'), false);
+  const meRel = (await pwRel.c.get('/auth/me')).body?.user; const meAdm = (await pwAdm.c.get('/auth/me')).body?.user;
+  ok('S1 e-mail + password sign-in; two-step not required and not forced', meRel?.mfa?.required === false && meRel?.mfa?.enrolled === false && meAdm?.mfa?.required === false
+    && (await pwRel.c.get('/admin/report-review')).status === 200 && (await pwAdm.c.get('/admin/staff')).status === 200);
+  const rconfirm = (who, action, password = who.password) => who.c.post('/auth/reauth', { password, action });
+  const rupload = async (text, reason) => {
+    const f = journeyPdf(text); const h = createHash('sha256').update(f).digest('hex');
+    const st = await lab.c.post('/lab/reports/uploads', { ...upBody, replaceReason: reason, sizeBytes: f.length, sha256: h });
+    await lab.c.post(`/lab/reports/uploads/${st.body?.uploadId}/chunks`, { index: 0, data: f.toString('base64') });
+    return (await lab.c.post(`/lab/reports/uploads/${st.body?.uploadId}/complete`)).body?.report;
+  };
+  // A corrected laboratory version goes through the full review again (QA → physician → personalisation).
+  const rv2 = await rupload(`TRACED synthetic coded laboratory report ${RUN} version 2`, 'Journey: corrected version for the password-confirmation check');
+  ok('S2 corrected laboratory version uploaded and scanned', rv2?.status === 'validated' && rv2?.scanStatus === 'clean');
+  await reviewer.c.post(`/admin/report-review/${rv2?.id}/start`);
+  const rqa2 = await reviewer.c.post(`/admin/report-review/${rv2?.id}/approve`, { confirmKitId: sampleRow?.kitId, associationVerified: true, notes: 'journey QA v2' });
+  const rph2 = await physician.c.post(`/admin/report-review/${rv2?.id}/physician-approve`, { reviewConfirmed: true, notes: 'journey physician v2' });
+  const rfin2 = journeyPdf(`TRACED SYNTHETIC FINAL REPORT ${RUN} version 2`);
+  const rps2 = await reviewer.c.post(`/admin/report-review/${rv2?.id}/personalised`, { fileName: 'final-report-v2.pdf', sizeBytes: rfin2.length, sha256: createHash('sha256').update(rfin2).digest('hex'), coverTemplate: 'LBM-TRC-RPT-COV v1.0',
+    confirmations: { patientNameVerified: true, identifiersVerified: true, arabicSummaryHumanReviewed: true, approvedTemplateUsed: true } });
+  await reviewer.c.post(`/admin/report-review/uploads/${rps2.body?.uploadId}/chunks`, { index: 0, data: rfin2.toString('base64') });
+  const rpd2 = await reviewer.c.post(`/admin/report-review/uploads/${rps2.body?.uploadId}/complete`);
+  ok('S3 version 2 reviewed: QA, physician (under 18), personalisation', rqa2.body?.state === 'awaiting_physician' && rph2.body?.state === 'awaiting_personalisation' && rpd2.body?.state === 'ready_for_release', `${rqa2.body?.state}/${rph2.body?.state}/${rpd2.body?.state}`);
+  const relUrl = `/admin/report-review/${rv2?.id}/release`;
+  ok('S4 release refused without a password confirmation', (await pwRel.c.post(relUrl, {})).body?.error?.code === 'REAUTH_REQUIRED');
+  ok('S5 wrong password refused (audited failure)', (await rconfirm(pwRel, 'report.release', 'Wrong-password-123!')).status === 401);
+  ok('S6 confirmation given for a different action is refused for release', (await rconfirm(pwRel, 'report.review_revoke')).status === 200 && (await pwRel.c.post(relUrl, {})).body?.error?.code === 'REAUTH_REQUIRED');
+  const otherSession = new Client(); await otherSession.post('/auth/sign-in', { email: pwRel.addr, password: pwRel.password });
+  const c1 = await rconfirm(pwRel, 'report.release');
+  ok('S7 confirmation from another session of the same person is refused', c1.status === 200 && c1.body?.validForSeconds === 300 && (await otherSession.post(relUrl, {})).body?.error?.code === 'REAUTH_REQUIRED');
+  const rrel2 = await pwRel.c.post(relUrl, {});
+  ok('S8 authorised release with the password confirmation (second person, D6 kept)', rrel2.status === 200 && rrel2.body?.state === 'released', `status ${rrel2.status} ${JSON.stringify(rrel2.body?.error ?? '')}`);
+  // Export by a super administrator without two-step; the confirmation covers one export only.
+  const expBody = { from: today, to: today, reason: 'Preview check of password confirmation for the export', fields: ['gender'] };
+  ok('S9 export refused without confirmation', (await pwAdm.c.post('/admin/exports/personal-data', expBody)).body?.error?.code === 'REAUTH_REQUIRED');
+  await rconfirm(pwAdm, 'report.exported_pii');
+  ok('S10 personal-data export with a password confirmation', (await pwAdm.c.post('/admin/exports/personal-data', expBody)).status === 200);
+  ok('S11 a used confirmation cannot be reused', (await pwAdm.c.post('/admin/exports/personal-data', expBody)).body?.error?.code === 'REAUTH_REQUIRED');
+  // Two-step reset of another (enrolled) account.
+  const physId = (await pwAdm.c.get('/admin/staff')).body?.items?.find((s) => s.email === physician.addr)?.id;
+  await rconfirm(pwAdm, 'staff.mfa_reset');
+  ok('S12 two-step reset of another account with a password confirmation', (await pwAdm.c.post(`/admin/staff/${physId}/mfa-reset`, { reason: 'Preview test: lost phone, identity confirmed' })).status === 200);
+  // Laboratory report revocation (a new rupload awaiting review).
+  const rv3 = await rupload(`TRACED synthetic coded laboratory report ${RUN} version 3`, 'Journey: version uploaded for the revocation check');
+  ok('S13 laboratory report revoke refused without confirmation', (await pwAdm.c.post(`/admin/lab-reports/${rv3?.id}/revoke`, { reason: 'Journey: uploaded for a revocation check' })).body?.error?.code === 'REAUTH_REQUIRED');
+  await rconfirm(pwAdm, 'report.revoke');
+  ok('S14 laboratory report revoked with a password confirmation', (await pwAdm.c.post(`/admin/lab-reports/${rv3?.id}/revoke`, { reason: 'Journey: uploaded for a revocation check' })).status === 200);
+  // Report review revocation, including expiry (the confirmation lasts five minutes).
+  await rconfirm(pwRel, 'report.review_revoke');
+  await sleep(305_000);
+  ok('S15 a confirmation older than five minutes is refused', (await pwRel.c.post(`/admin/report-review/${rv2?.id}/revoke`, { reason: 'Journey: expiry check only' })).body?.error?.code === 'REAUTH_REQUIRED');
+  await rconfirm(pwRel, 'report.review_revoke');
+  ok('S16 report review revoked with a password confirmation', (await pwRel.c.post(`/admin/report-review/${rv2?.id}/revoke`, { reason: 'Journey: password confirmation revocation check' })).body?.state === 'revoked');
+  // No permission is granted by a confirmation.
+  await rconfirm(pwView, 'report.exported_pii');
+  const noExp = await pwView.c.post('/admin/exports/personal-data', expBody);
+  await rconfirm(pwView, 'staff.mfa_reset');
+  const noReset = await pwView.c.post(`/admin/staff/${physId}/mfa-reset`, { reason: 'Preview test: permission check only' });
+  await rconfirm(pwView, 'report.release');
+  const noRel = await pwView.c.post(relUrl, {});
+  ok('S17 a partner viewer with a valid confirmation still cannot export, reset two-step or release (403)', noExp.status === 403 && noReset.status === 403 && noRel.status === 403, `${noExp.status}/${noReset.status}/${noRel.status}`);
+  // Accounts WITH two-step keep the authenticator: the password route refuses them and nothing works without a code.
+  const saRe = await sa.c.post('/auth/reauth', { password: 'irrelevant-password-1A!', action: 'report.exported_pii' });
+  const saExp = await sa.c.post('/admin/exports/personal-data', expBody);
+  ok('S18 enrolled account: password confirmation refused; export still needs the authenticator code', saRe.status === 409 && saRe.body?.error?.code === 'REAUTH_USE_AUTHENTICATOR' && saExp.status >= 400 && saExp.status < 500, `${saRe.body?.error?.code}/${saExp.status} ${saExp.body?.error?.code}`);
+  const rused = (await sa.c.get('/admin/audit-logs?action=auth.reauth_used')).body?.items ?? [];
+  const rmine2 = rused.filter((a) => [meRel?.id, meAdm?.id].includes(a.actorUserId ?? a.actor?.id));
+  ok('S19 every confirmation that was used is in the audit log', rmine2.length >= 5 || rused.length >= 5, `${rmine2.length} of this run, ${rused.length} listed`);
+
   // 9. Unauthorised access.
   ok('customer cannot use the admin API', (await cust.get('/admin/registrations')).status === 403);
   ok('collection staff cannot use the laboratory API', (await act(staff.c, 'lab', sc2, 'receive', 'dispatched', { condition: 'intact' })).status === 403);

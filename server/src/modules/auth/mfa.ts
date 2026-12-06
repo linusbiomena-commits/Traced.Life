@@ -89,24 +89,27 @@ export async function verifyFreshTotp(db: Queryable, deps: Deps, userId: string,
 
 /** How long a password confirmation (accounts without two-step) stays usable for one sensitive action. */
 export const REAUTH_WINDOW_SECONDS = 300;
+/** The sensitive actions a password confirmation can be given for (one per confirmation). */
+export const REAUTH_ACTIONS = ['report.release', 'report.review_revoke', 'report.revoke', 'report.exported_pii', 'staff.mfa_reset'] as const;
+export type ReauthAction = (typeof REAUTH_ACTIONS)[number];
 
 /**
  * Step-up for a sensitive action (owner decision 6 Dec 2026, two-step optional for every role).
  * - Account WITH two-step turned on: a fresh, single-use authenticator code is required (a password confirmation
  *   never replaces it).
  * - Account WITHOUT two-step: a password confirmation made with POST /auth/reauth in THIS session within the last
- *   five minutes; it is consumed here, so it covers exactly one sensitive action.
+ *   five minutes, given for THIS action; it is consumed here, so it covers exactly one sensitive action.
  * Grants no permission: callers run this after their own permission checks and keep every other rule.
  * Returns the method used, or null (the caller refuses and audits).
  */
-export async function verifyStepUp(db: Queryable, deps: Deps, userId: string, sessionId: string, code: string | undefined): Promise<'totp' | 'password' | null> {
+export async function verifyStepUp(db: Queryable, deps: Deps, userId: string, sessionId: string, code: string | undefined, action: ReauthAction): Promise<'totp' | 'password' | null> {
   const { rows } = await db.query<{ enrolled: boolean }>('SELECT (mfa_enabled_at IS NOT NULL) AS enrolled FROM users WHERE id = $1', [userId]);
   if (!rows[0]) return null;
   if (rows[0].enrolled) return code && (await verifyFreshTotp(db, deps, userId, code)) ? 'totp' : null;
   const used = await db.query(
-    `UPDATE sessions SET reauth_at = NULL
+    `UPDATE sessions SET reauth_at = NULL, reauth_action = NULL
       WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL AND reauth_at IS NOT NULL
-        AND reauth_at > now() - make_interval(secs => $3)
-      RETURNING id`, [sessionId, userId, REAUTH_WINDOW_SECONDS]);
+        AND reauth_at > now() - make_interval(secs => $3) AND reauth_action = $4
+      RETURNING id`, [sessionId, userId, REAUTH_WINDOW_SECONDS, action]);
   return used.rowCount === 1 ? 'password' : null;
 }

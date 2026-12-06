@@ -8,6 +8,7 @@ import { log } from '../../lib/logger.ts';
 import { audit } from '../audit/audit.service.ts';
 import { buildLink } from '../auth/links.ts';
 import { requireStepUp } from '../auth/step-up.ts';
+import type { ReauthAction } from '../auth/mfa.ts';
 import { consentState } from '../consents/pack.ts';
 import { patientInitials } from '../identifiers/identifiers.service.ts';
 import { enqueueEmail, kickOutbox } from '../mail/outbox.ts';
@@ -389,7 +390,7 @@ export async function completePersonalisedUpload(deps: Deps, actor: SessionInfo,
 // ---- Release -------------------------------------------------------------------------------------------------------
 // Fresh authenticator code (two-step accounts) or a password confirmation from this session (accounts without
 // two-step; owner decision 6 Dec 2026). Every release/revoke rule and permission stays as it is.
-async function freshCode(deps: Deps, actor: SessionInfo, code: string | undefined, reportFileId: string, action: string, meta: AuditMeta) {
+async function freshCode(deps: Deps, actor: SessionInfo, code: string | undefined, reportFileId: string, action: Extract<ReauthAction, 'report.release' | 'report.review_revoke'>, meta: AuditMeta) {
   await requireStepUp(deps.db, deps, actor, code, meta, { action, targetType: 'report', targetId: reportFileId });
 }
 

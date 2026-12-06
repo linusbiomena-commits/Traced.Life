@@ -25,7 +25,7 @@ export default async function render({ app, session }) {
 
   const revokeForm = (r) => {
     const reason = textarea({ rows: 2, maxlength: 500 });
-    const su = stepUp(session);
+    const su = stepUp(session, 'report.revoke');
     const submit = h('button', { type: 'submit', class: 'p-btn p-btn--ghost' }, t('report.revoke'));
     const form = h('form', { class: 'p-stack', novalidate: true }, control(t('report.revokeReason'), reason, t('report.revokeHint')), control(su.label, su.input, su.hint), h('div', { class: 'p-actions' }, submit));
     form.addEventListener('submit', async (e) => {

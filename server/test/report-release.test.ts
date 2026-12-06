@@ -398,7 +398,7 @@ describe('K2: separation of duties (D6) and revocation of a released laboratory 
 });
 
 describe('sensitive report actions for accounts WITHOUT two-step: password confirmation (owner decision 6 Dec 2026)', () => {
-  const reauth = (c: TestClient, password = GOOD_PASSWORD) => c.post('/auth/reauth', { password });
+  const reauth = (c: TestClient, action: string, password = GOOD_PASSWORD) => c.post('/auth/reauth', { password, action });
   const used = async (action: string, target: string) => (await t.db.query(`SELECT 1 FROM audit_logs WHERE action = 'auth.reauth_used' AND target_id = $1 AND metadata->>'for' = $2`, [target, action])).rowCount;
 
   it('release: refused without a confirmation, allowed after one, the confirmation covers one action; D6 and every release rule unchanged', async () => {
@@ -411,8 +411,8 @@ describe('sensitive report actions for accounts WITHOUT two-step: password confi
     expect((await rel.c.get('/auth/me')).status).toBe(200);
     expect((await rel.c.post(`/admin/report-review/${rep.id}/release`, {})).body.error.code).toBe('REAUTH_REQUIRED');
     expect((await rel.c.post(`/admin/report-review/${rep.id}/release`, { code: '123456' })).body.error.code).toBe('REAUTH_REQUIRED');
-    expect((await reauth(rel.c, 'wrong-password-123')).status).toBe(401);
-    expect((await reauth(rel.c)).body).toMatchObject({ status: 'reauthenticated', validForSeconds: 300 });
+    expect((await reauth(rel.c, 'report.release', 'wrong-password-123')).status).toBe(401);
+    expect((await reauth(rel.c, 'report.release')).body).toMatchObject({ status: 'reauthenticated', validForSeconds: 300, action: 'report.release' });
     const ok = await rel.c.post(`/admin/report-review/${rep.id}/release`, {});
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
     expect(ok.body.state).toBe('released');
@@ -423,7 +423,7 @@ describe('sensitive report actions for accounts WITHOUT two-step: password confi
     await rel.c.post(`/admin/report-review/${rep2.id}/start`);
     await rel.c.post(`/admin/report-review/${rep2.id}/approve`, { confirmKitId: o2.sample.kitId, associationVerified: true });
     expect((await personalise(rel.c, rep2.id, makePdf({ pages: [{ text: 'Final' }] }))).status).toBe(201);
-    await reauth(rel.c);
+    await reauth(rel.c, 'report.release');
     const same = await rel.c.post(`/admin/report-review/${rep2.id}/release`, {});
     expect(same.body.error.details.problems).toEqual(['SAME_USER_APPROVED']);
   });
@@ -434,14 +434,16 @@ describe('sensitive report actions for accounts WITHOUT two-step: password confi
     const rv = await t.staff(['report_reviewer']);
     await reviewer.c.post(`/admin/report-review/${rep.id}/start`);
     // Another session of the same person cannot use this session's confirmation.
-    await reauth(rv.c);
+    await reauth(rv.c, 'report.review_revoke');
     const other = t.client();
     expect((await other.post('/auth/sign-in', { email: rv.email, password: GOOD_PASSWORD })).status).toBe(200);
     expect((await other.post(`/admin/report-review/${rep.id}/revoke`, { reason: 'Synthetic session-binding check' })).body.error.code).toBe('REAUTH_REQUIRED');
     // Older than five minutes: refused.
     await t.db.query(`UPDATE sessions SET reauth_at = now() - interval '6 minutes' WHERE user_id = $1 AND reauth_at IS NOT NULL`, [rv.userId]);
     expect((await rv.c.post(`/admin/report-review/${rep.id}/revoke`, { reason: 'Synthetic expiry check' })).body.error.code).toBe('REAUTH_REQUIRED');
-    await reauth(rv.c);
+    await reauth(rv.c, 'report.release'); // given for a different action: refused
+    expect((await rv.c.post(`/admin/report-review/${rep.id}/revoke`, { reason: 'Synthetic wrong action check' })).body.error.code).toBe('REAUTH_REQUIRED');
+    await reauth(rv.c, 'report.review_revoke');
     expect((await rv.c.post(`/admin/report-review/${rep.id}/revoke`, { reason: 'Synthetic wrong patient test' })).body.state).toBe('revoked');
     expect(await used('report.review_revoke', rep.id)).toBe(1);
 
@@ -449,7 +451,7 @@ describe('sensitive report actions for accounts WITHOUT two-step: password confi
     const rep2 = await labUpload(o2.sample, makePdf(), { physicianReviewRequired: false, toxicHigh: false });
     const sa = await t.staff(['super_admin']);
     expect((await sa.c.post(`/admin/lab-reports/${rep2.id}/revoke`, { reason: 'Uploaded against the wrong sample (synthetic)' })).body.error.code).toBe('REAUTH_REQUIRED');
-    await reauth(sa.c);
+    await reauth(sa.c, 'report.revoke');
     const rev = await sa.c.post(`/admin/lab-reports/${rep2.id}/revoke`, { reason: 'Uploaded against the wrong sample (synthetic)' });
     expect(rev.status, JSON.stringify(rev.body)).toBe(200);
     expect(await used('report.revoke', rep2.id)).toBe(1);
@@ -457,8 +459,8 @@ describe('sensitive report actions for accounts WITHOUT two-step: password confi
 
   it('accounts WITH two-step: password confirmation is refused and never replaces the authenticator code; no permission is granted', async () => {
     const enrolled = await releaser();
-    expect((await reauth(enrolled.c)).body.error.code).toBe('REAUTH_USE_AUTHENTICATOR');
-    await t.db.query(`UPDATE sessions SET reauth_at = now() WHERE user_id = $1`, [enrolled.userId]); // even if a stamp existed
+    expect((await reauth(enrolled.c, 'report.review_revoke')).body.error.code).toBe('REAUTH_USE_AUTHENTICATOR');
+    await t.db.query(`UPDATE sessions SET reauth_at = now(), reauth_action = 'report.review_revoke' WHERE user_id = $1`, [enrolled.userId]); // even if a stamp existed
     const o = await analysed(adult('Amal', 'Alghamdi', 39));
     const rep = await labUpload(o.sample, makePdf(), { physicianReviewRequired: false, toxicHigh: false });
     expect((await enrolled.c.post(`/admin/lab-reports/${rep.id}/revoke`, { reason: 'Synthetic permission check here' })).status).toBe(403); // no report.correct
@@ -466,7 +468,7 @@ describe('sensitive report actions for accounts WITHOUT two-step: password confi
     expect((await enrolled.c.post(`/admin/report-review/${rep.id}/revoke`, { reason: 'Synthetic bypass attempt check' })).body.error.code).toBe('FRESH_CODE_REQUIRED');
     // A partner viewer without two-step confirms a password but still has no release permission.
     const pv = await t.staff(['partner_report_viewer']);
-    await reauth(pv.c);
+    await reauth(pv.c, 'report.release');
     expect((await pv.c.post(`/admin/report-review/${rep.id}/release`, {})).status).toBe(403);
   });
 });

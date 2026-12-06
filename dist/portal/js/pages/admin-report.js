@@ -126,7 +126,7 @@ export default async function render({ app, session }) {
     }
     if (['awaiting_personalisation', 'ready_for_release'].includes(s) && has('report.personalise')) actions.push(personaliseForm());
     if (s === 'ready_for_release' && has('report.release')) {
-      const su = stepUp(session);
+      const su = stepUp(session, 'report.release');
       actions.push(form(t('rr.releaseTitle'), [h('p', { class: 'p-small p-muted' }, t('rr.releaseLead')), control(su.label, su.input, su.hint)], t('rr.release'), async () => {
         await api('POST', `/admin/report-review/${id}/release`, await su.body());
         return t('rr.done.released');
@@ -136,7 +136,7 @@ export default async function render({ app, session }) {
     if (r.current && canCorrect) actions.push(correctionForm());
     if (r.review && !['revoked', 'replaced'].includes(s) && (has('report.release') || has('report.correct'))) {
       const reason = textarea({ rows: 2, maxlength: 500 });
-      const su = stepUp(session);
+      const su = stepUp(session, 'report.review_revoke');
       actions.push(h('details', { class: 'p-details' }, h('summary', {}, t('rr.revoke')),
         form(null, [h('p', { class: 'p-small p-muted' }, t('rr.revokeLead')), control(t('report.revokeReason'), reason), control(su.label, su.input, su.hint)], t('rr.revoke'), async () => {
           await api('POST', `/admin/report-review/${id}/revoke`, { reason: reason.value.trim(), ...(await su.body()) });

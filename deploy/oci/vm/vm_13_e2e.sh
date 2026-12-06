@@ -20,7 +20,7 @@ RUN=$(date -u +%m%d%H%M)
 # real accounts. Operational journey staff (collector, lab, ...) are not privileged and are left as they are.
 retire_run_accounts() {
   local d; d=$(mktemp -d /var/tmp/traced-run.XXXX); chmod 755 "$d"
-  for who in superadmin auditor reviewer releaser physician partnerview collector coordinator lab lab-other mena arabic nope; do echo "$who-$RUN@preview.tracedmena.test"; done > "$d/list.txt"; chmod 644 "$d/list.txt"
+  for who in superadmin auditor reviewer releaser physician partnerview collector coordinator lab lab-other mena arabic nope pwreleaser pwadmin pwviewer; do echo "$who-$RUN@preview.tracedmena.test"; done > "$d/list.txt"; chmod 644 "$d/list.txt"
   echo "== retire this run's temporary privileged accounts"
   docker run --rm --network traced-db --env-file /run/traced/api.env -v "$d/list.txt:/tmp/run-list.txt:ro" "traced-api:$REF"     node --import tsx server/src/cli/privileged-accounts.ts deactivate --only /tmp/run-list.txt --yes 2>&1 | grep -E '^(Done|Dry run|refus)' || echo "WARNING: run accounts not retired (image without exact-list mode?)"
   rm -rf "$d"

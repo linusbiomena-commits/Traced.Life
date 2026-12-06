@@ -99,7 +99,7 @@ function draw(app, { staff: s, activity, canManage, grantableRoles }, branches, 
   // person signs in again and sets up a new authenticator.
   if (can(session, 'admin.manage') && s.id !== session.id && s.security.mfaEnabled && s.status !== 'deactivated') {
     // Sensitive action: a fresh authenticator code (two-step accounts) or a password confirmation (others).
-    const su = stepUp(session);
+    const su = stepUp(session, 'staff.mfa_reset');
     actions.push(actionForm({
       summary: t('admin.staffd.mfaReset'), intro: t('admin.staffd.mfaResetIntro'), submitLabel: t('admin.staffd.mfaResetSubmit'), danger: true,
       fields: [h('div', { class: 'p-field' }, h('label', { class: 'p-label' }, su.enrolled ? t('admin.staffd.mfaResetCode') : su.label, su.input), su.hint ? h('p', { class: 'p-hint' }, su.hint) : null)],

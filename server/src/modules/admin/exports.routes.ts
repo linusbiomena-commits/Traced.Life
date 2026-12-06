@@ -58,7 +58,7 @@ export function adminExportRoutes(deps: Deps) {
     const meta = actorFrom(c);
     const fields = [...new Set(q.fields)].sort((a, b) => FIELD_KEYS.indexOf(a) - FIELD_KEYS.indexOf(b));
     // Fresh authenticator code (two-step accounts) or a password confirmation from this session (others).
-    const stepUp = await verifyStepUp(db, deps, s.userId, s.sessionId, q.code);
+    const stepUp = await verifyStepUp(db, deps, s.userId, s.sessionId, q.code, 'report.exported_pii');
     if (!stepUp) {
       await auditSafe(db, { ...meta, action: 'report.exported_pii', outcome: 'failure', targetType: 'report', targetId: 'personal_data', metadata: { reason: q.reason, error: 'step_up_failed', stepUp: s.mfaEnrolled ? 'fresh_code' : 'reauth' } });
       throw s.mfaEnrolled ? Errors.invalidMfaCode() : Errors.reauthRequired();

@@ -24,7 +24,7 @@ export default async function render({ app, session }) {
   const branch = select([['', t('admin.filter.any')], ...branches.map((b) => [b.id, branchText(b)])], '');
   const boxes = FIELDS.map((f) => ({ f, ...checkbox(t(`admin.export.field.${f}`)) }));
   const reason = textarea({ maxlength: 500, rows: 3, required: true, 'aria-required': 'true' });
-  const su = stepUp(session); // authenticator code (two-step accounts) or password confirmation (others)
+  const su = stepUp(session, 'report.exported_pii'); // authenticator code (two-step accounts) or password confirmation (others)
   const code = su.input;
   const status = h('div', { 'aria-live': 'polite' });
   const submit = h('button', { type: 'submit', class: 'p-btn p-btn--dark' }, t('admin.export.submit'));
