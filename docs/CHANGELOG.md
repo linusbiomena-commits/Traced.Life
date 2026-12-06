@@ -1,5 +1,10 @@
 # TRACED: Changelog
 
+## 2026-12-06: Security hardening: mandatory staff two-step, identity-simulation guard, privileged-account review (migration 0027; local, not deployed)
+- Two-step verification is required for every staff-side role, including Partner Staff and home-visit coordinators (migration 0027, additive). Enforced by the server before any permission check; portals send staff to setup/verification. In the pilot's optional mode, accounts that have enrolled must always verify. Self-service **Two-step verification** card in Admin and Partner Portal settings (status, setup, new recovery codes, lost-device guidance; EN/AR).
+- Simulated identity outcome limited to synthetic test accounts (IETF-reserved domains) on top of the development flag that production refuses; refused attempts audited; a simulated result never counts for a non-synthetic account at collection.
+- Privileged-account review tool (`server/src/cli/privileged-accounts.ts`, `vm_57` read-only, `vm_58` dry run by default) and pilot switch `vm_59_pilot_mfa_mode.sh`. Procedure: `docs/security/staff-two-step-verification.md`.
+
 ## 2026-12-06: Partner Portal rename + LinusBio MENA physical pickup (D16, migration 0026)
 - "Collection Staff Portal" is now **Partner Portal** / بوابة الشركاء (roles, URLs and API unchanged). Partner Staff mark kits **Ready for MENA pickup** (validated, condition required, no courier); domestic dispatch is refused by the backend (`DOMESTIC_DISPATCH_RETIRED`).
 - New Central Inventory → **Partner Pickups** (`mena.pickup`): queue filters, camera/USB/typed scan, per-kit verification, individual or batch **Confirm pickup from Partner** (one event per kit), new status `picked_up_from_partner`, separate arrival scan. Append-only partner handover acknowledgement. Partner inventory counts from the database. Kit Details and customer timelines updated. Legacy `dispatched_to_mena` records stay receivable; no pickups fabricated. Details `docs/milestone-k/partner-pickup.md`.

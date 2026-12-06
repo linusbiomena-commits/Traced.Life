@@ -3,9 +3,10 @@
 
 export const ROLES = {
   customer: { requiresMfa: false },
-  collection_staff: { requiresMfa: false },
+  // Security hardening (6 Dec 2026, migration 0027): Partner Staff need two-step verification like every other staff role.
+  collection_staff: { requiresMfa: true },
   // Phase 9 Milestone 4: partner staff who arrange Wareed home visits (only role that sees customer contact data).
-  home_visit_coordinator: { requiresMfa: false },
+  home_visit_coordinator: { requiresMfa: true },
   lab_operator: { requiresMfa: true },
   // Phase 9 Milestone 5: LinusBio MENA report review/release, physician review, partner report viewing.
   report_reviewer: { requiresMfa: true },

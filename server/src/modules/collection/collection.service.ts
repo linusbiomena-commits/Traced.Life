@@ -1,6 +1,7 @@
 import type { Deps, SessionInfo } from '../../context.ts';
 import { withTx, type Queryable } from '../../db/pool.ts';
 import { AppError } from '../../lib/errors.ts';
+import { isReservedTestEmail } from '../../lib/synthetic.ts';
 import type { AuditMeta } from '../accounts/accounts.service.ts';
 import { audit, auditSafe } from '../audit/audit.service.ts';
 import { customerTokenHmac, extractCustomerToken } from '../qr/qr.service.ts';
@@ -101,6 +102,7 @@ function instructionsFor(all: CollectionInstructions[], locale: 'en' | 'ar'): Co
 function toScanView(
   deps: Deps, r: Pick<ScanRow, 'tracking_id' | 'status' | 'sample_type' | 'date_of_birth' | 'gender'>, sessionId: string,
   branch: BranchView, instructions: CollectionInstructions, verification: { status: VerificationStatus; method: string | null }, checks: OrderChecks,
+  devSimulation = false,
 ): StaffScanView {
   const age = ageParts(r.date_of_birth, riyadhToday())!;
   return {
@@ -114,7 +116,8 @@ function toScanView(
     branch,
     collectionInstructions: instructions,
     identityVerification: { status: verification.status, method: verification.method },
-    devVerificationAvailable: Boolean(deps.config.devIdentityVerification),
+    // identity-simulation guard: shown only when the development flag is on AND the order belongs to a synthetic test account.
+    devVerificationAvailable: devSimulation,
     // Required exactly when the server requires it at collection (consent-pack orders, policy 'required').
     collectionAreaRequired: areaRequired(deps) && checks.consentPack,
     orderChecks: { consentPack: checks.consentPack, consent: checks.consent, sampleQuestionnaire: checks.sampleQuestionnaire, hairProducts48h: checks.hairProducts48h, kitLinked: checks.kitLinked, paymentEligible: checks.paymentEligible, problems: checks.problems },
@@ -181,7 +184,7 @@ export async function scanCustomerQr(deps: Deps, staff: SessionInfo, scanned: st
     fieldsAccessed: ['patient.age', 'patient.gender', 'registration.tracking_id', 'registration.status'], metadata: { collectionSessionId: sessionId },
   });
   const verification = await latestVerification(db, sessionId, row.patient_id);
-  return toScanView(deps, row, sessionId, regBranch, instructions, verification, await orderChecks(db, row.registration_id));
+  return toScanView(deps, row, sessionId, regBranch, instructions, verification, await orderChecks(db, row.registration_id), await devSimulationAllowed(deps, db, row.registration_id));
 }
 
 async function hasLiveSample(db: Queryable, registrationId: string): Promise<boolean> {
@@ -217,30 +220,53 @@ export async function sessionView(deps: Deps, staff: SessionInfo, sessionId: str
   );
   const r = rows[0]!;
   const instructions = instructionsFor(await currentInstructions(deps.db, deps.config), staff.locale);
-  return toScanView(deps, r, s.id, branch, instructions, await latestVerification(deps.db, s.id, r.patient_id), await orderChecks(deps.db, s.registration_id));
+  return toScanView(deps, r, s.id, branch, instructions, await latestVerification(deps.db, s.id, r.patient_id), await orderChecks(deps.db, s.registration_id), await devSimulationAllowed(deps, deps.db, s.registration_id));
 }
 
 /**
- * DEVELOPMENT ONLY: records a simulated identity-verification outcome. Unavailable unless
- * DEV_IDENTITY_VERIFICATION is on, which the configuration refuses in production.
+ * identity-simulation guard: the simulated identity check exists for synthetic testing only. It is allowed when ALL hold:
+ * DEV_IDENTITY_VERIFICATION is on (the configuration refuses it in production), the environment is not production,
+ * and the order's customer account uses an IETF-reserved test domain (lib/synthetic.ts), so it can never be used
+ * on a real customer's record. Real verification (staff-led document check, guardian check) is unchanged.
+ */
+export async function devSimulationAllowed(deps: Deps, db: Queryable, registrationId: string): Promise<boolean> {
+  if (!deps.config.devIdentityVerification || deps.config.env === 'production') return false;
+  const { rows } = await db.query<{ email: string }>(
+    'SELECT u.email FROM registrations r JOIN users u ON u.id = r.account_user_id WHERE r.id = $1', [registrationId]);
+  return isReservedTestEmail(rows[0]?.email);
+}
+
+/**
+ * DEVELOPMENT ONLY: records a simulated identity-verification outcome (synthetic test accounts only, see
+ * devSimulationAllowed). Never available in production.
  */
 export async function recordDevVerification(deps: Deps, staff: SessionInfo, sessionId: string, outcome: 'pending' | 'verified' | 'failed', meta: AuditMeta) {
   if (!deps.config.devIdentityVerification || deps.config.env === 'production') {
     throw new AppError(404, 'NOT_FOUND', 'Not found.');
   }
-  await withTx(deps.db, async (tx) => {
-    const s = await ownSession(tx, staff.userId, sessionId, true);
-    if (s.completed_at || s.expired) throw new AppError(409, 'SESSION_CLOSED', 'This scan is no longer open. Please scan again.');
-    // patient_version_at is copied inside SQL: a JavaScript Date would drop PostgreSQL's
-    // microseconds and the "still current?" comparison would then always fail.
-    await tx.query(
-      `INSERT INTO identity_verifications (collection_session_id, registration_id, patient_id, method, status, patient_version_at, performed_by)
-       SELECT $1, r.id, p.id, 'dev_simulated', $3, p.updated_at, $4
-         FROM registrations r JOIN patients p ON p.id = r.patient_id WHERE r.id = $2`,
-      [s.id, s.registration_id, outcome, staff.userId],
-    );
-    await audit(tx, { ...meta, action: 'identity.verification_recorded', outcome: 'success', targetType: 'registration', targetId: s.registration_id, metadata: { method: 'dev_simulated', status: outcome, collectionSessionId: s.id } });
-  });
+  try {
+    await withTx(deps.db, async (tx) => {
+      const s = await ownSession(tx, staff.userId, sessionId, true);
+      if (s.completed_at || s.expired) throw new AppError(409, 'SESSION_CLOSED', 'This scan is no longer open. Please scan again.');
+      if (!(await devSimulationAllowed(deps, tx, s.registration_id))) {
+        throw new AppError(403, 'SIMULATION_NOT_ALLOWED', 'Simulated identity checks are only for synthetic test accounts. Use the staff identity check.');
+      }
+      // patient_version_at is copied inside SQL: a JavaScript Date would drop PostgreSQL's
+      // microseconds and the "still current?" comparison would then always fail.
+      await tx.query(
+        `INSERT INTO identity_verifications (collection_session_id, registration_id, patient_id, method, status, patient_version_at, performed_by)
+         SELECT $1, r.id, p.id, 'dev_simulated', $3, p.updated_at, $4
+           FROM registrations r JOIN patients p ON p.id = r.patient_id WHERE r.id = $2`,
+        [s.id, s.registration_id, outcome, staff.userId],
+      );
+      await audit(tx, { ...meta, action: 'identity.verification_recorded', outcome: 'success', targetType: 'registration', targetId: s.registration_id, metadata: { method: 'dev_simulated', status: outcome, collectionSessionId: s.id } });
+    });
+  } catch (err) {
+    if (err instanceof AppError && err.code === 'SIMULATION_NOT_ALLOWED') {
+      await auditSafe(deps.db, { ...meta, action: 'identity.dev_simulation_refused', outcome: 'denied', targetType: 'collection_session', targetId: sessionId, metadata: { reason: 'not_synthetic_account' } });
+    }
+    throw err;
+  }
   return sessionView(deps, staff, sessionId, meta);
 }
 
@@ -286,7 +312,8 @@ export async function confirmCollection(
       if (verification.status !== 'verified' || verification.id === null) {
         throw new AppError(409, 'IDENTITY_NOT_VERIFIED', 'Identity verification must be completed before collection.');
       }
-      if (deps.config.env === 'production' && verification.method === 'dev_simulated') {
+      // identity-simulation guard: a simulated check never counts in production, nor for an order of a non-synthetic account.
+      if (verification.method === 'dev_simulated' && (deps.config.env === 'production' || !(await devSimulationAllowed(deps, tx, reg.id)))) {
         throw new AppError(409, 'IDENTITY_NOT_VERIFIED', 'An approved identity verification method is required.');
       }
 

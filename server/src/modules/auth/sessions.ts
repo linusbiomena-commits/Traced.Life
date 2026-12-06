@@ -113,8 +113,9 @@ export async function loadSession(db: Queryable, deps: Deps, token: string): Pro
     locale: row.locale,
     roles: row.roles,
     permissions: new Set(row.permissions),
-    // Restricted pilot only: PILOT_MFA_OPTIONAL (refused in production) lets privileged roles skip two-step verification.
-    requiresMfa: row.requires_mfa && !deps.config.pilotMfaOptional,
+    // Restricted pilot only: PILOT_MFA_OPTIONAL (refused in production) lets privileged roles that have NOT enrolled
+    // skip two-step verification. Once an account has enrolled, its second step is always required.
+    requiresMfa: row.requires_mfa && (!deps.config.pilotMfaOptional || row.mfa_enabled_at !== null),
     mfaEnrolled: row.mfa_enabled_at !== null,
     mfaVerified: row.mfa_verified_at !== null,
   };

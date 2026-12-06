@@ -26,7 +26,7 @@ const ROLES = [
 describe('sign out, every role', () => {
   for (const { role, protectedPath } of ROLES) {
     it(`${role}: CSRF required; session revoked; cookie cleared; old cookie useless; sign in again works`, async () => {
-      const acct = role === 'customer' ? await t.customer() : await t.staff([role]);
+      const acct = role === 'customer' ? await t.customer() : await t.staff([role], undefined, { mfa: false }); // pilot mode, not enrolled
       const c = acct.c;
       expect((await c.get(protectedPath)).status, 'signed in').toBe(200);
       const oldCookie = c.cookie!;

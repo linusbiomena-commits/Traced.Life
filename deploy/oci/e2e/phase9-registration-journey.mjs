@@ -63,7 +63,7 @@ async function main() {
   const sa = await staffFromInvite(email('p9admin'), true);
   const ruh = ((await sa.get('/admin/branches')).body?.items ?? []).find((b) => b.code === 'DEV-RUH-01');
   await sa.post('/admin/staff', { email: email('p9collector'), fullName: 'Preview collector', roles: ['collection_staff'], branchIds: [ruh.id] });
-  const collector = await staffFromInvite(email('p9collector'), false);
+  const collector = await staffFromInvite(email('p9collector'), true); // two-step verification required since migration 0027
 
   // Customer: sign-up, email verification, sign-in.
   const cust = new Client(); const custPw = pw(); const custEmail = email('p9customer');

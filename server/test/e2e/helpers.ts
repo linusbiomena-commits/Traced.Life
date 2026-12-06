@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
+import { Secret, TOTP } from 'otpauth';
 import { saveScreenshot } from './redact-qr.ts';
 
 export const PASSWORD = 'correct horse battery staple';
@@ -82,4 +83,20 @@ export async function noHorizontalScroll(page: Page) {
 export async function shot(page: Page, name: string, fullPage = true) {
   if (fullPage) await page.evaluate(() => window.scrollTo(0, 0)); // keep the sticky header at the top
   await saveScreenshot(page, path.join(SHOTS, `${name}.png`), fullPage); // retries + QR redaction
+}
+
+/**
+ * Security hardening: staff are sent to two-step verification after the password. Enrols through the real page
+ * (Start setup → key shown → 6-digit code → recovery codes → saved), like a person with an authenticator app.
+ * Returns the secret so a later sign-in can be verified.
+ */
+export async function enrolTwoStepUi(page: Page, lang: 'en' | 'ar' = 'en'): Promise<string> {
+  await page.waitForURL('**/traced/admin/two-step/**');
+  await page.getByRole('button', { name: lang === 'ar' ? 'بدء الإعداد' : 'Start setup' }).click();
+  const secret = (await page.locator('.p-code').innerText()).replace(/s/g, '');
+  const code = new TOTP({ algorithm: 'SHA1', digits: 6, period: 30, secret: Secret.fromBase32(secret) }).generate();
+  await page.getByLabel(lang === 'ar' ? 'الرمز المكوّن من 6 أرقام' : '6-digit code').fill(code);
+  await page.getByRole('button', { name: lang === 'ar' ? 'تفعيل التحقق بخطوتين' : 'Turn on two-step verification' }).click();
+  await page.getByRole('button', { name: lang === 'ar' ? 'لقد حفظت الرموز' : 'I have saved my codes' }).click();
+  return secret;
 }

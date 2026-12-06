@@ -121,6 +121,9 @@ const ADMIN_PAGES = new Set(Object.keys(ACCESS).filter((p) => p.startsWith('admi
 export const isAdmin = (session) => Boolean(session?.permissions?.some((p) => ADMIN_PERMS.includes(p)));
 export const can = (session, ...perms) => perms.length === 0 || perms.some((p) => session?.permissions?.includes(p));
 const needsMfa = (session) => Boolean(session?.mfa?.required && !session.mfa.verified);
+// Security hardening: where two-step is optional (restricted pilot), an account that has not enrolled may open the
+// two-step page on purpose (Settings → "Set up two-step verification", ?enrol=1) to enrol.
+const wantsEnrol = (session) => Boolean(session?.mfa && !session.mfa.enrolled && new URLSearchParams(location.search).get('enrol') === '1');
 
 /** First admin page this account may open. */
 export function adminHome(session) {
@@ -133,8 +136,6 @@ const LAB_PAGES = new Set(['lab-sign-in', 'lab-dashboard', 'lab-scan', 'lab-hist
 
 /** UI routing only; every staff API call is authorised again on the server. */
 export const isStaff = (session) => Boolean(session?.permissions?.includes('collection.scan') || session?.permissions?.includes('report.partner_view'));
-/** Milestone 5: partner report viewers use the staff portal but need two-step verification (medical reports). */
-const isPartnerViewer = (session) => Boolean(session?.permissions?.includes('report.partner_view'));
 const isCustomer = (session) => Boolean(session?.roles?.includes('customer'));
 /** Laboratory operators (admins also hold the lab permission but use the admin portal). */
 export const isLab = (session) => Boolean(session?.permissions?.includes('custody.record_lab'));
@@ -151,7 +152,8 @@ export function homeFor(session, next) {
   const keep = (a) => (area === a ? safe : null);
   if (isAdmin(session)) return needsMfa(session) ? pageUrl('admin-mfa', keep('admin') ? { next: safe } : undefined) : keep('admin') || adminHome(session);
   if (isStaff(session)) {
-    if (isPartnerViewer(session) && needsMfa(session)) return pageUrl('admin-mfa', keep('staff') ? { next: safe } : undefined);
+    // Security hardening: every Partner Portal role needs two-step verification (the server enforces it too).
+    if (needsMfa(session)) return pageUrl('admin-mfa', keep('staff') ? { next: safe } : undefined);
     return keep('staff') || pageUrl(session.permissions.includes('collection.scan') ? 'staff-dashboard' : 'staff-reports');
   }
   if (isLab(session)) return needsMfa(session) ? pageUrl('admin-mfa', keep('lab') ? { next: safe } : undefined) : keep('lab') || pageUrl('lab-dashboard');
@@ -275,9 +277,9 @@ export async function boot(page, loadPage) {
     const home = homeFor(session, nextParam);
     if (home) return go(home);
   }
-  if (rule === 'admin-mfa' && session && !isAdmin(session) && (isLab(session) || isPartnerViewer(session))) {
-    // Laboratory operators share the two-step verification page.
-    if (!needsMfa(session)) return go(homeFor(session, nextParam));
+  if (rule === 'admin-mfa' && session && !isAdmin(session) && (isLab(session) || isStaff(session))) {
+    // Laboratory operators and Partner Portal staff share the two-step verification page.
+    if (!needsMfa(session) && !wantsEnrol(session)) return go(homeFor(session, nextParam));
     renderHeader(page, session);
     const mod = await loadPage();
     return mod.default({ app, session, page });
@@ -307,7 +309,7 @@ export async function boot(page, loadPage) {
         h('div', { class: 'p-card' }, alertBox('info', null, t('admin.forbidden.page')))));
       return;
     }
-    if (rule === 'admin-mfa' && !needsMfa(session)) return go(nextParam || adminHome(session));
+    if (rule === 'admin-mfa' && !needsMfa(session) && !wantsEnrol(session)) return go(nextParam || adminHome(session));
   }
   // Customer-only pages: staff and admin accounts go to their own portal; other roles get a notice.
   if ((rule === 'auth' || rule === 'verified') && session && !isCustomer(session)) {
@@ -315,7 +317,7 @@ export async function boot(page, loadPage) {
     return home ? go(home) : noPortal(page, session);
   }
   if (rule === 'staff' && !session) return go(pageUrl('staff-sign-in', { next: here }));
-  if (rule === 'staff' && session && isPartnerViewer(session) && needsMfa(session)) return go(pageUrl('admin-mfa', { next: here }));
+  if (rule === 'staff' && session && isStaff(session) && needsMfa(session)) return go(pageUrl('admin-mfa', { next: here }));
   if (rule === 'staff' && !isStaff(session)) {
     renderHeader(page, session);
     mount(app, h('div', { class: 'p-narrow' }, h('h1', { class: 'p-h1' }, t('staff.forbidden.title')),

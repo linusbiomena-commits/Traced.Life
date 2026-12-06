@@ -104,8 +104,8 @@ async function main() {
     const r = await sa.c.post('/admin/staff', { email: email(who), fullName: `Preview ${who}`, roles, ...extra });
     ok(`admin invites ${who}`, r.status === 201 || r.status === 200, `status ${r.status}`);
   }
-  const staff = await staffFromInvite(email('collector'), false);
-  const coordinator = await staffFromInvite(email('coordinator'), false); // Milestone 4: home-visit coordination
+  const staff = await staffFromInvite(email('collector'), true); // Partner Staff enrol two-step verification (migration 0027)
+  const coordinator = await staffFromInvite(email('coordinator'), true); // Milestone 4: home-visit coordination (two-step since 0027)
   const lab = await staffFromInvite(email('lab'), true);
   const labOther = await staffFromInvite(email('lab-other'), true); // K1: a laboratory operator NOT assigned to DEV-LAB-01
   const mena = await staffFromInvite(email('mena'), true); // migration 0025: LinusBio MENA central inventory

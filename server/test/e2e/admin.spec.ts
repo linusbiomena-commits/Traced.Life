@@ -9,7 +9,7 @@ import type { Config } from '../../src/config.ts';
 import { createStaffAccount } from '../../src/modules/accounts/accounts.service.ts';
 import { MemoryMailer } from '../../src/modules/mail/mailer.ts';
 import type { RoleKey } from '../../src/modules/rbac/catalogue.ts';
-import { mailLink, noHorizontalScroll, PASSWORD, signUpAndSignIn, uniqueEmail } from './helpers.ts';
+import { enrolTwoStepUi, mailLink, noHorizontalScroll, PASSWORD, signUpAndSignIn, uniqueEmail } from './helpers.ts';
 import { saveScreenshot } from './redact-qr.ts';
 
 const SHOTS = path.resolve('docs/phase-5/screenshots');
@@ -151,6 +151,7 @@ test('access control in the browser: customers and collection staff get “No ac
   await sp.getByLabel('Email address', { exact: true }).fill(staff.email);
   await sp.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await sp.locator('form').getByRole('button', { name: 'Sign in' }).click();
+  await enrolTwoStepUi(sp); // Partner Staff need two-step verification
   await sp.waitForURL('**/traced/staff/');
   for (const path of ['/traced/admin/', '/traced/admin/registrations/', '/traced/admin/audit/']) {
     await sp.goto(path);

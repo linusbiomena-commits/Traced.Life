@@ -34,7 +34,9 @@ describe('staff-side accounts', () => {
     expect((await t.client().post('/auth/account-setup', { token, password: GOOD_PASSWORD })).status).toBe(400);
     const signIn = await t.client().post('/auth/sign-in', { email: 'new.staff@example.com', password: GOOD_PASSWORD });
     expect(signIn.status).toBe(200);
-    expect(signIn.body.user).toMatchObject({ roles: ['collection_staff'], emailVerified: true, mfa: { required: false } });
+    // Security hardening (migration 0027): Partner Staff need two-step verification; the server refuses protected
+    // operations until it is set up and verified in the session.
+    expect(signIn.body.user).toMatchObject({ roles: ['collection_staff'], emailVerified: true, mfa: { required: true, enrolled: false, verified: false } });
   });
 
   it('privileged sessions are short-lived (12h absolute, 30 min idle)', async () => {

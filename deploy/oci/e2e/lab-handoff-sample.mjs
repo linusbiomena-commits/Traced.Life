@@ -78,7 +78,7 @@ async function main() {
     const r = await sa.post('/admin/staff', { email: addr(who), fullName: `Lab handoff ${who}`, roles, ...extra });
     step(`helper invited: ${who}`, r.status === 201 || r.status === 200, `status ${r.status}`);
   }
-  const collector = await fromInvite(addr('collector'), false);
+  const collector = await fromInvite(addr('collector'), true); // two-step verification required since migration 0027
   const mena = await fromInvite(addr('mena'), true);
 
   // Customer + order (adult, self, consent pack + required questionnaire).

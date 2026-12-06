@@ -8,7 +8,7 @@ import type { Config } from '../../src/config.ts';
 import { createStaffAccount } from '../../src/modules/accounts/accounts.service.ts';
 import { MemoryMailer } from '../../src/modules/mail/mailer.ts';
 import type { RoleKey } from '../../src/modules/rbac/catalogue.ts';
-import { noHorizontalScroll, PASSWORD, signUpAndSignIn, uniqueEmail } from './helpers.ts';
+import { enrolTwoStepUi, noHorizontalScroll, PASSWORD, signUpAndSignIn, uniqueEmail } from './helpers.ts';
 import { saveScreenshot } from './redact-qr.ts';
 
 // Stage A (before Phase 6): staff/admin login links on the customer sign-in page and role-based
@@ -114,6 +114,7 @@ test('role-based redirection from every sign-in page; `next` links into another 
   const s = await freshPage(browser);
   await activate(s.page, staff.token);
   await signInAt(s.page, '/traced/admin/sign-in/', staff.email);
+  await enrolTwoStepUi(s.page); // Partner Staff need two-step verification
   await s.page.waitForURL('**/traced/staff/');
   await s.page.goto('/traced/account/');
   await s.page.waitForURL('**/traced/staff/'); // customer-only pages send staff to their portal

@@ -8,7 +8,7 @@ import { MemoryMailer } from '../../src/modules/mail/mailer.ts';
 import { decodeQrPng } from '../helpers/registration.ts';
 import { cameraPage } from './fake-camera.ts';
 import { receivedKitFixture } from './kit-fixture.ts';
-import { noHorizontalScroll, PASSWORD, signUpAndSignIn, uniqueEmail } from './helpers.ts';
+import { enrolTwoStepUi, noHorizontalScroll, PASSWORD, signUpAndSignIn, uniqueEmail } from './helpers.ts';
 import path from 'node:path';
 import { saveScreenshot } from './redact-qr.ts';
 
@@ -66,6 +66,7 @@ async function staffSignIn(page: Page, email: string, lang: 'en' | 'ar' = 'en') 
   await page.getByLabel(lang === 'ar' ? 'البريد الإلكتروني' : 'Email address', { exact: true }).fill(email);
   await page.getByLabel(lang === 'ar' ? 'كلمة المرور' : 'Password', { exact: true }).fill(PASSWORD);
   await page.locator('form').getByRole('button', { name: lang === 'ar' ? 'تسجيل الدخول' : 'Sign in' }).click();
+  await enrolTwoStepUi(page, lang); // Partner Staff set up two-step verification first
   await page.waitForURL(`**${lang === 'ar' ? '/ar' : ''}/traced/staff/`);
 }
 
@@ -88,12 +89,23 @@ test('staff invitation → account setup → sign in → dashboard', async ({ pa
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await shot(page, '01-staff-sign-in-en');
   await page.locator('form').getByRole('button', { name: 'Sign in' }).click();
+  // the Partner Portal sends staff to two-step verification before any data (badge says Partner Portal).
+  await page.waitForURL('**/traced/admin/two-step/**');
+  await expect(page.locator('.p-badge').first()).toHaveText('Partner Portal');
+  await enrolTwoStepUi(page);
   await page.waitForURL('**/traced/staff/');
   await expect(page.getByRole('heading', { name: 'Hello, Sara' })).toBeVisible();
   await expect(page.getByLabel('Collection branch')).toBeVisible(); // two branches → selector
   await expect(page.getByText('Collected at this branch today')).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Partner Portal navigation' })).toBeVisible();
   await shot(page, '02-staff-dashboard-en');
+  // Settings shows the account's two-step status and lets it replace its recovery codes.
+  await page.goto('/traced/staff/settings/');
+  const sec = page.locator('section[aria-labelledby="mfaset"]');
+  await expect(sec.getByRole('heading', { name: 'Two-step verification', level: 2 })).toBeVisible();
+  await expect(sec).toContainText('On (authenticator app)');
+  await expect(sec.getByRole('button', { name: 'Create new recovery codes' })).toBeVisible();
+  await page.screenshot({ path: 'test-results/staff-settings-two-step-en.png', fullPage: true });
 });
 
 test('full collection with the simulated camera: scan → age/gender only → verify → checklist → confirm → history → customer view', async ({ page, browser }) => {
@@ -239,6 +251,7 @@ test('access control in the browser: customers can’t use the staff portal; sta
   await page.getByLabel('Email address', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.locator('form').getByRole('button', { name: 'Sign in' }).click();
+  await enrolTwoStepUi(page);
   await page.waitForURL('**/traced/staff/'); // staff signing in on the customer page land in their portal
   await page.goto('/traced/staff/sign-in/');
   await page.waitForURL('**/traced/staff/');

@@ -116,9 +116,9 @@ test('recovery codes can be replaced from settings; super admin resets another p
   const sa = await privileged(browser, ['super_admin'], 'Reset Super Admin');
   await sa.page.goto('/traced/admin/settings/');
   await sa.page.getByRole('heading', { name: 'Recovery codes' }).scrollIntoViewIfNeeded();
-  await sa.page.locator('section[aria-labelledby="rcodes"] input').fill(totp(sa.secret, 1));
+  await sa.page.locator('section[aria-labelledby="mfaset"] input').fill(totp(sa.secret, 1));
   await sa.page.getByRole('button', { name: 'Create new recovery codes' }).click();
-  await expect(sa.page.locator('section[aria-labelledby="rcodes"] .p-recovery li')).toHaveCount(10);
+  await expect(sa.page.locator('section[aria-labelledby="mfaset"] .p-recovery li')).toHaveCount(10);
 
   const lab = await privileged(browser, ['lab_operator'], 'Reset Lab Operator');
   await sa.page.goto(`/traced/admin/staff-member/?id=${lab.userId}`);

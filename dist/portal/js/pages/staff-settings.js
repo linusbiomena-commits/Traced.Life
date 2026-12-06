@@ -6,6 +6,7 @@ import { isValidName, normaliseName } from '../core/rules.js';
 import { rememberLanguage, signOut } from '../core/app.js';
 import { alertBox, errorMessage, field, newPasswordProblem, pageHeading, passwordField, setBusy, validate } from '../core/ui.js';
 import { branchLabel, loadStaff } from './staff-common.js';
+import { securityCard } from './security-card.js';
 
 // Staff account settings: display name, language, password, sign out. Branch assignments are
 // managed by administrators (Phase 5 admin portal; CLI until then).
@@ -73,6 +74,7 @@ export default async function render({ app, session }) {
           h('dt', {}, t('staff.branch')), h('dd', {}, staff.branches.length ? staff.branches.map(branchLabel).join(' · ') : t('staff.noBranch')))),
       h('section', { class: 'p-card', 'aria-labelledby': 'prof' }, h('h2', { class: 'p-h2', id: 'prof' }, t('settings.profile')), h('div', { class: 'p-mt-m' }, profile)),
       h('section', { class: 'p-card', 'aria-labelledby': 'pw' }, h('h2', { class: 'p-h2', id: 'pw' }, t('settings.changePassword')), h('p', { class: 'p-muted p-mt-s' }, t('settings.changePasswordLead')), h('div', { class: 'p-mt-m' }, pw)),
+      securityCard(session),
       h('section', { class: 'p-card', 'aria-labelledby': 'so' }, h('h2', { class: 'p-h2', id: 'so' }, t('settings.signOutTitle')),
         h('div', { class: 'p-actions' }, h('button', { type: 'button', class: 'p-btn p-btn--ghost', onclick: signOut }, t('nav.signOut')))))));
 }

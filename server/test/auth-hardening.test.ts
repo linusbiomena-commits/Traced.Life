@@ -65,7 +65,7 @@ describe('super-admin two-step verification reset', () => {
     const cust = await t.customer();
     expect((await sa1.c.post(`/admin/staff/${cust.userId}/mfa-reset`, { reason, code: totpCode(sa1.secret, 1) })).status).toBe(404);
     const sa2 = await t.mfaStaff(['super_admin']);
-    const plain = await t.staff(['collection_staff']);
+    const plain = await t.staff(['collection_staff'], undefined, { mfa: false });
     const r = await sa2.c.post(`/admin/staff/${plain.userId}/mfa-reset`, { reason, code: totpCode(sa2.secret, 1) });
     expect(r.status).toBe(409);
     expect(r.body.error.code).toBe('MFA_NOT_ENROLLED');

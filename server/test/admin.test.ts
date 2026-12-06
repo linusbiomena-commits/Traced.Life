@@ -7,7 +7,7 @@ import type { RoleKey } from '../src/modules/rbac/catalogue.ts';
 import { extractCustomerToken } from '../src/modules/qr/qr.service.ts';
 import { linkTestKit } from './helpers/kits.ts';
 import { assignBranch, customerWithRegistration, decodeQrPng, getBinary, yearsAgo } from './helpers/registration.ts';
-import { GOOD_PASSWORD, ORIGIN, setupTestApp, type TestClient, type TestEnv } from './helpers/test-app.ts';
+import { GOOD_PASSWORD, ORIGIN, setupTestApp, totpCode, type TestClient, type TestEnv } from './helpers/test-app.ts';
 
 let t: TestEnv;
 let branch: Record<string, string>;
@@ -365,6 +365,10 @@ describe('staff management', () => {
     const c = t.client();
     expect((await c.post('/auth/account-setup', { token, password: GOOD_PASSWORD })).status).toBe(200);
     await c.post('/auth/sign-in', { email, password: GOOD_PASSWORD });
+    // Partner Staff must set up two-step verification before any Partner Portal data (migration 0027).
+    expect((await c.get('/staff/me')).body.error.code).toBe('MFA_SETUP_REQUIRED');
+    const secret: string = (await c.post('/auth/mfa/setup')).body.secret;
+    expect((await c.post('/auth/mfa/enable', { code: totpCode(secret) })).status).toBe(200);
     expect((await c.get('/staff/me')).body.branches).toHaveLength(2);
     expect((await admin.c.post('/admin/staff', { email, fullName: 'Dup', roles: ['collection_staff'] })).body.error.code).toBe('EMAIL_IN_USE');
   });

@@ -2,11 +2,11 @@ import { api } from '../core/api.js';
 import { h, mount } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { go, safeNext } from '../core/paths.js';
-import { homeFor, signOut } from '../core/app.js';
+import { homeFor, isAdmin, isLab, signOut } from '../core/app.js';
 import { alertBox, errorMessage, field, focusTitle, pageHeading, setBusy } from '../core/ui.js';
 
-// Two-step verification for privileged roles (required by the server for admin, super admin,
-// auditor and lab operator). Enrolment shows a QR rendered by our own server plus the key for
+// Two-step verification for every staff-side role (required by the server: admin, super admin, auditor, MENA,
+// laboratory, reviewers, physicians and, since migration 0027, Partner Staff). Enrolment shows a QR rendered by our own server plus the key for
 // manual entry, then one-time recovery codes. The secret is never stored in the browser.
 export default function render({ app, session }) {
   const next = safeNext(new URLSearchParams(location.search).get('next'));
@@ -15,7 +15,7 @@ export default function render({ app, session }) {
     go(homeFor(me.user, next) || next);
   };
   const shell = (...children) => mount(app, h('div', { class: 'p-narrow' },
-    h('p', { class: 'p-badge p-badge--muted' }, t('admin.portal')), h('div', { class: 'p-mt-s' }, children),
+    h('p', { class: 'p-badge p-badge--muted' }, t(isAdmin(session) ? 'admin.portal' : isLab(session) ? 'lab.portal' : 'staff.portal')), h('div', { class: 'p-mt-s' }, children),
     h('p', { class: 'p-center p-small p-mt-m' }, h('button', { type: 'button', class: 'p-linkbtn', onclick: signOut }, t('nav.signOut')))));
 
   const codeForm = (label, submitText, onCode, extra) => {

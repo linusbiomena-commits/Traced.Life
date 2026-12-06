@@ -181,8 +181,12 @@ export async function setupTestApp(opts: { appRole?: boolean } = {}) {
     return { c, email, userId: signIn.body.user.id as string };
   };
 
-  /** Creates a staff-side account, sets its password and signs in (MFA not yet done). */
-  const staff = async (roles: RoleKey[], email = `staff_${randomBytes(4).toString('hex')}@example.com`) => {
+  /**
+   * Creates a staff-side account, sets its password and signs in. Partner Staff roles (collection_staff,
+   * home_visit_coordinator; MFA-required since migration 0027) are enrolled with a real TOTP code so workflow tests
+   * keep working; every other role is returned with MFA not yet done (use mfaStaff), or pass { mfa } explicitly.
+   */
+  const staff = async (roles: RoleKey[], email = `staff_${randomBytes(4).toString('hex')}@example.com`, opts: { mfa?: boolean } = {}) => {
     const { userId, setupLink } = await createStaffAccount(deps, {
       email, roles, locale: 'en',
       meta: { actorUserId: null, actorRole: 'system_cli', ip: null, userAgent: null, requestId: null },
@@ -193,12 +197,18 @@ export async function setupTestApp(opts: { appRole?: boolean } = {}) {
     if (setup.status !== 200) throw new Error(`setup failed: ${JSON.stringify(setup.body)}`);
     const signIn = await c.post('/auth/sign-in', { email, password: GOOD_PASSWORD });
     if (signIn.status !== 200) throw new Error(`staff sign-in failed: ${JSON.stringify(signIn.body)}`);
-    return { c, email, userId };
+    const enrol = opts.mfa ?? roles.some((r) => r === 'collection_staff' || r === 'home_visit_coordinator');
+    if (!enrol) return { c, email, userId, secret: undefined as string | undefined };
+    const mfaSetup = await c.post('/auth/mfa/setup');
+    const secret: string = mfaSetup.body.secret;
+    const enable = await c.post('/auth/mfa/enable', { code: totpCode(secret) });
+    if (enable.status !== 200) throw new Error(`mfa enable failed: ${JSON.stringify(enable.body)}`);
+    return { c, email, userId, secret: secret as string | undefined, recoveryCodes: enable.body.recoveryCodes as string[] };
   };
 
   /** Staff account with MFA enrolled and verified in its session. Returns the TOTP secret. */
   const mfaStaff = async (roles: RoleKey[]) => {
-    const s = await staff(roles);
+    const s = await staff(roles, undefined, { mfa: false });
     const setup = await s.c.post('/auth/mfa/setup');
     const secret: string = setup.body.secret;
     const enable = await s.c.post('/auth/mfa/enable', { code: totpCode(secret) });
