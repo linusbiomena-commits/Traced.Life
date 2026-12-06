@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import type pg from 'pg';
 import { loadConfig } from '../config.ts';
@@ -12,6 +13,9 @@ import { UAT_SHARED_PASSWORD_ACCOUNTS } from './set-uat-password.ts';
 //   node --import tsx server/src/cli/privileged-accounts.ts deactivate           DRY RUN: lists what would be deactivated
 //   node --import tsx server/src/cli/privileged-accounts.ts deactivate --yes     deactivates ONLY synthetic temporary/seed
 //                                                                                accounts (owner approval required first)
+//   ... deactivate --only <file> [--yes]   EXACT LIST mode: only the active privileged accounts whose e-mail is in <file>
+//                                          (one per line, owner-approved). Nothing outside the list is touched; listed
+//                                          addresses that are missing or inactive are reported, not guessed.
 // Never touches an account on a real (non-reserved) e-mail domain, never deletes anything, never changes roles: the
 // account is set to 'deactivated' (sessions revoked, pending links expired), so every historical audit and custody
 // reference keeps pointing at the same user row. Refused in production. Refused if no active real-domain super admin
@@ -72,33 +76,65 @@ export async function inventory(db: pg.Pool | pg.PoolClient): Promise<Privileged
 export class PrivilegedRefused extends Error {}
 
 /** Deactivates active synthetic seed/temporary privileged accounts. Dry run unless `yes`. */
+/** Deactivates active synthetic seed/temporary privileged accounts. Dry run unless `yes`. */
 export async function deactivateSynthetic(db: pg.Pool, env: string, yes: boolean): Promise<{ planned: PrivilegedRow[]; done: number }> {
   if (env === 'production') throw new PrivilegedRefused('refused: production');
   const all = await inventory(db);
   const planned = all.filter((r) => r.status === 'active' && r.recommendation === 'deactivate' && isReservedTestEmail(r.email));
-  const realSuperAdmins = all.filter((r) => r.status === 'active' && r.roles.includes('super_admin') && !isReservedTestEmail(r.email));
-  if (realSuperAdmins.length === 0) throw new PrivilegedRefused('refused: no active super admin on a real e-mail domain would remain (owner lockout protection)');
+  assertOwnerRemains(all, planned);
   if (!yes) return { planned, done: 0 };
+  const done = await apply(db, planned, (email) => isReservedTestEmail(email), 'privileged-account review: synthetic account cleanup');
+  return { planned, done };
+}
+
+/**
+ * EXACT LIST mode: deactivates only active privileged accounts whose e-mail is on the owner-approved list. Accounts not
+ * on the list are never touched (even if they look synthetic). Fixed UAT accounts are refused even if listed. Dry run
+ * unless `yes`. Listed addresses that are not active privileged accounts are returned in `notEligible`.
+ */
+export async function deactivateApproved(db: pg.Pool, env: string, emails: string[], yes: boolean):
+  Promise<{ planned: PrivilegedRow[]; notEligible: string[]; done: number }> {
+  if (env === 'production') throw new PrivilegedRefused('refused: production');
+  const list = new Set(emails.map((e) => e.trim().toLowerCase()).filter((e) => e && !e.startsWith('#')));
+  if (list.size === 0) throw new PrivilegedRefused('refused: the approved list is empty');
+  const all = await inventory(db);
+  const keep = (r: PrivilegedRow) => r.category === 'fixed_uat';
+  const planned = all.filter((r) => r.status === 'active' && list.has(r.email.toLowerCase()) && !keep(r));
+  const found = new Set(planned.map((r) => r.email.toLowerCase()));
+  const notEligible = [...list].filter((e) => !found.has(e));
+  assertOwnerRemains(all, planned);
+  if (!yes) return { planned, notEligible, done: 0 };
+  const done = await apply(db, planned, (email) => list.has(email.toLowerCase()), 'privileged-account review: owner-approved account list');
+  return { planned, notEligible, done };
+}
+
+function assertOwnerRemains(all: PrivilegedRow[], planned: PrivilegedRow[]) {
+  const leaving = new Set(planned.map((r) => r.id));
+  const remaining = all.filter((r) => r.status === 'active' && r.roles.includes('super_admin') && !isReservedTestEmail(r.email) && !leaving.has(r.id));
+  if (remaining.length === 0) throw new PrivilegedRefused('refused: no active super admin on a real e-mail domain would remain (owner lockout protection)');
+}
+
+async function apply(db: pg.Pool, planned: PrivilegedRow[], stillAllowed: (email: string) => boolean, reason: string): Promise<number> {
   let done = 0;
   for (const r of planned) {
     await withTx(db, async (tx) => {
-      // Re-check inside the transaction (status and domain) before changing anything.
+      // Re-check inside the transaction (status and eligibility) before changing anything.
       const cur = await tx.query<{ email: string; status: string }>('SELECT email, status FROM users WHERE id = $1 FOR UPDATE', [r.id]);
       const u = cur.rows[0];
-      if (!u || u.status !== 'active' || !isReservedTestEmail(u.email)) return;
+      if (!u || u.status !== 'active' || !stillAllowed(u.email)) return;
       await tx.query(`UPDATE users SET status = 'deactivated', status_reason = $2, status_changed_at = now(), status_changed_by = NULL WHERE id = $1`,
-        [r.id, 'Privileged-account review: synthetic privileged account no longer needed (owner-approved)']);
+        [r.id, 'Privileged-account review: privileged account no longer needed (owner-approved)']);
       const sessionsRevoked = await revokeAllSessions(tx, r.id, 'status_deactivated');
       await tx.query('UPDATE staff_branch_assignments SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL', [r.id]);
       await tx.query('UPDATE auth_tokens SET expires_at = LEAST(expires_at, now()) WHERE user_id = $1 AND used_at IS NULL', [r.id]);
       await audit(tx, {
         actorUserId: null, actorRole: 'system_cli', action: 'staff.deactivated', outcome: 'success', targetType: 'user', targetId: r.id,
-        userAgent: 'privileged-accounts-cli', metadata: { from: 'active', reason: 'privileged-account review: synthetic account cleanup', category: r.category, roles: r.roles, sessionsRevoked },
+        userAgent: 'privileged-accounts-cli', metadata: { from: 'active', reason, category: r.category, roles: r.roles, sessionsRevoked },
       });
       done++;
     });
   }
-  return { planned, done };
+  return done;
 }
 
 const short = (iso: string | null) => (iso ? iso.slice(0, 10) : 'never');
@@ -106,7 +142,11 @@ const short = (iso: string | null) => (iso ? iso.slice(0, 10) : 'never');
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const config = loadConfig();
   const db = createPool(config.databaseUrl, 1);
-  const [cmd, flag] = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const cmd = args[0];
+  const yes = args.includes('--yes');
+  const onlyAt = args.indexOf('--only');
+  const onlyFile = onlyAt > 0 ? args[onlyAt + 1] : undefined;
   try {
     if (cmd === 'inventory') {
       const rows = await inventory(db);
@@ -117,13 +157,18 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
         `real-domain ${sum((r) => r.category === 'real_domain_owner_to_confirm')}; fixed UAT ${sum((r) => r.category === 'fixed_uat')}; ` +
         `seed ${sum((r) => r.category === 'seed_admin')}; temporary synthetic ${sum((r) => r.category === 'temporary_synthetic')}; ` +
         `recommended deactivations ${sum((r) => r.recommendation === 'deactivate')}.`);
+    } else if (cmd === 'deactivate' && onlyFile) {
+      const { planned, notEligible, done } = await deactivateApproved(db, config.env, readFileSync(onlyFile, 'utf8').split('\n'), yes);
+      for (const r of planned) console.log(`${yes ? 'deactivate' : 'WOULD deactivate'}: ${r.email} | ${r.roles.join(',')} | ${r.category}`);
+      for (const e of notEligible) console.log(`listed but NOT an active privileged account (skipped): ${e}`);
+      console.log(yes ? `Done: ${done} account(s) deactivated; ${notEligible.length} listed address(es) skipped.`
+        : `Dry run: ${planned.length} account(s) would be deactivated; ${notEligible.length} listed address(es) not eligible. Nothing changed.`);
     } else if (cmd === 'deactivate') {
-      const yes = flag === '--yes';
       const { planned, done } = await deactivateSynthetic(db, config.env, yes);
       for (const r of planned) console.log(`${yes ? 'deactivate' : 'WOULD deactivate'}: ${r.email} | ${r.roles.join(',')} | ${r.category}`);
       console.log(yes ? `Done: ${done} account(s) deactivated.` : `Dry run: ${planned.length} account(s) would be deactivated. Nothing changed. Re-run with --yes after owner approval.`);
     } else {
-      console.error('usage: privileged-accounts.ts inventory | deactivate [--yes]');
+      console.error('usage: privileged-accounts.ts inventory | deactivate [--only <file>] [--yes]');
       process.exitCode = 2;
     }
   } catch (err) {

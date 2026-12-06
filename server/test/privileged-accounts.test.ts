@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { classify, deactivateSynthetic, inventory } from '../src/cli/privileged-accounts.ts';
+import { classify, deactivateApproved, deactivateSynthetic, inventory } from '../src/cli/privileged-accounts.ts';
 import { GOOD_PASSWORD, setupTestApp, type TestEnv } from './helpers/test-app.ts';
 
 // Security hardening: privileged-account review. Read-only inventory; deactivation is a dry run unless
@@ -69,5 +69,38 @@ describe('privileged-account review', () => {
     const inv = await inventory(t.db);
     expect(inv.find((r) => r.id === owner.userId)?.category).toBe('real_domain_owner_to_confirm');
     expect(inv.find((r) => r.id === fixed.userId)?.category).toBe('fixed_uat');
+  });
+
+  it('exact-list mode touches only listed accounts (incl. a listed non-reserved test-sink address), never unlisted or fixed UAT ones', async () => {
+    const listedJourney = await t.staff(['super_admin'], `superadmin-list1${D}`);
+    const unlistedJourney = await t.staff(['super_admin'], `superadmin-list2${D}`);
+    const sink = await t.staff(['auditor'], `sink-${Date.now()}@example.com`);
+    await t.db.query(`UPDATE users SET email = 'delivered+auditor.list@resend.dev' WHERE id = $1`, [sink.userId]);
+    const fixed = await t.staff(['auditor'], `uat-auditor${D}`).catch(async () => ({ userId: (await t.db.query(`SELECT id FROM users WHERE email = $1`, [`uat-auditor${D}`])).rows[0].id as string }));
+    const list = [`SuperAdmin-List1${D}`, 'delivered+auditor.list@resend.dev', `uat-auditor${D}`, 'missing@nowhere.example', '# comment', ''];
+
+    await expect(deactivateApproved(t.db, 'production', list, true)).rejects.toThrow(/production/);
+    await expect(deactivateApproved(t.db, 'development', ['', '# only a comment'], true)).rejects.toThrow(/empty/);
+
+    const dry = await deactivateApproved(t.db, 'development', list, false);
+    expect(dry.done).toBe(0);
+    expect(dry.planned.map((r) => r.id).sort()).toEqual([listedJourney.userId, sink.userId].sort());
+    expect(dry.notEligible).toEqual(expect.arrayContaining([`uat-auditor${D}`, 'missing@nowhere.example']));
+
+    const run = await deactivateApproved(t.db, 'development', list, true);
+    expect(run.done).toBe(2);
+    const status = async (id: string) => (await t.db.query(`SELECT status FROM users WHERE id = $1`, [id])).rows[0]?.status;
+    expect(await status(listedJourney.userId)).toBe('deactivated');
+    expect(await status(sink.userId)).toBe('deactivated');
+    expect(await status(unlistedJourney.userId)).toBe('active'); // looks synthetic, but not on the list
+    expect(await status(fixed.userId)).toBe('active');
+    expect((await listedJourney.c.get('/auth/me')).status).toBe(401);
+  });
+
+  it('exact-list mode refuses to remove the last real-domain super admin', async () => {
+    const real = (await t.db.query(`SELECT u.email FROM users u JOIN user_roles r ON r.user_id = u.id
+      WHERE r.role_key = 'super_admin' AND u.status = 'active' AND u.email NOT LIKE '%.test' AND u.email NOT LIKE '%example.com'`)).rows.map((r) => r.email as string);
+    expect(real.length).toBeGreaterThan(0);
+    await expect(deactivateApproved(t.db, 'development', real, false)).rejects.toThrow(/lockout/);
   });
 });
