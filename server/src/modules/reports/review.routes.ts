@@ -7,8 +7,9 @@ import { enforceRateLimit } from '../../middleware/rate-limit.ts';
 import { requireAnyPermission, requirePermission, requireVerifiedEmail } from '../../middleware/rbac.ts';
 import { CHUNK_BYTES, putChunk } from './reports.service.ts';
 import {
-  approveQa, completePersonalisedUpload, CORRECTION_CODES, COVER_TEMPLATES, createPersonalisedUpload, customerFilePart, customerReports, partnerFilePart,
-  partnerReports, physicianApprove, releaseEnabled, releaseReport, requireCorrection, REVIEW_STATES, reviewDetail, reviewerFilePart, reviewQueue, revokeReview, startReview,
+  acceptPhysicianDecision, approveQa, completePersonalisedUpload, CORRECTION_CODES, COVER_TEMPLATES, createPersonalisedUpload, customerFilePart, customerReports, partnerFilePart,
+  partnerReports, physicianApprove, physicianDecide, PHYSICIAN_DECISIONS, reassignReviewer, referToPhysician, REFERRAL_REASONS, releaseEnabled, releaseReport, requireCorrection,
+  REVIEW_STATES, reviewDetail, reviewerFilePart, reviewQueue, reviewStaff, revokeReview, startReview,
 } from './review.service.ts';
 
 // Phase 9 Milestone 5 routes (restricted synthetic pilot; 404 unless PILOT_REPORTS + PILOT_REPORT_RELEASE).
@@ -23,6 +24,15 @@ const idParam = (c: AppContext, name = 'id') => {
 const partQuery = z.strictObject({ part: z.coerce.number().int().min(0).max(63).default(0), purpose: z.enum(['view', 'download']).default('view') });
 const notes = z.string().trim().max(2000).optional();
 const code = z.string().trim().max(32).optional();
+const referral = z.strictObject({ physicianId: uuid.optional(), reasonCode: z.enum(REFERRAL_REASONS), notes });
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional();
+const flag = z.enum(['true', 'false']).transform((v) => v === 'true').optional();
+const queueQuery = z.strictObject({
+  state: z.enum(REVIEW_STATES).optional(), orderId: z.string().trim().max(40).optional(), q: z.string().trim().max(80).optional(),
+  physicianId: uuid.optional(), mine: flag, blocked: flag, from: isoDate, to: isoDate,
+  sort: z.enum(['updated_desc', 'uploaded_asc', 'uploaded_desc']).optional(),
+  page: z.coerce.number().int().min(1).max(10_000).optional(), pageSize: z.coerce.number().int().min(5).max(100).optional(),
+});
 const NO_STORE = { 'Cache-Control': 'no-store, private', Pragma: 'no-cache', 'X-Content-Type-Options': 'nosniff' };
 
 /** LinusBio MENA reviewers, physicians and releasers (admin portal). */
@@ -32,8 +42,16 @@ export function adminReviewRoutes(deps: Deps) {
 
   r.get('/report-review', anyReviewer, async (c) => {
     releaseEnabled(deps); // after authentication and authorisation (no feature disclosure to others)
-    const q = check(z.strictObject({ state: z.enum(REVIEW_STATES).optional(), orderId: z.string().trim().max(40).optional() }), c.req.query());
-    return c.json(await reviewQueue(deps, q));
+    const q = check(queueQuery, c.req.query());
+    return c.json(await reviewQueue(deps, c.get('session')!, q));
+  });
+
+  // Active staff for referral and reassignment choices (names and emails of staff only; no patient data).
+  r.get('/report-review/staff/:kind', requirePermission(deps, 'report.review'), async (c) => {
+    releaseEnabled(deps);
+    const kind = c.req.param('kind');
+    if (kind !== 'physicians' && kind !== 'reviewers') throw Errors.notFound();
+    return c.json({ items: await reviewStaff(deps, kind) }, 200, NO_STORE);
   });
 
   r.get('/report-review/:id', anyReviewer, async (c) => { releaseEnabled(deps); return c.json({ review: await reviewDetail(deps, c.get('session')!, idParam(c), actorFrom(c)) }); });
@@ -46,8 +64,34 @@ export function adminReviewRoutes(deps: Deps) {
 
   r.post('/report-review/:id/approve', requirePermission(deps, 'report.review'), async (c) => {
     releaseEnabled(deps); // after authentication and authorisation (no feature disclosure to others)
-    const body = await parseBody(c, z.strictObject({ confirmKitId: z.string().trim().min(4).max(60), associationVerified: z.boolean(), privacyReviewCleared: z.boolean().optional(), notes }));
+    const body = await parseBody(c, z.strictObject({ confirmKitId: z.string().trim().min(4).max(60), associationVerified: z.boolean(), privacyReviewCleared: z.boolean().optional(), notes,
+      physicianId: uuid.optional(), referral: referral.optional() }));
     return c.json(await approveQa(deps, c.get('session')!, idParam(c), body, actorFrom(c)));
+  });
+
+  r.post('/report-review/:id/refer', requirePermission(deps, 'report.review'), async (c) => {
+    releaseEnabled(deps);
+    const body = await parseBody(c, referral);
+    return c.json(await referToPhysician(deps, c.get('session')!, idParam(c), body, actorFrom(c)));
+  });
+
+  r.post('/report-review/:id/physician-decision', requirePermission(deps, 'report.physician_review'), async (c) => {
+    releaseEnabled(deps);
+    const body = await parseBody(c, z.strictObject({ decision: z.enum(PHYSICIAN_DECISIONS), reviewConfirmed: z.boolean(), consultationOffer: z.boolean().optional(), notes,
+      correctionCode: z.enum(CORRECTION_CODES).optional() }));
+    return c.json(await physicianDecide(deps, c.get('session')!, idParam(c), body, actorFrom(c)));
+  });
+
+  r.post('/report-review/:id/physician-accept', requirePermission(deps, 'report.review'), async (c) => {
+    releaseEnabled(deps);
+    const body = await parseBody(c, z.strictObject({ notes }));
+    return c.json(await acceptPhysicianDecision(deps, c.get('session')!, idParam(c), body, actorFrom(c)));
+  });
+
+  r.post('/report-review/:id/reassign', requirePermission(deps, 'report.review'), async (c) => {
+    releaseEnabled(deps);
+    const body = await parseBody(c, z.strictObject({ reviewerId: uuid, reason: z.string().trim().min(5).max(500) }));
+    return c.json(await reassignReviewer(deps, c.get('session')!, idParam(c), body, actorFrom(c)));
   });
 
   r.post('/report-review/:id/correction', anyReviewer, async (c) => {
@@ -105,14 +149,14 @@ export function adminReviewRoutes(deps: Deps) {
     releaseEnabled(deps); // after authentication and authorisation (no feature disclosure to others)
     const q = check(partQuery, c.req.query());
     await enforceRateLimit(deps.db, { key: `report_read:user:${c.get('session')!.userId}`, limit: 600, windowSeconds: 3600 });
-    return c.json(await reviewerFilePart(deps, idParam(c), 'laboratory', undefined, q.part, actorFrom(c)), 200, NO_STORE);
+    return c.json(await reviewerFilePart(deps, c.get('session')!, idParam(c), 'laboratory', undefined, q.part, actorFrom(c)), 200, NO_STORE);
   });
 
   r.get('/report-review/:id/files/personalised/:pid', requirePermission(deps, 'report.read_content'), async (c) => {
     releaseEnabled(deps); // after authentication and authorisation (no feature disclosure to others)
     const q = check(partQuery, c.req.query());
     await enforceRateLimit(deps.db, { key: `report_read:user:${c.get('session')!.userId}`, limit: 600, windowSeconds: 3600 });
-    return c.json(await reviewerFilePart(deps, idParam(c), 'personalised', idParam(c, 'pid'), q.part, actorFrom(c)), 200, NO_STORE);
+    return c.json(await reviewerFilePart(deps, c.get('session')!, idParam(c), 'personalised', idParam(c, 'pid'), q.part, actorFrom(c)), 200, NO_STORE);
   });
   return r;
 }

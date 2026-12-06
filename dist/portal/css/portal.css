@@ -394,3 +394,13 @@ html[lang^="ar"] .p-stat__value { font-family: Tahoma, Arial, sans-serif; font-w
   .p-pdfv__tools { justify-content: center; }
   .p-pdfv__tools .p-btn--sm { flex: 0 0 auto; width: auto; }
 }
+
+/* Report review dashboard: view tabs, pager, warning stat (revised workflow, 7 Dec 2026). */
+.p-tabs { display: flex; flex-wrap: wrap; gap: .375rem; margin-block: .75rem; border-block-end: 1px solid var(--color-border, rgba(0,0,0,.12)); }
+.p-tab { appearance: none; background: none; border: 0; border-block-end: 3px solid transparent; padding: .5rem .75rem; font: inherit; color: var(--color-muted); cursor: pointer; min-height: 44px; }
+.p-tab:hover { color: var(--color-dark-secondary); }
+.p-tab.is-active { color: var(--color-dark-secondary); border-block-end-color: var(--color-tertiary-70); font-weight: 600; }
+.p-tab:focus-visible { outline: 2px solid var(--color-dark-secondary); outline-offset: 2px; }
+.p-pager { display: flex; align-items: center; justify-content: center; gap: .75rem; margin-block: 1rem; flex-wrap: wrap; }
+.p-stat--warn { border-inline-start: 4px solid var(--color-tertiary-70); }
+@media (max-width: 640px) { .p-tabs { flex-wrap: nowrap; overflow-x: auto; } .p-tab { white-space: nowrap; } }

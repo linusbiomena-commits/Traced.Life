@@ -1,5 +1,12 @@
 # TRACED: Changelog
 
+## 2026-12-07: Revised report review workflow (migration 0032; local, not deployed)
+- A physician's clinical decision (Approved, Further Investigation Required, Corrections Required, Not Approved) now returns to LinusBio MENA ("Physician Review Completed — Awaiting MENA Decision"); only an approved decision can be accepted, anything else blocks release. Physicians never release or route to the laboratory.
+- Reviewers can refer a report to a named active physician (or any physician) with a reason and remarks, after QA or later; physicians see only reports in their scope. Responsible reviewer recorded, controlled reassignment, internal `review_task` notification (no patient data).
+- Reviewer dashboard: cards, view tabs, search (Kit, Order, LIS, Customer ID), physician and date filters, sort, pagination, failed-notification count. Record page: three primary actions, physician decision form, MENA decision panel, release confirmation summary.
+- Customers see neutral stages only (Report in review / Report available).
+- Pilot-only synthetic single-reviewer release policy (`PILOT_RELEASE_POLICY`, `vm_67`): record-level conditions, fails safe to two people, recorded immutably; production allows only two people. Details `docs/phase-9/report-workflow-v2.md`.
+
 ## 2026-12-06: Optional two-step for every role, QR e-mail outcomes, in-page report viewer, bilingual labels (migrations 0028–0029; local, not deployed)
 - Owner decision: two-step verification is optional for every role (0028, additive; supersedes 0027's flags). Accounts that turned it on always verify (no bypass); others sign in with their password and are never forced to a setup page. New self-service **Turn off two-step verification** (password + current code or recovery code, ends other sessions, audited, rate limited). `PILOT_MFA_OPTIONAL` no longer has any effect; `vm_59` refuses `mandatory`.
 - QR e-mails whose QR is no longer active when the sender reaches them are closed as **skipped** with a reason (0029) and audited, not counted as failures and never sent; customers cannot request a QR e-mail when no active QR exists.

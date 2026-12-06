@@ -71,6 +71,9 @@ const schema = z.object({
   // Phase 9 Milestone 5 (restricted pilot only): LinusBio MENA report review, physician review, local personalisation,
   // authorised release and customer/partner delivery of SYNTHETIC reports. Refused in production (no approved release policy).
   PILOT_REPORT_RELEASE: bool.default(false),
+  // Revised report workflow: 'synthetic_single_reviewer' lets the QA reviewer release eligible SYNTHETIC pilot records
+  // (record-level checks in review.service.ts); everything else keeps the two-person release. Refused in production.
+  PILOT_RELEASE_POLICY: z.enum(['two_person', 'synthetic_single_reviewer']).default('two_person'),
   REPORT_STORAGE_DIR: z.string().default('.dev-reports'),
   REPORT_MAX_MB: z.coerce.number().int().min(1).max(25).default(25),
   // Uploads are refused when the store would exceed this size, or when the disk would keep less than
@@ -130,6 +133,7 @@ export type Config = {
   consentPack?: boolean;
   /** Phase 9 Milestone 5: report review, release and delivery (pilot only; needs `reports`). */
   reportRelease?: boolean;
+  releasePolicy?: 'two_person' | 'synthetic_single_reviewer';
   reports?: { dir: string; maxBytes: number; quotaBytes: number; minFreeBytes: number; clamd?: { host: string; port: number } };
   schedulerOidcAudience?: string;
   schedulerOidcServiceAccount?: string;
@@ -160,6 +164,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (e.PILOT_REGISTRATION_PHASE9) throw new Error('PILOT_REGISTRATION_PHASE9 is for the restricted pilot only; the approved consent pack requires a full date of birth and a mobile number');
     if (e.PILOT_CONSENT_PACK) throw new Error('PILOT_CONSENT_PACK is for the restricted pilot only; the consent pack revision r1 is a draft awaiting legal and clinical approval');
     if (e.PILOT_BRANCH_DIRECTORY) throw new Error('PILOT_BRANCH_DIRECTORY is for the restricted pilot only; real branches must be authorised by the partner first');
+    if (e.PILOT_RELEASE_POLICY !== 'two_person') throw new Error('PILOT_RELEASE_POLICY is for the restricted synthetic pilot only; production release needs the approved clinical release policy');
     if (e.PILOT_REPORT_RELEASE) throw new Error('PILOT_REPORT_RELEASE is for the restricted pilot only; real report release needs the approved clinical release policy and storage');
     if (e.PILOT_REPORTS) throw new Error('PILOT_REPORTS is for the restricted pilot only (synthetic reports on the server disk); production reports need the approved private bucket');
     // Production must state its proxy chain explicitly; a guessed value either trusts forgeable
@@ -210,6 +215,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     customerStatusEmails: e.CUSTOMER_STATUS_EMAILS,
     branchDirectory: e.NODE_ENV !== 'production' && e.PILOT_BRANCH_DIRECTORY,
     reportRelease: e.NODE_ENV !== 'production' && e.PILOT_REPORTS && e.PILOT_REPORT_RELEASE,
+    releasePolicy: e.NODE_ENV !== 'production' && e.PILOT_REPORTS && e.PILOT_REPORT_RELEASE ? e.PILOT_RELEASE_POLICY : 'two_person',
     consentPack: e.NODE_ENV !== 'production' && e.PILOT_CONSENT_PACK,
     reports: e.NODE_ENV !== 'production' && e.PILOT_REPORTS ? {
       dir: e.REPORT_STORAGE_DIR, maxBytes: e.REPORT_MAX_MB * 1024 * 1024, quotaBytes: e.REPORT_STORAGE_QUOTA_MB * 1024 * 1024,

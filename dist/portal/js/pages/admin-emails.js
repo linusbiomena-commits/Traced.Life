@@ -6,7 +6,7 @@ import { alertBox, errorMessage, loading, setBusy } from '../core/ui.js';
 import { adminPage, control, input, ltr, qs, select, table, when } from './admin-common.js';
 
 const KINDS = ['verify_email', 'account_exists', 'reset_password', 'password_changed', 'account_setup', 'registration_confirmation', 'registration_qr_resend', 'registration_branch_changed',
-  'sample_received', 'report_available', 'report_ready', 'recollection_required'];
+  'sample_received', 'report_available', 'report_ready', 'recollection_required', 'review_task'];
 
 // Email delivery monitor (email.manage). Recipients arrive masked from the server; message bodies,
 // one-time links and tokens are never sent to this page.

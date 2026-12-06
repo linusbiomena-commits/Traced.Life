@@ -17,6 +17,8 @@ import { scanWithClamd } from './clamav.ts';
 import { inspectPdf } from './inspect.ts';
 import { CHUNK_BYTES, reportStore, type ReportRow, displayKitId } from './reports.service.ts';
 import { ReportStore, sha256Hex } from './storage.ts';
+import { isReservedTestEmail } from '../../lib/synthetic.ts';
+import { ROLE_PERMISSIONS, type RoleKey } from '../rbac/catalogue.ts';
 
 // Phase 9 Milestone 5 (owner authorisation, 30 Nov 2026; restricted synthetic pilot only):
 //   laboratory upload (coded PDF, Package 1) → LinusBio MENA QA review → physician review where required →
@@ -28,10 +30,19 @@ import { ReportStore, sha256Hex } from './storage.ts';
 
 type AuditMeta = { actorUserId: string | null; actorRole: string | null; ip: string | null; userAgent: string | null; requestId: string };
 
-export const REVIEW_STATES = ['awaiting_qa', 'quarantined', 'under_review', 'correction_required', 'awaiting_physician', 'awaiting_personalisation',
-  'ready_for_release', 'released', 'revoked', 'replaced'] as const;
+export const REVIEW_STATES = ['awaiting_qa', 'quarantined', 'under_review', 'correction_required', 'awaiting_physician', 'physician_returned',
+  'awaiting_personalisation', 'ready_for_release', 'released', 'revoked', 'replaced'] as const;
 export type ReviewState = (typeof REVIEW_STATES)[number];
 export const CORRECTION_CODES = ['wrong_association', 'file_unreadable', 'missing_information', 'laboratory_flags', 'personalisation_error', 'other'] as const;
+// Revised workflow (owner authorisation, 7 Dec 2026; restricted synthetic pilot): the physician's decision always returns
+// to LinusBio MENA. Only "approved" can lead to release; every other decision blocks release until resolved.
+export const PHYSICIAN_DECISIONS = ['approved', 'further_investigation', 'corrections_required', 'not_approved'] as const;
+export type PhysicianDecision = (typeof PHYSICIAN_DECISIONS)[number];
+/** Why a MENA reviewer refers a report (no clinical threshold is defined here; the existing routing rule stays). */
+export const REFERRAL_REASONS = ['clinical_assessment', 'laboratory_flag_query', 'further_investigation_follow_up', 'other'] as const;
+/** Roles that hold the MENA review permission (owner / reassignment targets) and the physician permission. */
+const REVIEWER_ROLES = (Object.keys(ROLE_PERMISSIONS) as RoleKey[]).filter((k) => ROLE_PERMISSIONS[k].includes('report.review'));
+const PHYSICIAN_ROLES = (Object.keys(ROLE_PERMISSIONS) as RoleKey[]).filter((k) => ROLE_PERMISSIONS[k].includes('report.physician_review'));
 /** Approved MENA cover template of the sample report (LBM-TRC-RPT-COV v1.0). */
 export const COVER_TEMPLATES = ['LBM-TRC-RPT-COV v1.0'] as const;
 /** Part size for report files sent to the browser: Vercel limits a proxied response to 4.5 MB. */
@@ -52,7 +63,15 @@ type ReviewRow = {
   qa_by: string | null; qa_at: Date | null; physician_by: string | null; physician_at: Date | null;
   personalised_id: string | null; released_id: string | null; released_by: string | null; released_at: Date | null;
   revoked_by: string | null; revoked_at: Date | null; revoke_reason: string | null; created_at: Date; updated_at: Date;
+  owner_reviewer_id: string | null; assigned_physician_id: string | null; referral_reason: string | null; referred_by: string | null; referred_at: Date | null;
+  physician_decision: PhysicianDecision | null; physician_returned_at: Date | null; physician_accepted_by: string | null; physician_accepted_at: Date | null;
+  release_policy: string | null;
 };
+
+/** A physician approval that counts: a recorded "approved" decision, or a historical approval (before decisions existed). */
+export function physicianApproved(r: Pick<ReviewRow, 'physician_decision' | 'physician_at'>): boolean {
+  return r.physician_decision === 'approved' || (r.physician_decision === null && r.physician_at !== null);
+}
 type PersonalisedRow = {
   id: string; report_file_id: string; sample_id: string; registration_id: string; version: number; status: string; cover_template: string;
   confirmations: Record<string, boolean>; file_name: string; size_bytes: number; sha256: string; storage_key: string; stored_bytes: number;
@@ -116,6 +135,64 @@ function expectState(ctx: Context, allowed: ReviewState[]) {
   return s;
 }
 
+/** Internal "a report is waiting for you" e-mail to one staff account (generic text and a link; no report data). */
+async function notifyStaff(db: Queryable, deps: Deps, userId: string | null, dedupeKey: string) {
+  if (!userId) return;
+  const u = (await db.query<{ email: string; locale: 'en' | 'ar'; status: string }>('SELECT email, locale, status FROM users WHERE id = $1', [userId])).rows[0];
+  if (!u || u.status !== 'active') return;
+  await enqueueEmail(db, deps, { kind: 'review_task', locale: u.locale, to: u.email, userId, dedupeKey, data: { link: buildLink(deps.config.appOrigin, 'reportReview', u.locale) } });
+}
+
+/** An active account holding one of the given roles (physician or MENA reviewer). */
+async function activeWithRole(db: Queryable, userId: string, roles: RoleKey[]): Promise<boolean> {
+  return Boolean((await db.query(
+    `SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id = u.id WHERE u.id = $1 AND u.status = 'active' AND ur.role_key = ANY($2::text[])`, [userId, roles])).rowCount);
+}
+
+/** Active physicians and MENA reviewers (for referral and reassignment choices). E-mail and name only. */
+export async function reviewStaff(deps: Deps, kind: 'physicians' | 'reviewers') {
+  const roles = kind === 'physicians' ? PHYSICIAN_ROLES : REVIEWER_ROLES;
+  const { rows } = await deps.db.query<{ id: string; email: string; full_name: string | null }>(
+    `SELECT DISTINCT u.id, u.email, u.full_name FROM users u JOIN user_roles ur ON ur.user_id = u.id
+      WHERE u.status = 'active' AND ur.role_key = ANY($1::text[]) ORDER BY u.email LIMIT 200`, [roles]);
+  return rows.map((r) => ({ id: r.id, email: r.email, name: r.full_name }));
+}
+
+/**
+ * Record-level scope (dashboard, record page, file reading): LinusBio MENA reviewers see every report; a physician only
+ * reports assigned to them, unassigned ones awaiting a physician, and the ones they decided. Others: 404.
+ */
+function assertReviewScope(actor: SessionInfo, r: ReviewRow | null) {
+  if (actor.permissions.has('report.review')) return;
+  const inScope = Boolean(r) && (r!.assigned_physician_id === actor.userId || r!.physician_by === actor.userId
+    || (r!.state === 'awaiting_physician' && r!.assigned_physician_id === null));
+  if (!inScope) throw Errors.notFound();
+}
+
+/** A physician may act only on reports assigned to them or to no one in particular. */
+function physicianMayAct(actor: SessionInfo, r: ReviewRow | null): boolean {
+  if (actor.permissions.has('report.review')) return true;
+  return Boolean(r) && (r!.assigned_physician_id === null || r!.assigned_physician_id === actor.userId);
+}
+
+/**
+ * Synthetic single-reviewer release (owner authorisation for the restricted synthetic pilot only). EVERY condition must
+ * hold, otherwise the two-person release applies (fails safe): pilot policy switched on and not production; the
+ * customer account is on a domain reserved for testing; the patient's identity was verified with the synthetic
+ * simulation method (a record-level fact the API refuses in production); first laboratory version (a corrected report
+ * always needs two people). Release prerequisites (QA, physician approval, personalisation, checks) are unchanged.
+ */
+export async function singleReviewerEligibility(db: Queryable, deps: Deps, ctx: Context): Promise<{ eligible: boolean; reasons: string[] }> {
+  const reasons: string[] = [];
+  if (deps.config.env === 'production' || deps.config.releasePolicy !== 'synthetic_single_reviewer') reasons.push('POLICY_TWO_PERSON');
+  if (!isReservedTestEmail(ctx.reg.email)) reasons.push('NOT_SYNTHETIC_ACCOUNT');
+  const iv = (await db.query<{ method: string }>(
+    `SELECT method FROM identity_verifications WHERE registration_id = $1 AND status = 'verified' ORDER BY id DESC LIMIT 1`, [ctx.reg.id])).rows[0];
+  if (!iv || iv.method !== 'dev_simulated') reasons.push('IDENTITY_NOT_SYNTHETIC');
+  if (ctx.lab.version !== 1) reasons.push('CORRECTED_VERSION');
+  return { eligible: reasons.length === 0, reasons };
+}
+
 // ---- Routing (age at report date + laboratory-declared flags only) -------------------------------------------------
 export function routeFor(birth: string, reportDate: string, labFlags: { physician: boolean | null; toxicHigh: boolean | null }) {
   const age = ageParts(birth, reportDate);
@@ -141,39 +218,76 @@ function personalisedView(p: PersonalisedRow) {
     sha256: p.sha256, pages: p.pages, scanEngine: p.scan_engine, uploadedAt: iso(p.uploaded_at) };
 }
 
-/** Reviewer queue: every current laboratory version plus reviews in progress. Initials only (no names) in the list. */
-export async function reviewQueue(deps: Deps, filter: { state?: ReviewState; orderId?: string }) {
+export type QueueFilter = {
+  state?: ReviewState; orderId?: string; q?: string; physicianId?: string; mine?: boolean; blocked?: boolean;
+  from?: string; to?: string; sort?: 'updated_desc' | 'uploaded_asc' | 'uploaded_desc'; page?: number; pageSize?: number;
+};
+
+/**
+ * Reviewer dashboard: every current laboratory version plus reviews in progress, released and revoked. Initials only
+ * (no names) in the list. MENA reviewers see everything; a physician sees only reports assigned to them, unassigned
+ * reports awaiting a physician, and the reviews they decided. Counts are computed over the same authorised scope.
+ */
+export async function reviewQueue(deps: Deps, actor: SessionInfo, filter: QueueFilter) {
+  const physicianOnly = !actor.permissions.has('report.review');
   const { rows } = await deps.db.query<{
     id: string; version: number; status: string; scan_status: string; privacy_status: string; kit_id: string; lab_test_id: string; report_date: string;
     flag_physician_review: boolean | null; flag_toxic_high: boolean | null; uploaded_at: Date; tracking_id: string | null; first_name: string; last_name: string;
     state: ReviewState | null; physician_required: boolean | null; consultation_offer: boolean | null; updated_at: Date | null;
+    physician_decision: PhysicianDecision | null; assigned_physician_id: string | null; physician_email: string | null; owner_reviewer_id: string | null; owner_email: string | null;
+    physician_by: string | null; lis_id: string | null; customer_code: string | null;
   }>(
     `SELECT rf.id, rf.version, rf.status, rf.scan_status, rf.privacy_status, rf.kit_id, rf.lab_test_id, rf.report_date::text AS report_date,
             rf.flag_physician_review, rf.flag_toxic_high, rf.uploaded_at, r.tracking_id, p.first_name, p.last_name,
-            rv.state, rv.physician_required, rv.consultation_offer, rv.updated_at
-       FROM report_files rf JOIN registrations r ON r.id = rf.registration_id JOIN patients p ON p.id = r.patient_id
+            rv.state, rv.physician_required, rv.consultation_offer, rv.updated_at, rv.physician_decision, rv.assigned_physician_id, ph.email AS physician_email,
+            rv.owner_reviewer_id, ow.email AS owner_email, rv.physician_by,
+            (SELECT la.lis_id FROM lab_accessions la WHERE la.sample_id = rf.sample_id AND la.superseded_at IS NULL ORDER BY la.id DESC LIMIT 1) AS lis_id,
+            cu.customer_code
+       FROM report_files rf JOIN registrations r ON r.id = rf.registration_id JOIN patients p ON p.id = r.patient_id JOIN users cu ON cu.id = r.account_user_id
        LEFT JOIN report_reviews rv ON rv.report_file_id = rf.id
+       LEFT JOIN users ph ON ph.id = rv.assigned_physician_id LEFT JOIN users ow ON ow.id = rv.owner_reviewer_id
       WHERE (rf.status IN ('quarantined', 'pending_review', 'validated') OR rv.state IN ('released', 'revoked'))
         AND ($1::text IS NULL OR r.tracking_id = upper($1))
-      ORDER BY coalesce(rv.updated_at, rf.uploaded_at) DESC LIMIT 300`, [filter.orderId ?? null]);
-  const items = rows.map((x) => {
+        AND ($2::boolean IS FALSE OR rv.assigned_physician_id = $3 OR (rv.state = 'awaiting_physician' AND rv.assigned_physician_id IS NULL) OR rv.physician_by = $3)
+        AND ($4::date IS NULL OR rf.uploaded_at >= $4::date) AND ($5::date IS NULL OR rf.uploaded_at < $5::date + 1)
+      ORDER BY coalesce(rv.updated_at, rf.uploaded_at) DESC LIMIT 1000`,
+    [filter.orderId ?? null, physicianOnly, actor.userId, filter.from ?? null, filter.to ?? null]);
+  const all = rows.map((x) => {
     const state = x.state ?? (x.status === 'quarantined' ? 'quarantined' : 'awaiting_qa');
     return {
-      reportFileId: x.id, orderId: x.tracking_id, kitId: displayKitId(x.kit_id), labTestId: x.lab_test_id, version: x.version, labStatus: x.status, scanStatus: x.scan_status,
-      privacyStatus: x.privacy_status, reportDate: x.report_date, uploadedAt: iso(x.uploaded_at), updatedAt: iso(x.updated_at), patientInitials: patientInitials(x.first_name, x.last_name),
-      state, physicianRequired: x.physician_required, consultationOffer: x.consultation_offer,
+      reportFileId: x.id, orderId: x.tracking_id, kitId: displayKitId(x.kit_id), labTestId: x.lab_test_id, lisId: x.lis_id, customerId: x.customer_code, version: x.version,
+      labStatus: x.status, scanStatus: x.scan_status, privacyStatus: x.privacy_status, reportDate: x.report_date, uploadedAt: iso(x.uploaded_at), updatedAt: iso(x.updated_at),
+      patientInitials: patientInitials(x.first_name, x.last_name), state, physicianRequired: x.physician_required, consultationOffer: x.consultation_offer,
+      physicianDecision: x.physician_decision, assignedPhysician: x.physician_email, assignedPhysicianId: x.assigned_physician_id, owner: x.owner_email,
+      ownerId: x.owner_reviewer_id, assignedToMe: x.assigned_physician_id === actor.userId || x.owner_reviewer_id === actor.userId,
+      blocked: state === 'physician_returned' && x.physician_decision !== 'approved',
       labFlags: { physicianReviewRequired: x.flag_physician_review, toxicHigh: x.flag_toxic_high },
     };
   });
   const counts: Record<string, number> = {};
-  for (const i of items) counts[i.state] = (counts[i.state] ?? 0) + 1;
-  return { items: filter.state ? items.filter((i) => i.state === filter.state) : items, counts };
+  for (const i of all) counts[i.state] = (counts[i.state] ?? 0) + 1;
+  counts.blocked = all.filter((i) => i.blocked).length;
+  counts.mine = all.filter((i) => i.assignedToMe && !['released', 'revoked', 'replaced'].includes(i.state)).length;
+  const notificationFailures = physicianOnly ? 0 : Number((await deps.db.query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM email_outbox WHERE kind = 'report_ready' AND status = 'failed'`)).rows[0]!.n);
+  const q = filter.q?.trim().toUpperCase();
+  let items = all.filter((i) => (!filter.state || i.state === filter.state) && (!filter.blocked || i.blocked) && (!filter.mine || i.assignedToMe)
+    && (!filter.physicianId || i.assignedPhysicianId === filter.physicianId)
+    && (!q || [i.kitId, i.orderId, i.lisId, i.customerId, i.labTestId].some((v) => (v ?? '').toUpperCase().includes(q))));
+  if (filter.sort === 'uploaded_asc') items = [...items].sort((a, b) => (a.uploadedAt ?? '').localeCompare(b.uploadedAt ?? ''));
+  else if (filter.sort === 'uploaded_desc') items = [...items].sort((a, b) => (b.uploadedAt ?? '').localeCompare(a.uploadedAt ?? ''));
+  const pageSize = Math.min(Math.max(filter.pageSize ?? 50, 1), 200);
+  const page = Math.max(filter.page ?? 1, 1);
+  const total = items.length;
+  return { items: items.slice((page - 1) * pageSize, page * pageSize), counts, total, page, pageSize, notificationFailures, scope: physicianOnly ? 'physician' : 'reviewer' };
 }
 
 /** Full review record for authorised reviewers (identity is needed to verify the association). */
 export async function reviewDetail(deps: Deps, actor: SessionInfo, reportFileId: string, meta: AuditMeta) {
   const ctx = await loadContext(deps.db, reportFileId);
   const db = deps.db;
+  // A physician opens only reports assigned to them, unassigned ones awaiting a physician, or ones they decided.
+  assertReviewScope(actor, ctx.review);
   const partnerRef = (await db.query<{ external_ref: string }>('SELECT external_ref FROM order_partner_refs WHERE registration_id = $1 AND superseded_at IS NULL ORDER BY id DESC LIMIT 1', [ctx.reg.id])).rows[0];
   const lis = (await db.query<{ lis_id: string }>('SELECT lis_id FROM lab_accessions WHERE sample_id = $1 AND superseded_at IS NULL ORDER BY id DESC LIMIT 1', [ctx.sample.id])).rows[0];
   const personalised = (await db.query<PersonalisedRow>('SELECT * FROM report_personalised_files WHERE report_file_id = $1 ORDER BY version DESC', [reportFileId])).rows;
@@ -185,6 +299,10 @@ export async function reviewDetail(deps: Deps, actor: SessionInfo, reportFileId:
   const age = ageParts(ctx.patient.birth, ctx.lab.report_date);
   const route = routeFor(ctx.patient.birth, ctx.lab.report_date, { physician: ctx.lab.flag_physician_review, toxicHigh: ctx.lab.flag_toxic_high });
   await audit(db, { ...meta, action: 'report.review_opened', outcome: 'success', targetType: 'report', targetId: reportFileId, fieldsAccessed: ['patient_name', 'birth', 'identifiers'] });
+  const who = async (id: string | null | undefined) => (id ? (await db.query<{ email: string }>('SELECT email FROM users WHERE id = $1', [id])).rows[0]?.email ?? null : null);
+  const rv = ctx.review;
+  const single = await singleReviewerEligibility(db, deps, ctx);
+  const problems = stateOf(ctx) === 'ready_for_release' ? await releaseProblems(db, ctx, actor.userId, single.eligible) : null;
   return {
     reportFileId, state: stateOf(ctx), current: ctx.current,
     laboratoryReport: {
@@ -202,10 +320,17 @@ export async function reviewDetail(deps: Deps, actor: SessionInfo, reportFileId:
     routing: ctx.review?.qa_at
       ? { physicianRequired: ctx.review.physician_required, reasons: ctx.review.physician_reasons, consultationOffer: ctx.review.consultation_offer, decided: true }
       : { physicianRequired: route.physicianRequired, reasons: route.reasons, consultationOffer: route.consultationOffer, decided: false },
-    review: ctx.review && {
-      qaAt: iso(ctx.review.qa_at), physicianAt: iso(ctx.review.physician_at), releasedAt: iso(ctx.review.released_at), revokedAt: iso(ctx.review.revoked_at),
-      revokeReason: ctx.review.revoke_reason, personalisedId: ctx.review.personalised_id, releasedId: ctx.review.released_id,
+    review: rv && {
+      qaAt: iso(rv.qa_at), qaBy: await who(rv.qa_by), physicianAt: iso(rv.physician_at), releasedAt: iso(rv.released_at), releasedBy: await who(rv.released_by), revokedAt: iso(rv.revoked_at),
+      revokeReason: rv.revoke_reason, personalisedId: rv.personalised_id, releasedId: rv.released_id,
+      owner: await who(rv.owner_reviewer_id), ownerId: rv.owner_reviewer_id, assignedPhysician: await who(rv.assigned_physician_id), assignedPhysicianId: rv.assigned_physician_id,
+      referralReason: rv.referral_reason, referredBy: await who(rv.referred_by), referredAt: iso(rv.referred_at),
+      physicianDecision: rv.physician_decision ?? (rv.physician_at ? 'approved' : null), physicianBy: await who(rv.physician_by), physicianReturnedAt: iso(rv.physician_returned_at),
+      physicianAcceptedAt: iso(rv.physician_accepted_at), physicianAcceptedBy: await who(rv.physician_accepted_by), releasePolicy: rv.release_policy,
+      releaseBlocked: Boolean(rv.physician_decision && rv.physician_decision !== 'approved'),
     },
+    // Release policy for this record: two people, unless every synthetic single-reviewer condition holds (fails safe).
+    releasePolicy: { policy: deps.config.releasePolicy ?? 'two_person', singleReviewerEligible: single.eligible, reasons: single.reasons, problems },
     personalised: personalised.map(personalisedView),
     history: events.map((e) => ({
       id: Number(e.id), action: e.action, from: e.from_state, to: e.to_state, reportVersion: e.report_version, reasonCode: e.reason_code, details: e.details,
@@ -221,9 +346,13 @@ export async function startReview(deps: Deps, actor: SessionInfo, reportFileId: 
     const ctx = await loadContext(tx, reportFileId, true);
     const from = expectState(ctx, ['awaiting_qa', 'correction_required']);
     if (from === 'awaiting_qa') {
-      await tx.query(`INSERT INTO report_reviews (report_file_id, sample_id, registration_id, state) VALUES ($1, $2, $3, 'under_review')`, [reportFileId, ctx.lab.sample_id, ctx.lab.registration_id]);
+      await tx.query(`INSERT INTO report_reviews (report_file_id, sample_id, registration_id, state, owner_reviewer_id) VALUES ($1, $2, $3, 'under_review', $4)`,
+        [reportFileId, ctx.lab.sample_id, ctx.lab.registration_id, actor.userId]);
     } else {
-      await tx.query(`UPDATE report_reviews SET state = 'under_review', qa_by = NULL, qa_at = NULL, physician_by = NULL, physician_at = NULL WHERE report_file_id = $1`, [reportFileId]);
+      // Reopened after a correction request: earlier QA and physician outcomes do not carry over (renewed review).
+      await tx.query(`UPDATE report_reviews SET state = 'under_review', qa_by = NULL, qa_at = NULL, physician_by = NULL, physician_at = NULL, physician_decision = NULL,
+                        physician_returned_at = NULL, physician_accepted_by = NULL, physician_accepted_at = NULL, assigned_physician_id = NULL, referral_reason = NULL,
+                        referred_by = NULL, referred_at = NULL, owner_reviewer_id = coalesce(owner_reviewer_id, $2) WHERE report_file_id = $1`, [reportFileId, actor.userId]);
     }
     await event(tx, deps, actor, { reportFileId, action: from === 'awaiting_qa' ? 'qa_started' : 'qa_reopened', from, to: 'under_review', version: ctx.lab.version, requestId: meta.requestId });
     await audit(tx, { ...meta, action: 'report.review_started', outcome: 'success', targetType: 'report', targetId: reportFileId, metadata: { from } });
@@ -231,8 +360,18 @@ export async function startReview(deps: Deps, actor: SessionInfo, reportFileId: 
   });
 }
 
-export async function approveQa(deps: Deps, actor: SessionInfo, reportFileId: string, input: { confirmKitId: string; associationVerified: boolean; privacyReviewCleared?: boolean; notes?: string }, meta: AuditMeta) {
+export type ReferralInput = { physicianId?: string; reasonCode: (typeof REFERRAL_REASONS)[number]; notes?: string };
+function checkReferral(r: ReferralInput | undefined) {
+  if (r && r.reasonCode === 'other' && !r.notes?.trim()) throw new AppError(422, 'NOTES_REQUIRED', 'Describe the reason for the referral when choosing "Other".');
+}
+async function checkPhysician(db: Queryable, physicianId: string | undefined) {
+  if (physicianId && !(await activeWithRole(db, physicianId, PHYSICIAN_ROLES))) throw new AppError(422, 'PHYSICIAN_NOT_AVAILABLE', 'Choose an active physician reviewer.');
+}
+
+export async function approveQa(deps: Deps, actor: SessionInfo, reportFileId: string, input: { confirmKitId: string; associationVerified: boolean; privacyReviewCleared?: boolean; notes?: string;
+  physicianId?: string; referral?: ReferralInput }, meta: AuditMeta) {
   if (input.associationVerified !== true) throw new AppError(422, 'ASSOCIATION_NOT_VERIFIED', 'Confirm that the report belongs to this patient, order and sample.');
+  checkReferral(input.referral);
   return withTx(deps.db, async (tx) => {
     await tx.query('SELECT 1 FROM registrations WHERE id = (SELECT registration_id FROM report_files WHERE id = $1) FOR UPDATE', [reportFileId]);
     const ctx = await loadContext(tx, reportFileId, true);
@@ -250,54 +389,148 @@ export async function approveQa(deps: Deps, actor: SessionInfo, reportFileId: st
       await event(tx, deps, actor, { reportFileId, action: 'privacy_review_cleared', from: 'under_review', to: 'under_review', version: ctx.lab.version, details: { reasonCodes: ctx.lab.findings }, requestId: meta.requestId });
     }
     const route = routeFor(ctx.patient.birth, ctx.lab.report_date, { physician: ctx.lab.flag_physician_review, toxicHigh: ctx.lab.flag_toxic_high });
-    const to = route.physicianRequired ? 'awaiting_physician' : 'awaiting_personalisation';
+    // The routing rule can only ADD a physician review; a reviewer's referral adds one too. Nothing removes a required one.
+    const physicianId = input.referral?.physicianId ?? input.physicianId;
+    await checkPhysician(tx, physicianId);
+    const toPhysician = route.physicianRequired || Boolean(input.referral);
+    const to = toPhysician ? 'awaiting_physician' : 'awaiting_personalisation';
+    const referralReason = route.physicianRequired ? 'routing_rule' : input.referral?.reasonCode ?? null;
     await tx.query(
-      `UPDATE report_reviews SET state = $2, physician_required = $3, physician_reasons = $4, consultation_offer = $5, qa_by = $6, qa_at = now() WHERE report_file_id = $1`,
-      [reportFileId, to, route.physicianRequired, route.reasons, route.consultationOffer, actor.userId]);
+      `UPDATE report_reviews SET state = $2, physician_required = $3, physician_reasons = $4, consultation_offer = $5, qa_by = $6, qa_at = now(),
+              owner_reviewer_id = coalesce(owner_reviewer_id, $6), assigned_physician_id = $7, referral_reason = $8,
+              referred_by = CASE WHEN $9 THEN $6::uuid END, referred_at = CASE WHEN $9 THEN now() END WHERE report_file_id = $1`,
+      [reportFileId, to, toPhysician, route.reasons, route.consultationOffer, actor.userId, toPhysician ? physicianId ?? null : null, referralReason, toPhysician]);
     await event(tx, deps, actor, { reportFileId, action: 'qa_approved', from: 'under_review', to, version: ctx.lab.version, notes: input.notes,
-      details: { physicianRequired: route.physicianRequired, reasons: route.reasons, consultationOffer: route.consultationOffer }, requestId: meta.requestId });
-    await audit(tx, { ...meta, action: 'report.qa_approved', outcome: 'success', targetType: 'report', targetId: reportFileId, metadata: { to, reasons: route.reasons } });
-    return { state: to, physicianRequired: route.physicianRequired, reasons: route.reasons, consultationOffer: route.consultationOffer };
+      details: { physicianRequired: toPhysician, reasons: route.reasons, consultationOffer: route.consultationOffer }, requestId: meta.requestId });
+    if (toPhysician) {
+      await event(tx, deps, actor, { reportFileId, action: 'physician_referred', from: 'under_review', to, version: ctx.lab.version, reasonCode: referralReason,
+        notes: input.referral?.notes, details: { assignedPhysician: physicianId ?? null, byRule: route.physicianRequired }, requestId: meta.requestId });
+      await notifyStaff(tx, deps, physicianId ?? null, `review_task:refer:${reportFileId}:${physicianId}:${Date.now()}`);
+    }
+    await audit(tx, { ...meta, action: 'report.qa_approved', outcome: 'success', targetType: 'report', targetId: reportFileId, metadata: { to, reasons: route.reasons, referred: Boolean(input.referral) } });
+    return { state: to, physicianRequired: toPhysician, reasons: route.reasons, consultationOffer: route.consultationOffer };
   });
 }
 
-/** QA or physician sends the report back. The laboratory replaces the file, or QA reopens the review. */
+/**
+ * A MENA reviewer sends the report back to the laboratory (correction_required): the laboratory uploads a new version,
+ * or QA reopens the review. A physician never sends a report to the laboratory directly: "corrections required" is
+ * recorded as the physician's decision and returns to LinusBio MENA, who decides the next step.
+ */
 export async function requireCorrection(deps: Deps, actor: SessionInfo, reportFileId: string, input: { reasonCode: string; notes?: string }, meta: AuditMeta) {
   if (input.reasonCode === 'other' && !input.notes?.trim()) throw new AppError(422, 'NOTES_REQUIRED', 'Describe the correction needed when choosing "Other".');
+  if (!actor.permissions.has('report.review')) {
+    if (!actor.permissions.has('report.physician_review')) throw Errors.forbidden();
+    return physicianDecide(deps, actor, reportFileId, { decision: 'corrections_required', reviewConfirmed: true, notes: input.notes, correctionCode: input.reasonCode }, meta);
+  }
   return withTx(deps.db, async (tx) => {
     await tx.query('SELECT 1 FROM registrations WHERE id = (SELECT registration_id FROM report_files WHERE id = $1) FOR UPDATE', [reportFileId]);
     const ctx = await loadContext(tx, reportFileId, true);
-    const physician = actor.permissions.has('report.physician_review') && !actor.permissions.has('report.review');
-    const from = expectState(ctx, physician ? ['awaiting_physician'] : ['under_review', 'awaiting_physician', 'awaiting_personalisation', 'ready_for_release']);
-    if (from === 'awaiting_physician' && !actor.permissions.has('report.physician_review')) throw Errors.forbidden();
+    const from = expectState(ctx, ['under_review', 'physician_returned', 'awaiting_personalisation', 'ready_for_release']);
     await tx.query(`UPDATE report_reviews SET state = 'correction_required' WHERE report_file_id = $1`, [reportFileId]);
-    await event(tx, deps, actor, { reportFileId, action: from === 'awaiting_physician' ? 'physician_returned' : 'correction_required', from, to: 'correction_required',
-      version: ctx.lab.version, reasonCode: input.reasonCode, notes: input.notes, requestId: meta.requestId });
+    await event(tx, deps, actor, { reportFileId, action: 'correction_required', from, to: 'correction_required', version: ctx.lab.version, reasonCode: input.reasonCode, notes: input.notes, requestId: meta.requestId });
     await audit(tx, { ...meta, action: 'report.correction_required', outcome: 'success', targetType: 'report', targetId: reportFileId, metadata: { from, reasonCode: input.reasonCode } });
     return { state: 'correction_required' as const };
   });
 }
 
-// ---- Physician review ----------------------------------------------------------------------------------------------
-export async function physicianApprove(deps: Deps, actor: SessionInfo, reportFileId: string, input: { consultationOffer?: boolean; reviewConfirmed: boolean; notes?: string }, meta: AuditMeta) {
+/** A MENA reviewer refers a report to a physician (after QA, or again after a physician's return). */
+export async function referToPhysician(deps: Deps, actor: SessionInfo, reportFileId: string, input: ReferralInput, meta: AuditMeta) {
+  checkReferral(input);
+  return withTx(deps.db, async (tx) => {
+    await tx.query('SELECT 1 FROM registrations WHERE id = (SELECT registration_id FROM report_files WHERE id = $1) FOR UPDATE', [reportFileId]);
+    const ctx = await loadContext(tx, reportFileId, true);
+    const from = expectState(ctx, ['awaiting_personalisation', 'ready_for_release', 'physician_returned']);
+    await checkPhysician(tx, input.physicianId);
+    await tx.query(
+      `UPDATE report_reviews SET state = 'awaiting_physician', physician_required = true, assigned_physician_id = $2, referral_reason = $3, referred_by = $4, referred_at = now(),
+              physician_decision = NULL, physician_by = NULL, physician_at = NULL, physician_returned_at = NULL, physician_accepted_by = NULL, physician_accepted_at = NULL,
+              owner_reviewer_id = coalesce(owner_reviewer_id, $4) WHERE report_file_id = $1`,
+      [reportFileId, input.physicianId ?? null, input.reasonCode, actor.userId]);
+    await event(tx, deps, actor, { reportFileId, action: 'physician_referred', from, to: 'awaiting_physician', version: ctx.lab.version, reasonCode: input.reasonCode,
+      notes: input.notes, details: { assignedPhysician: input.physicianId ?? null, byRule: false }, requestId: meta.requestId });
+    await notifyStaff(tx, deps, input.physicianId ?? null, `review_task:refer:${reportFileId}:${input.physicianId}:${Date.now()}`);
+    await audit(tx, { ...meta, action: 'report.physician_referred', outcome: 'success', targetType: 'report', targetId: reportFileId, metadata: { from, reasonCode: input.reasonCode } });
+    return { state: 'awaiting_physician' as const };
+  });
+}
+
+// ---- Physician review: the decision returns to LinusBio MENA ------------------------------------------------------
+export async function physicianDecide(deps: Deps, actor: SessionInfo, reportFileId: string,
+  input: { decision: PhysicianDecision; reviewConfirmed: boolean; consultationOffer?: boolean; notes?: string; correctionCode?: string }, meta: AuditMeta) {
   if (input.reviewConfirmed !== true) throw new AppError(422, 'REVIEW_NOT_CONFIRMED', 'Confirm that you have reviewed the report.');
+  if (input.decision !== 'approved' && !input.notes?.trim() && !input.correctionCode) throw new AppError(422, 'NOTES_REQUIRED', 'Explain the decision for LinusBio MENA.');
   return withTx(deps.db, async (tx) => {
     await tx.query('SELECT 1 FROM registrations WHERE id = (SELECT registration_id FROM report_files WHERE id = $1) FOR UPDATE', [reportFileId]);
     const ctx = await loadContext(tx, reportFileId, true);
     expectState(ctx, ['awaiting_physician']);
     const r = ctx.review!;
+    if (!physicianMayAct(actor, r)) throw Errors.forbidden();
     // The physician decides the consultation offer only where the laboratory flag was missing; otherwise the flag stands.
-    const needsDecision = r.consultation_offer === null && !r.physician_reasons.includes('under_18');
+    const needsDecision = input.decision === 'approved' && r.consultation_offer === null && !r.physician_reasons.includes('under_18');
     if (needsDecision && typeof input.consultationOffer !== 'boolean') {
       throw new AppError(422, 'CONSULTATION_DECISION_REQUIRED', 'The laboratory did not state the toxic-element flag. Record whether a doctor consultation is offered.');
     }
     const offer = needsDecision ? input.consultationOffer! : r.consultation_offer;
-    await tx.query(`UPDATE report_reviews SET state = 'awaiting_personalisation', physician_by = $2, physician_at = now(), consultation_offer = $3 WHERE report_file_id = $1`,
-      [reportFileId, actor.userId, offer]);
-    await event(tx, deps, actor, { reportFileId, action: 'physician_approved', from: 'awaiting_physician', to: 'awaiting_personalisation', version: ctx.lab.version,
-      notes: input.notes, details: { consultationOffer: offer, decidedByPhysician: needsDecision }, requestId: meta.requestId });
-    await audit(tx, { ...meta, action: 'report.physician_approved', outcome: 'success', targetType: 'report', targetId: reportFileId });
-    return { state: 'awaiting_personalisation' as const, consultationOffer: offer };
+    await tx.query(
+      `UPDATE report_reviews SET state = 'physician_returned', physician_decision = $2, physician_by = $3, physician_at = now(), physician_returned_at = now(),
+              consultation_offer = $4, physician_accepted_by = NULL, physician_accepted_at = NULL WHERE report_file_id = $1`,
+      [reportFileId, input.decision, actor.userId, offer]);
+    await event(tx, deps, actor, { reportFileId, action: 'physician_decision', from: 'awaiting_physician', to: 'physician_returned', version: ctx.lab.version,
+      reasonCode: input.correctionCode ?? null, notes: input.notes, details: { decision: input.decision, consultationOffer: offer, decidedByPhysician: needsDecision }, requestId: meta.requestId });
+    await notifyStaff(tx, deps, r.owner_reviewer_id ?? r.qa_by, `review_task:returned:${reportFileId}:${Date.now()}`);
+    await audit(tx, { ...meta, action: 'report.physician_decision', outcome: 'success', targetType: 'report', targetId: reportFileId, metadata: { decision: input.decision } });
+    return { state: 'physician_returned' as const, decision: input.decision, consultationOffer: offer };
+  });
+}
+
+/** Compatibility: the former "complete physician review" endpoint records an "approved" decision (returns to MENA). */
+export async function physicianApprove(deps: Deps, actor: SessionInfo, reportFileId: string, input: { consultationOffer?: boolean; reviewConfirmed: boolean; notes?: string }, meta: AuditMeta) {
+  return physicianDecide(deps, actor, reportFileId, { ...input, decision: 'approved' }, meta);
+}
+
+/** The MENA reviewer accepts an APPROVED physician decision; any other decision blocks release and cannot be accepted. */
+export async function acceptPhysicianDecision(deps: Deps, actor: SessionInfo, reportFileId: string, input: { notes?: string }, meta: AuditMeta) {
+  return withTx(deps.db, async (tx) => {
+    await tx.query('SELECT 1 FROM registrations WHERE id = (SELECT registration_id FROM report_files WHERE id = $1) FOR UPDATE', [reportFileId]);
+    const ctx = await loadContext(tx, reportFileId, true);
+    expectState(ctx, ['physician_returned']);
+    const r = ctx.review!;
+    if (r.physician_decision !== 'approved') {
+      await audit(tx, { ...meta, action: 'report.physician_accept_refused', outcome: 'failure', targetType: 'report', targetId: reportFileId, metadata: { decision: r.physician_decision } });
+      throw conflict('PHYSICIAN_DECISION_BLOCKS_RELEASE', 'The physician did not approve this report. Resolve the concern (refer again or request a laboratory correction).', { decision: r.physician_decision });
+    }
+    const pf = r.personalised_id ? (await tx.query<{ status: string }>('SELECT status FROM report_personalised_files WHERE id = $1', [r.personalised_id])).rows[0] : undefined;
+    const to = pf?.status === 'current' ? 'ready_for_release' : 'awaiting_personalisation';
+    await tx.query(`UPDATE report_reviews SET state = $2, physician_accepted_by = $3, physician_accepted_at = now() WHERE report_file_id = $1`, [reportFileId, to, actor.userId]);
+    await event(tx, deps, actor, { reportFileId, action: 'physician_accepted', from: 'physician_returned', to, version: ctx.lab.version, notes: input.notes, requestId: meta.requestId });
+    await audit(tx, { ...meta, action: 'report.physician_accepted', outcome: 'success', targetType: 'report', targetId: reportFileId, metadata: { to } });
+    return { state: to };
+  });
+}
+
+/**
+ * Controlled reassignment of the responsible MENA reviewer: by the current owner, or by another reviewer when the
+ * owner is no longer active or authorised (or none was recorded). The new owner must be an active MENA reviewer.
+ */
+export async function reassignReviewer(deps: Deps, actor: SessionInfo, reportFileId: string, input: { reviewerId: string; reason: string }, meta: AuditMeta) {
+  return withTx(deps.db, async (tx) => {
+    await tx.query('SELECT 1 FROM registrations WHERE id = (SELECT registration_id FROM report_files WHERE id = $1) FOR UPDATE', [reportFileId]);
+    const ctx = await loadContext(tx, reportFileId, true);
+    const from = expectState(ctx, ['under_review', 'correction_required', 'awaiting_physician', 'physician_returned', 'awaiting_personalisation', 'ready_for_release']);
+    const owner = ctx.review!.owner_reviewer_id;
+    const ownerAvailable = owner ? await activeWithRole(tx, owner, REVIEWER_ROLES) : false;
+    if (owner && owner !== actor.userId && ownerAvailable) {
+      throw new AppError(403, 'REASSIGNMENT_NOT_ALLOWED', 'Only the responsible reviewer can hand this report over while they are active.');
+    }
+    if (!(await activeWithRole(tx, input.reviewerId, REVIEWER_ROLES))) throw new AppError(422, 'REVIEWER_NOT_AVAILABLE', 'Choose an active LinusBio MENA report reviewer.');
+    if (input.reviewerId === owner) throw new AppError(422, 'REVIEWER_UNCHANGED', 'This reviewer is already responsible for the report.');
+    await tx.query('UPDATE report_reviews SET owner_reviewer_id = $2 WHERE report_file_id = $1', [reportFileId, input.reviewerId]);
+    await event(tx, deps, actor, { reportFileId, action: 'reviewer_reassigned', from, to: from, version: ctx.lab.version, notes: input.reason,
+      details: { fromReviewer: owner, toReviewer: input.reviewerId, ownerWasAvailable: ownerAvailable }, requestId: meta.requestId });
+    await notifyStaff(tx, deps, input.reviewerId, `review_task:reassigned:${reportFileId}:${input.reviewerId}:${Date.now()}`);
+    await audit(tx, { ...meta, action: 'report.reviewer_reassigned', outcome: 'success', targetType: 'report', targetId: reportFileId, metadata: { fromReviewer: owner, toReviewer: input.reviewerId } });
+    return { state: from, owner: input.reviewerId };
   });
 }
 
@@ -395,18 +628,22 @@ async function freshCode(deps: Deps, actor: SessionInfo, code: string | undefine
 }
 
 /** Every condition of the release rule; returns the list of unmet ones (codes only). */
-export async function releaseProblems(db: Queryable, ctx: Context, releaserId?: string): Promise<string[]> {
+export async function releaseProblems(db: Queryable, ctx: Context, releaserId?: string, singleReviewerAllowed = false): Promise<string[]> {
   const p: string[] = [];
   const r = ctx.review;
-  // K2 (owner decision D6): two different authorised users: the QA approver never releases the same report version.
-  if (releaserId && r?.qa_by && r.qa_by === releaserId) p.push('SAME_USER_APPROVED');
+  // K2 (owner decision D6): two different authorised users: the QA approver never releases the same report version,
+  // EXCEPT under the synthetic single-reviewer pilot policy when every record-level condition holds (fails safe).
+  if (releaserId && r?.qa_by && r.qa_by === releaserId && !singleReviewerAllowed) p.push('SAME_USER_APPROVED');
   // D10: never release a report that is not filed under the sample's permanent Kit ID (or whose sample is quarantined).
   if (!kitAssociationValid(ctx)) p.push('KIT_ASSOCIATION_INVALID');
   if (stateOf(ctx) !== 'ready_for_release') p.push('NOT_READY_FOR_RELEASE');
   if (!ctx.current || ctx.lab.status !== 'validated') p.push('LAB_FILE_NOT_VALIDATED');
   if (ctx.lab.scan_status !== 'clean') p.push('LAB_FILE_NOT_SCANNED');
   if (!r?.qa_at) p.push('QA_REVIEW_MISSING');
-  if (r?.physician_required && !r.physician_at) p.push('PHYSICIAN_REVIEW_MISSING');
+  if (r?.physician_required && !physicianApproved(r)) p.push('PHYSICIAN_REVIEW_MISSING');
+  // A negative or unresolved physician decision always blocks release; an approved one must have been accepted by MENA.
+  if (r?.physician_decision && r.physician_decision !== 'approved') p.push('PHYSICIAN_DECISION_NOT_APPROVED');
+  if (r?.physician_decision === 'approved' && !r.physician_accepted_at) p.push('PHYSICIAN_DECISION_NOT_ACCEPTED');
   if (r && r.consultation_offer === null && !r.physician_reasons.includes('under_18')) p.push('CONSULTATION_DECISION_MISSING');
   const pf = r?.personalised_id ? (await db.query<{ status: string }>('SELECT status FROM report_personalised_files WHERE id = $1', [r.personalised_id])).rows[0] : undefined;
   if (!pf || pf.status !== 'current') p.push('PERSONALISATION_MISSING');
@@ -420,7 +657,9 @@ export async function releaseProblems(db: Queryable, ctx: Context, releaserId?: 
 export async function releaseReport(deps: Deps, actor: SessionInfo, reportFileId: string, code: string | undefined, meta: AuditMeta) {
   // Milestone 6 (UX, no weakening): unmet conditions are reported BEFORE the authenticator code is checked, so a refused
   // release does not use up the code. The code is still single-use, and every condition is checked again under lock.
-  const pre = await releaseProblems(deps.db, await loadContext(deps.db, reportFileId), actor.userId);
+  const preCtx = await loadContext(deps.db, reportFileId);
+  const preSingle = await singleReviewerEligibility(deps.db, deps, preCtx);
+  const pre = await releaseProblems(deps.db, preCtx, actor.userId, preSingle.eligible);
   if (pre.length) {
     await audit(deps.db, { ...meta, action: 'report.release_refused', outcome: 'failure', targetType: 'report', targetId: reportFileId, metadata: { problems: pre, codeChecked: false } });
     throw conflict('RELEASE_NOT_ALLOWED', 'This report cannot be released yet.', { problems: pre });
@@ -430,7 +669,8 @@ export async function releaseReport(deps: Deps, actor: SessionInfo, reportFileId
     await tx.query('SELECT 1 FROM registrations WHERE id = (SELECT registration_id FROM report_files WHERE id = $1) FOR UPDATE', [reportFileId]);
     await tx.query('SELECT 1 FROM samples WHERE id = (SELECT sample_id FROM report_files WHERE id = $1) FOR UPDATE', [reportFileId]);
     const ctx = await loadContext(tx, reportFileId, true);
-    const problems = await releaseProblems(tx, ctx, actor.userId);
+    const single = await singleReviewerEligibility(tx, deps, ctx);
+    const problems = await releaseProblems(tx, ctx, actor.userId, single.eligible);
     if (problems.length) {
       await audit(tx, { ...meta, action: 'report.release_refused', outcome: 'failure', targetType: 'report', targetId: reportFileId, metadata: { problems } });
       throw conflict('RELEASE_NOT_ALLOWED', 'This report cannot be released yet.', { problems });
@@ -444,8 +684,11 @@ export async function releaseReport(deps: Deps, actor: SessionInfo, reportFileId
       await tx.query(`UPDATE report_reviews SET state = 'replaced' WHERE report_file_id = $1`, [x.report_file_id]);
       await event(tx, deps, actor, { reportFileId: x.report_file_id, action: 'replaced', from: 'released', to: 'replaced', version: x.report_version, details: { replacedBy: reportFileId }, requestId: meta.requestId });
     }
-    await tx.query(`UPDATE report_reviews SET state = 'released', released_id = $2, released_by = $3, released_at = now() WHERE report_file_id = $1`, [reportFileId, personalisedId, actor.userId]);
-    await event(tx, deps, actor, { reportFileId, action: 'released', from: 'ready_for_release', to: 'released', version: ctx.lab.version, personalisedId, requestId: meta.requestId });
+    const releasePolicy = ctx.review!.qa_by === actor.userId ? 'synthetic_single_reviewer' : 'two_person';
+    await tx.query(`UPDATE report_reviews SET state = 'released', released_id = $2, released_by = $3, released_at = now(), release_policy = $4 WHERE report_file_id = $1`,
+      [reportFileId, personalisedId, actor.userId, releasePolicy]);
+    await event(tx, deps, actor, { reportFileId, action: 'released', from: 'ready_for_release', to: 'released', version: ctx.lab.version, personalisedId,
+      details: { releasePolicy, physicianDecision: ctx.review!.physician_decision ?? (ctx.review!.physician_at ? 'approved' : null) }, requestId: meta.requestId });
     // The sample reaches "report available" only through this authorised release (never by a laboratory upload).
     if (ctx.sample.status === 'analysis_completed') {
       await tx.query(
@@ -464,8 +707,8 @@ export async function releaseReport(deps: Deps, actor: SessionInfo, reportFileId
       kind: 'report_ready', locale: ctx.reg.locale, to: ctx.reg.email, userId: ctx.reg.account_user_id, registrationId: ctx.reg.id, dedupeKey: `report_ready:${personalisedId}`,
       data: { trackingId: ctx.reg.tracking_id ?? '', link: buildLink(deps.config.appOrigin, 'reports', ctx.reg.locale) },
     });
-    await audit(tx, { ...meta, action: 'report.released', outcome: 'success', targetType: 'report', targetId: reportFileId, metadata: { personalisedId, replaced: prev.map((x) => x.report_file_id) } });
-    return { state: 'released' as const, personalisedId };
+    await audit(tx, { ...meta, action: 'report.released', outcome: 'success', targetType: 'report', targetId: reportFileId, metadata: { personalisedId, releasePolicy, replaced: prev.map((x) => x.report_file_id) } });
+    return { state: 'released' as const, personalisedId, releasePolicy };
   });
   kickOutbox(deps);
   log.info('report released', { reportFileId });
@@ -514,8 +757,9 @@ async function part(deps: Deps, f: FileRef, partIndex: number) {
 }
 
 /** Reviewer access to a laboratory or personalised file (report.read_content). Quarantined/unscanned files never open. */
-export async function reviewerFilePart(deps: Deps, reportFileId: string, kind: 'laboratory' | 'personalised', personalisedId: string | undefined, partIndex: number, meta: AuditMeta) {
+export async function reviewerFilePart(deps: Deps, actor: SessionInfo, reportFileId: string, kind: 'laboratory' | 'personalised', personalisedId: string | undefined, partIndex: number, meta: AuditMeta) {
   const ctx = await loadContext(deps.db, reportFileId);
+  assertReviewScope(actor, ctx.review);
   let f: FileRef;
   if (kind === 'laboratory') {
     if (ctx.lab.status === 'quarantined' || ctx.lab.scan_status !== 'clean' || (ctx.lab.status === 'revoked' && ctx.lab.revoke_reason === 'virus_found')) {
@@ -532,7 +776,7 @@ export async function reviewerFilePart(deps: Deps, reportFileId: string, kind: '
 }
 
 // ---- Customer ------------------------------------------------------------------------------------------------------
-export type CustomerStage = 'laboratory' | 'analysis_completed' | 'uploaded' | 'under_review' | 'awaiting_physician' | 'ready' | 'released';
+export type CustomerStage = 'laboratory' | 'analysis_completed' | 'in_review' | 'released';
 
 /** Customer-facing report stage of an order (never shows unreleased, quarantined or revoked reports as available). */
 export async function customerReportStage(db: Queryable, registrationId: string): Promise<CustomerStage | null> {
@@ -543,12 +787,9 @@ export async function customerReportStage(db: Queryable, registrationId: string)
   const cur = (await db.query<{ state: string | null }>(
     `SELECT rv.state FROM report_files rf LEFT JOIN report_reviews rv ON rv.report_file_id = rf.id
       WHERE rf.sample_id = $1 AND rf.status IN ('quarantined', 'pending_review', 'validated') ORDER BY rf.version DESC LIMIT 1`, [s.id])).rows[0];
-  if (cur) {
-    if (!cur.state) return 'uploaded';
-    if (cur.state === 'awaiting_physician') return 'awaiting_physician';
-    if (cur.state === 'ready_for_release') return 'ready';
-    return 'under_review';
-  }
+  // Owner decision (7 Dec 2026): internal stages (QA, physician referral, awaiting release, corrections) are shown to the
+  // customer as one neutral "Report in review" stage; staff keep the detailed states.
+  if (cur) return 'in_review';
   if (s.status === 'analysis_completed' || s.status === 'report_available') return 'analysis_completed';
   return ['received_by_laboratory', 'analysis_in_progress'].includes(s.status) ? 'laboratory' : null;
 }

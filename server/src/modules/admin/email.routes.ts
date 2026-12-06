@@ -13,7 +13,7 @@ import { dateParam, idParam, maskEmail, scrubEmails, uuid } from './common.ts';
 // Every template kind (mail/templates.ts), so the monitor can filter any e-mail the system sends.
 export const KINDS = ['verify_email', 'account_exists', 'reset_password', 'password_changed', 'account_setup',
   'registration_confirmation', 'registration_qr_resend', 'registration_branch_changed',
-  'sample_received', 'report_available', 'report_ready', 'recollection_required'] as const;
+  'sample_received', 'report_available', 'report_ready', 'recollection_required', 'review_task'] as const;
 
 /**
  * Kinds whose content is rebuilt from the database at send time. Other kinds carry a one-time

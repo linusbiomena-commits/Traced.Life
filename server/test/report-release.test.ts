@@ -152,7 +152,7 @@ describe('adult report: QA → personalisation → release → My Reports', () =
     expect(rep.status).toBe('validated');
     expect(await outbox('report_ready', o.registration.id)).toBe(0);
     expect(await outbox('report_available', o.registration.id)).toBe(0);
-    expect((await o.c.get(`/me/registrations/${o.registration.id}/progress`)).body.progress.report).toBe('uploaded');
+    expect((await o.c.get(`/me/registrations/${o.registration.id}/progress`)).body.progress.report).toBe('in_review');
 
     // Queue: awaiting QA, initials only.
     const q = await reviewer.c.get('/admin/report-review?state=awaiting_qa');
@@ -178,7 +178,7 @@ describe('adult report: QA → personalisation → release → My Reports', () =
     expect((await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.kitId, associationVerified: false })).status).toBe(422);
     const ok = await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.kitId, associationVerified: true, notes: 'Synthetic QA note' });
     expect(ok.body).toMatchObject({ state: 'awaiting_personalisation', physicianRequired: false, consultationOffer: false });
-    expect((await o.c.get(`/me/registrations/${o.registration.id}/progress`)).body.progress.report).toBe('under_review');
+    expect((await o.c.get(`/me/registrations/${o.registration.id}/progress`)).body.progress.report).toBe('in_review');
 
     // Personalisation: every confirmation is required; the final PDF may (must) carry the name.
     expect((await personalise(reviewer.c, rep.id, makePdf(), { ...CONFIRM, arabicSummaryHumanReviewed: false })).body.error.code).toBe('CONFIRMATIONS_REQUIRED');
@@ -186,9 +186,9 @@ describe('adult report: QA → personalisation → release → My Reports', () =
     const p = await personalise(reviewer.c, rep.id, finalPdf);
     expect(p.status, JSON.stringify(p.body)).toBe(201);
     expect(p.body).toMatchObject({ state: 'ready_for_release', personalised: { version: 1 } });
-    expect((await o.c.get(`/me/registrations/${o.registration.id}/progress`)).body.progress.report).toBe('ready');
+    expect((await o.c.get(`/me/registrations/${o.registration.id}/progress`)).body.progress.report).toBe('in_review');
     // Still not visible to the customer.
-    expect((await o.c.get('/me/reports')).body.items[0]).toMatchObject({ stage: 'ready', report: null });
+    expect((await o.c.get('/me/reports')).body.items[0]).toMatchObject({ stage: 'in_review', report: null });
     expect((await o.c.get(`/me/reports/${p.body.personalised.id}/file`)).status).toBe(404);
 
     // Release: fresh authenticator code required.
@@ -249,7 +249,7 @@ describe('physician routing', () => {
     await reviewer.c.post(`/admin/report-review/${rep.id}/start`);
     const a = await reviewer.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.kitId, associationVerified: true });
     expect(a.body).toMatchObject({ state: 'awaiting_physician', physicianRequired: true, reasons: ['under_18'] });
-    expect((await o.c.get(`/me/registrations/${o.registration.id}/progress`)).body.progress.report).toBe('awaiting_physician');
+    expect((await o.c.get(`/me/registrations/${o.registration.id}/progress`)).body.progress.report).toBe('in_review');
     expect((await reviewer.c.post(`/admin/report-review/${rep.id}/physician-approve`, { reviewConfirmed: true })).status).toBe(403);
     // Personalisation is refused before the physician review.
     expect((await personalise(reviewer.c, rep.id, makePdf())).body.error.code).toBe('REVIEW_STATE_INVALID');
@@ -257,7 +257,11 @@ describe('physician routing', () => {
     expect((await physician.c.get('/admin/report-review?state=awaiting_physician')).body.items.some((i: { reportFileId: string }) => i.reportFileId === rep.id)).toBe(true);
     expect((await admin.c.get('/admin/report-review')).status).toBe(403);
     expect((await physician.c.post(`/admin/report-review/${rep.id}/physician-approve`, { reviewConfirmed: false })).status).toBe(422);
-    expect((await physician.c.post(`/admin/report-review/${rep.id}/physician-approve`, { reviewConfirmed: true, notes: 'Synthetic paediatric review' })).body.state).toBe('awaiting_personalisation');
+    expect((await physician.c.post(`/admin/report-review/${rep.id}/physician-approve`, { reviewConfirmed: true, notes: 'Synthetic paediatric review' })).body.state).toBe('physician_returned');
+    // The physician never releases or routes onward: LinusBio MENA accepts the approved decision.
+    expect((await personalise(reviewer.c, rep.id, makePdf())).body.error.code).toBe('REVIEW_STATE_INVALID');
+    expect((await physician.c.post(`/admin/report-review/${rep.id}/physician-accept`, {})).status).toBe(403);
+    expect((await reviewer.c.post(`/admin/report-review/${rep.id}/physician-accept`, {})).body.state).toBe('awaiting_personalisation');
     expect((await personalise(reviewer.c, rep.id, makePdf({ pages: [{ text: 'Final report Layla Harbi' }] }))).status).toBe(201);
     const rel = await releaser();
     expect((await rel.c.post(`/admin/report-review/${rep.id}/release`, { code: rel.code })).status).toBe(200);
@@ -277,7 +281,8 @@ describe('physician routing', () => {
     expect((await reviewer.c.post(`/admin/report-review/${rep2.id}/approve`, { confirmKitId: o2.sample.kitId, associationVerified: true })).body)
       .toMatchObject({ state: 'awaiting_physician', reasons: ['lab_flag_missing', 'toxic_flag_missing'], consultationOffer: null });
     expect((await physician.c.post(`/admin/report-review/${rep2.id}/physician-approve`, { reviewConfirmed: true })).body.error.code).toBe('CONSULTATION_DECISION_REQUIRED');
-    expect((await physician.c.post(`/admin/report-review/${rep2.id}/physician-approve`, { reviewConfirmed: true, consultationOffer: true })).body).toMatchObject({ consultationOffer: true });
+    expect((await physician.c.post(`/admin/report-review/${rep2.id}/physician-approve`, { reviewConfirmed: true, consultationOffer: true })).body).toMatchObject({ consultationOffer: true, state: 'physician_returned' });
+    expect((await reviewer.c.post(`/admin/report-review/${rep2.id}/physician-accept`, {})).body.state).toBe('awaiting_personalisation');
     await personalise(reviewer.c, rep2.id, makePdf());
     const rel = await releaser();
     expect((await rel.c.post(`/admin/report-review/${rep2.id}/release`, { code: rel.code })).status).toBe(200);
@@ -470,6 +475,158 @@ describe('sensitive report actions for accounts WITHOUT two-step: password confi
     const pv = await t.staff(['partner_report_viewer']);
     await reauth(pv.c, 'report.release');
     expect((await pv.c.post(`/admin/report-review/${rep.id}/release`, {})).status).toBe(403);
+  });
+});
+
+describe('revised workflow: referral, physician decisions return to MENA, reassignment, release policy (7 Dec 2026)', () => {
+  // Test database only: this file creates many synthetic orders; per-user hourly buckets are shared across its tests (as in milestone4).
+  afterAll(async () => { await t.db.query('DELETE FROM rate_limits'); });
+  /** An adult report taken through QA by `qa` (no routing rule), optionally with a referral. */
+  async function qaApproved(qa: Staff, referral?: Record<string, unknown>, who = adult('Salma', 'Yami', 38)) {
+    const o = await analysed(who);
+    const rep = await labUpload(o.sample, makePdf(), { physicianReviewRequired: false, toxicHigh: false });
+    await qa.c.post(`/admin/report-review/${rep.id}/start`);
+    const a = await qa.c.post(`/admin/report-review/${rep.id}/approve`, { confirmKitId: o.sample.kitId, associationVerified: true, ...(referral ? { referral } : {}) });
+    expect(a.status, JSON.stringify(a.body)).toBe(200);
+    return { o, rep, a };
+  }
+
+  it('a reviewer refers an adult report to a named active physician; only that physician sees and decides it; the physician is notified', async () => {
+    const ph2 = await t.mfaStaff(['physician_reviewer']);
+    const staff = await reviewer.c.get('/admin/report-review/staff/physicians');
+    expect(staff.body.items.some((s: { id: string }) => s.id === physician.userId)).toBe(true);
+    expect((await physician.c.get('/admin/report-review/staff/physicians')).status).toBe(403);
+    // Validation: "other" needs remarks; a non-physician cannot be chosen.
+    const o0 = await analysed(adult('Dana', 'Yami', 33));
+    const r0 = await labUpload(o0.sample, makePdf(), { physicianReviewRequired: false, toxicHigh: false });
+    await reviewer.c.post(`/admin/report-review/${r0.id}/start`);
+    expect((await reviewer.c.post(`/admin/report-review/${r0.id}/approve`, { confirmKitId: o0.sample.kitId, associationVerified: true, referral: { reasonCode: 'other' } })).body.error.code).toBe('NOTES_REQUIRED');
+    expect((await reviewer.c.post(`/admin/report-review/${r0.id}/approve`, { confirmKitId: o0.sample.kitId, associationVerified: true, referral: { reasonCode: 'clinical_assessment', physicianId: admin.userId } })).body.error.code).toBe('PHYSICIAN_NOT_AVAILABLE');
+
+    const { o, rep, a } = await qaApproved(reviewer, { reasonCode: 'clinical_assessment', physicianId: physician.userId, notes: 'Synthetic referral remark' });
+    expect(a.body).toMatchObject({ state: 'awaiting_physician', physicianRequired: true });
+    expect((await t.db.query(`SELECT 1 FROM email_outbox WHERE kind = 'review_task' AND user_id = $1`, [physician.userId])).rowCount).toBeGreaterThanOrEqual(1);
+    // Scope: the assigned physician sees it; another physician neither lists nor opens it, nor can decide.
+    expect((await physician.c.get('/admin/report-review')).body.items.some((i: { reportFileId: string }) => i.reportFileId === rep.id)).toBe(true);
+    const other = await ph2.c.get('/admin/report-review');
+    expect(other.body.scope).toBe('physician');
+    expect(other.body.items.some((i: { reportFileId: string }) => i.reportFileId === rep.id)).toBe(false);
+    expect((await ph2.c.get(`/admin/report-review/${rep.id}`)).status).toBe(404);
+    // A report never referred to a physician is outside every physician's scope.
+    const { rep: plain } = await qaApproved(reviewer, undefined, adult('Mona', 'Yami', 41));
+    expect((await physician.c.get(`/admin/report-review/${plain.id}`)).status).toBe(404);
+    expect((await physician.c.get(`/admin/report-review/${plain.id}/files/laboratory?part=0`)).status).toBe(404);
+    expect((await ph2.c.get(`/admin/report-review/${rep.id}/files/laboratory?part=0`)).status).toBe(404);
+    expect((await physician.c.get(`/admin/report-review/${rep.id}/files/laboratory?part=0`)).status).toBe(200);
+    expect((await ph2.c.post(`/admin/report-review/${rep.id}/physician-decision`, { decision: 'approved', reviewConfirmed: true })).status).toBe(403);
+    // Customer sees only the neutral stage.
+    expect((await o.c.get(`/me/registrations/${o.registration.id}/progress`)).body.progress.report).toBe('in_review');
+    // Approved → returned to MENA → accepted → personalised → released by a second person.
+    expect((await physician.c.post(`/admin/report-review/${rep.id}/physician-decision`, { decision: 'approved', reviewConfirmed: true })).body.state).toBe('physician_returned');
+    const d = (await reviewer.c.get(`/admin/report-review/${rep.id}`)).body.review;
+    expect(d.review).toMatchObject({ physicianDecision: 'approved', referralReason: 'clinical_assessment', releaseBlocked: false });
+    expect((await reviewer.c.post(`/admin/report-review/${rep.id}/physician-accept`, {})).body.state).toBe('awaiting_personalisation');
+    expect((await personalise(reviewer.c, rep.id, makePdf({ pages: [{ text: 'Final' }] }))).status).toBe(201);
+    const rel = await releaser();
+    const done = await rel.c.post(`/admin/report-review/${rep.id}/release`, { code: rel.code });
+    expect(done.body).toMatchObject({ state: 'released', releasePolicy: 'two_person' });
+  });
+
+  it('a negative physician decision blocks release and cannot be accepted; MENA refers again or returns it to the laboratory', async () => {
+    for (const decision of ['further_investigation', 'corrections_required', 'not_approved'] as const) {
+      const { rep } = await qaApproved(reviewer, { reasonCode: 'laboratory_flag_query', physicianId: physician.userId });
+      expect((await physician.c.post(`/admin/report-review/${rep.id}/physician-decision`, { decision, reviewConfirmed: true })).body.error.code).toBe('NOTES_REQUIRED');
+      expect((await physician.c.post(`/admin/report-review/${rep.id}/physician-decision`, { decision, reviewConfirmed: true, notes: 'Synthetic concern' })).body.state).toBe('physician_returned');
+      const q = await reviewer.c.get('/admin/report-review?blocked=true');
+      expect(q.body.items.some((i: { reportFileId: string; blocked: boolean }) => i.reportFileId === rep.id && i.blocked)).toBe(true);
+      const acc = await reviewer.c.post(`/admin/report-review/${rep.id}/physician-accept`, {});
+      expect(acc.status).toBe(409);
+      expect(acc.body.error.code).toBe('PHYSICIAN_DECISION_BLOCKS_RELEASE');
+      expect((await personalise(reviewer.c, rep.id, makePdf())).body.error.code).toBe('REVIEW_STATE_INVALID');
+      const rel = await releaser();
+      expect((await rel.c.post(`/admin/report-review/${rep.id}/release`, { code: rel.code })).status).toBe(409);
+      if (decision === 'not_approved') {
+        expect((await reviewer.c.post(`/admin/report-review/${rep.id}/correction`, { reasonCode: 'laboratory_flags', notes: 'Return to the laboratory' })).body.state).toBe('correction_required');
+      } else {
+        // Referred again (to any physician): the earlier decision no longer counts.
+        expect((await reviewer.c.post(`/admin/report-review/${rep.id}/refer`, { reasonCode: 'further_investigation_follow_up', notes: 'Second opinion' })).body.state).toBe('awaiting_physician');
+        const rv = (await t.db.query('SELECT physician_decision, assigned_physician_id FROM report_reviews WHERE report_file_id = $1', [rep.id])).rows[0];
+        expect(rv).toEqual({ physician_decision: null, assigned_physician_id: null });
+      }
+    }
+  });
+
+  it('a physician requesting corrections never sends the report to the laboratory directly', async () => {
+    const { rep } = await qaApproved(reviewer, { reasonCode: 'clinical_assessment', physicianId: physician.userId });
+    expect((await physician.c.post(`/admin/report-review/${rep.id}/correction`, { reasonCode: 'missing_information', notes: 'Synthetic missing page' })).body.state).toBe('physician_returned');
+    expect((await t.db.query('SELECT state, physician_decision FROM report_reviews WHERE report_file_id = $1', [rep.id])).rows[0]).toEqual({ state: 'physician_returned', physician_decision: 'corrections_required' });
+  });
+
+  it('controlled reassignment: only the responsible reviewer hands over while active; the new owner must be an active reviewer', async () => {
+    const owner = await t.mfaStaff(['report_reviewer']);
+    const other = await t.mfaStaff(['report_reviewer']);
+    const { rep } = await qaApproved(owner);
+    expect((await other.c.post(`/admin/report-review/${rep.id}/reassign`, { reviewerId: other.userId, reason: 'Taking over' })).body.error.code).toBe('REASSIGNMENT_NOT_ALLOWED');
+    expect((await owner.c.post(`/admin/report-review/${rep.id}/reassign`, { reviewerId: physician.userId, reason: 'Wrong role' })).body.error.code).toBe('REVIEWER_NOT_AVAILABLE');
+    expect((await owner.c.post(`/admin/report-review/${rep.id}/reassign`, { reviewerId: other.userId, reason: 'Leave cover' })).body.owner).toBe(other.userId);
+    expect((await owner.c.get('/admin/report-review?mine=true')).body.items.some((i: { reportFileId: string }) => i.reportFileId === rep.id)).toBe(false);
+    expect((await other.c.get('/admin/report-review?mine=true')).body.items.some((i: { reportFileId: string }) => i.reportFileId === rep.id)).toBe(true);
+    // The owner leaves: another active reviewer may take over.
+    await t.db.query(`UPDATE users SET status = 'deactivated' WHERE id = $1`, [other.userId]);
+    expect((await owner.c.post(`/admin/report-review/${rep.id}/reassign`, { reviewerId: owner.userId, reason: 'Owner deactivated' })).body.owner).toBe(owner.userId);
+  });
+
+  it('queue filters, search and pagination stay within the authorised scope', async () => {
+    const { o, rep } = await qaApproved(reviewer);
+    const byKit = await reviewer.c.get(`/admin/report-review?q=${encodeURIComponent(o.sample.kitId)}`);
+    expect(byKit.body.items.map((i: { reportFileId: string }) => i.reportFileId)).toEqual([rep.id]);
+    const page = await reviewer.c.get('/admin/report-review?pageSize=5&page=1&sort=uploaded_asc');
+    expect(page.body).toMatchObject({ page: 1, pageSize: 5, scope: 'reviewer' });
+    expect(page.body.items.length).toBeLessThanOrEqual(5);
+    expect(page.body.total).toBeGreaterThan(5);
+    expect(typeof page.body.notificationFailures).toBe('number');
+    expect((await reviewer.c.get('/admin/report-review?blocked=maybe')).status).toBe(422);
+  });
+
+  it('synthetic single-reviewer release: off by default; on only when every record condition holds; otherwise two people (fails safe)', async () => {
+    const before = t.config.releasePolicy;
+    try {
+      // Policy off (default): the QA approver cannot release.
+      const qa = await releaser();
+      const { rep } = await qaApproved(qa);
+      expect((await personalise(qa.c, rep.id, makePdf({ pages: [{ text: 'Final' }] }))).status).toBe(201);
+      expect((await qa.c.get(`/admin/report-review/${rep.id}`)).body.review.releasePolicy).toMatchObject({ policy: 'two_person', singleReviewerEligible: false, reasons: ['POLICY_TWO_PERSON'] });
+      expect((await qa.c.post(`/admin/report-review/${rep.id}/release`, { code: qa.code })).body.error.details.problems).toEqual(['SAME_USER_APPROVED']);
+
+      // Policy on, synthetic record (reserved test domain + simulated identity check, version 1): one reviewer may release.
+      t.config.releasePolicy = 'synthetic_single_reviewer';
+      const d = (await qa.c.get(`/admin/report-review/${rep.id}`)).body.review.releasePolicy;
+      expect(d).toMatchObject({ policy: 'synthetic_single_reviewer', singleReviewerEligible: true, reasons: [], problems: [] });
+      const ok = await qa.c.post(`/admin/report-review/${rep.id}/release`, { code: qa.code });
+      expect(ok.body, JSON.stringify(ok.body)).toMatchObject({ state: 'released', releasePolicy: 'synthetic_single_reviewer' });
+      expect((await t.db.query('SELECT release_policy FROM report_reviews WHERE report_file_id = $1', [rep.id])).rows[0].release_policy).toBe('synthetic_single_reviewer');
+      // The recorded policy is immutable evidence.
+      await expect(t.db.query(`UPDATE report_reviews SET release_policy = 'two_person' WHERE report_file_id = $1`, [rep.id])).rejects.toThrow(/immutable/);
+
+      // Policy on, but the record has no simulated identity check: fails safe to two people.
+      const qa2 = await releaser();
+      const { o: o2, rep: rep2 } = await qaApproved(qa2);
+      // A later, non-simulated identity check (records are append-only) makes the record ineligible.
+      await t.db.query(`INSERT INTO identity_verifications (collection_session_id, registration_id, patient_id, method, status, patient_version_at, document_type)
+        SELECT collection_session_id, registration_id, patient_id, 'supervised_document_check', 'verified', patient_version_at, 'national_id' FROM identity_verifications
+         WHERE registration_id = $1 ORDER BY id DESC LIMIT 1`, [o2.registration.id]);
+      const reasons = (await qa2.c.get(`/admin/report-review/${rep2.id}`)).body.review.releasePolicy.reasons;
+      expect(reasons).toContain('IDENTITY_NOT_SYNTHETIC');
+      expect((await personalise(qa2.c, rep2.id, makePdf({ pages: [{ text: 'Final' }] }))).status).toBe(201);
+      const r2 = await qa2.c.post(`/admin/report-review/${rep2.id}/release`, { code: qa2.code });
+      expect(r2.status).toBe(409);
+      expect(r2.body.error.details.problems).toEqual(['SAME_USER_APPROVED']);
+      // A second person still releases normally (the two-person path is outside the policy).
+      const other = await releaser();
+      expect((await other.c.post(`/admin/report-review/${rep2.id}/release`, { code: other.code })).body).toMatchObject({ state: 'released', releasePolicy: 'two_person' });
+    } finally {
+      t.config.releasePolicy = before;
+    }
   });
 });
 

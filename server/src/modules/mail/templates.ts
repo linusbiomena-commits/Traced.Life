@@ -7,7 +7,7 @@ export type Locale = 'en' | 'ar';
 export type TemplateName =
   | 'verify_email' | 'account_exists' | 'reset_password' | 'password_changed' | 'account_setup'
   | 'registration_confirmation' | 'registration_qr_resend' | 'registration_branch_changed'
-  | 'sample_received' | 'report_available' | 'recollection_required' | 'report_ready';
+  | 'sample_received' | 'report_available' | 'recollection_required' | 'report_ready' | 'review_task';
 
 export const SUPPORT_EMAIL = 'info@tracedmena.life';
 export const SUPPORT_PHONE = '+966 55 141 5599';
@@ -144,6 +144,15 @@ const COPY: Record<TemplateName, (locale: Locale, d: Record<string, string>) => 
     : { subject: 'Your TRACED Report Is Ready', preheader: 'Sign in to your account to view your report.', heading: 'Your report is ready',
         blocks: [{ kind: 'p', text: 'The TRACED report for your order is ready. Sign in to your account and open My Reports to view or download it securely.' }, { kind: 'tracking', label: 'Order ID', value: d.trackingId ?? '' },
           { kind: 'p', text: 'For your privacy, we never send the report or its results by email.' }], action: 'View My Reports' },
+  // Revised report workflow: internal notice to a MENA reviewer or physician. Generic text and a link to the staff
+  // portal only: no patient, order, kit, laboratory or clinical information.
+  review_task: (l) => l === 'ar'
+    ? { subject: 'تقرير بانتظار مراجعتك في ترايسد', preheader: 'سجّل الدخول إلى بوابة الموظفين لعرض المهمة.', heading: 'تقرير بانتظار مراجعتك',
+        blocks: [{ kind: 'p', text: 'هناك تقرير ينتظر إجراءً منك في قائمة مراجعة التقارير. سجّل الدخول إلى بوابة ترايسد لعرضه.' },
+          { kind: 'p', text: 'لا تتضمن هذه الرسالة أي بيانات عن المريض أو التقرير.' }], action: 'فتح مراجعة التقارير' }
+    : { subject: 'A TRACED report is waiting for your review', preheader: 'Sign in to the staff portal to see the task.', heading: 'A report is waiting for you',
+        blocks: [{ kind: 'p', text: 'A report needs your action in the report review queue. Sign in to the TRACED staff portal to open it.' },
+          { kind: 'p', text: 'This message contains no patient or report information.' }], action: 'Open report review' },
   recollection_required: (l, d) => l === 'ar'
     ? { subject: `مطلوب جمع عينة جديدة – ${d.trackingId ?? ''}`, preheader: 'أرسلنا لك رمز QR جديدًا.', heading: 'مطلوب جمع عينة جديدة', blocks: [{ kind: 'p', text: 'نحتاج إلى جمع عينة جديدة لتسجيلك. أرسلنا لك رمز QR جديدًا في رسالة منفصلة؛ يرجى إحضاره إلى فرع جمع العينة. رقم التتبع لم يتغير.' }, { kind: 'tracking', label: 'رقم التتبع', value: d.trackingId ?? '' }], action: 'عرض التسجيل' }
     : { subject: `A new sample is needed – ${d.trackingId ?? ''}`, preheader: 'We have sent you a new QR code.', heading: 'A new sample is needed', blocks: [{ kind: 'p', text: 'We need to collect a new sample for your registration. We have sent you a new QR code in a separate email; please bring it to your collection branch. Your tracking ID is unchanged.' }, { kind: 'tracking', label: 'Tracking ID', value: d.trackingId ?? '' }], action: 'View registration' },

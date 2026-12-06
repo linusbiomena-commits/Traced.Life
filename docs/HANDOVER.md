@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-12-07 ~00:30 Riyadh. Pilot backend `traced-api:8ff5429`, website `dpl_39ZueGGXo6gX3S5JV8p1FtpoMvhH`, `traced_preview` 0001–0031, production 0001–0011 untouched. **Two-step verification is optional for every role (deployed); accounts without two-step confirm their password for the five sensitive actions (deployed, action-bound).** Image `traced-api:4966762` built on the pilot (housekeeping CLI + wording), API not switched. Next: see "Exact next action".
+**Last updated:** 2026-12-07 ~01:00 Riyadh. Pilot backend `traced-api:4966762`, website `dpl_EETxaYWNXeTqcmr33SkLua9bQ3LC`, `traced_preview` 0001–0031, production 0001–0011 untouched. Two-step optional for every role; password confirmation for the five sensitive actions (deployed). **Revised report workflow (migration 0032) built and tested locally; deployment in progress (see "Exact next action").**
 
 | Item | State |
 |---|---|
@@ -56,6 +56,13 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**7 Dec ~01:00 Riyadh: revised report workflow built (migration 0032), local tests green; deployment next.**
+
+- **Deployed earlier tonight `4966762`** (housekeeping CLI + wording): backup + isolated restore first, `vm_28` 21/21 with automatic run-account retirement. Vercel `dpl_EETxaYWNXeTqcmr33SkLua9bQ3LC`.
+- **Built (`docs/phase-9/report-workflow-v2.md`):** physician decisions return to LinusBio MENA (`physician_returned`) and need acceptance; non-approved decisions block release; referral to a named active physician with reason/remarks; physician scope enforced on dashboard, record and file reading; responsible reviewer + controlled reassignment; `review_task` staff e-mail; dashboard cards/tabs/search/filters/sort/pagination; record page actions (refer, return to laboratory, physician decision, MENA decision, release summary); customer neutral stages; pilot-only synthetic single-reviewer policy (`PILOT_RELEASE_POLICY`, `vm_67`), fails safe, recorded immutably.
+- **Deploy order:** `vm_22` backup → `vm_41` restore check → `vm_02 <vault> <ref> traced_preview` (0032) → `vm_23 <ref>` → optional `vm_67 synthetic_single_reviewer` → Vercel → `vm_13`, `vm_28`, `vm_64` (mind the sign-in rate-limit window).
+- **Open:** owner browser UAT of the new reviewer/physician screens (owner signs in); pending owner decisions on account classification (kept privately); Phase 4 design tokens (colour audit session).
+
 **7 Dec ~00:30 Riyadh: sensitive-action password confirmation LIVE on the pilot and verified; synthetic-account housekeeping prepared.**
 
 - **Deployed `8ff5429`** (owner-approved): password confirmation for release, review revoke, lab report revoke, personal-data export and two-step reset on accounts without two-step, **bound to one named action** (a confirmation given for one action is refused for another and is not consumed by the refusal). Migrations 0030 (`reauth_at`) and 0031 (`reauth_action`), additive. Vercel `dpl_39ZueGGXo6gX3S5JV8p1FtpoMvhH`. Backup + isolated restore before deployment (audit chain intact). Rollback: `vm_23 a157623` + Vercel `dpl_5ih8W4F8X2HnjQHYQb3S4J2uhvRa` (columns additive).

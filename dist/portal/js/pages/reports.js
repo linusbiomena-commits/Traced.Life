@@ -7,7 +7,7 @@ import { alertBox, errorMessage, loading, pageHeading } from '../core/ui.js';
 // Phase 9 Milestone 5: My Reports. Own orders only (self and the dependents this account registered); a report can
 // be opened only after LinusBio MENA has reviewed and released it. Files open through the authenticated API in
 // parts; there is no public or permanent link.
-const STAGES = ['laboratory', 'analysis_completed', 'uploaded', 'under_review', 'awaiting_physician', 'ready', 'released'];
+const STAGES = ['laboratory', 'analysis_completed', 'in_review', 'released'];
 
 export default async function render({ app }) {
   const host = h('div', {}, loading());

@@ -425,7 +425,8 @@ async function main() {
   const qa = await reviewer.c.post(`/admin/report-review/${rep?.id}/approve`, { confirmKitId: sampleRow?.kitId, associationVerified: true, notes: 'journey QA' });
   ok('M5 QA approved; child routed to physician review', qa.body?.state === 'awaiting_physician' && (qa.body?.reasons ?? []).includes('under_18'), JSON.stringify(qa.body?.reasons ?? qa.body));
   ok('M5 reviewer cannot complete the physician review', (await reviewer.c.post(`/admin/report-review/${rep?.id}/physician-approve`, { reviewConfirmed: true })).status === 403);
-  ok('M5 physician review completed', (await physician.c.post(`/admin/report-review/${rep?.id}/physician-approve`, { reviewConfirmed: true, notes: 'journey physician' })).body?.state === 'awaiting_personalisation');
+  ok('M5 physician decision returned to LinusBio MENA', (await physician.c.post(`/admin/report-review/${rep?.id}/physician-decision`, { decision: 'approved', reviewConfirmed: true, notes: 'journey physician' })).body?.state === 'physician_returned');
+  ok('M5 MENA accepted the approved physician decision', (await reviewer.c.post(`/admin/report-review/${rep?.id}/physician-accept`, {})).body?.state === 'awaiting_personalisation');
   const finalPdf = journeyPdf(`TRACED SYNTHETIC FINAL REPORT ${RUN} Preview Child approved cover LBM-TRC-RPT-COV v1.0`);
   const fsha = createHash('sha256').update(finalPdf).digest('hex');
   const ps = await reviewer.c.post(`/admin/report-review/${rep?.id}/personalised`, { fileName: 'final-report.pdf', sizeBytes: finalPdf.length, sha256: fsha, coverTemplate: 'LBM-TRC-RPT-COV v1.0',
@@ -566,7 +567,8 @@ async function main() {
   ok('S2 corrected laboratory version uploaded and scanned', rv2?.status === 'validated' && rv2?.scanStatus === 'clean');
   await reviewer.c.post(`/admin/report-review/${rv2?.id}/start`);
   const rqa2 = await reviewer.c.post(`/admin/report-review/${rv2?.id}/approve`, { confirmKitId: sampleRow?.kitId, associationVerified: true, notes: 'journey QA v2' });
-  const rph2 = await physician.c.post(`/admin/report-review/${rv2?.id}/physician-approve`, { reviewConfirmed: true, notes: 'journey physician v2' });
+  await physician.c.post(`/admin/report-review/${rv2?.id}/physician-approve`, { reviewConfirmed: true, notes: 'journey physician v2' });
+  const rph2 = await reviewer.c.post(`/admin/report-review/${rv2?.id}/physician-accept`, {});
   const rfin2 = journeyPdf(`TRACED SYNTHETIC FINAL REPORT ${RUN} version 2`);
   const rps2 = await reviewer.c.post(`/admin/report-review/${rv2?.id}/personalised`, { fileName: 'final-report-v2.pdf', sizeBytes: rfin2.length, sha256: createHash('sha256').update(rfin2).digest('hex'), coverTemplate: 'LBM-TRC-RPT-COV v1.0',
     confirmations: { patientNameVerified: true, identifiersVerified: true, arabicSummaryHumanReviewed: true, approvedTemplateUsed: true } });
