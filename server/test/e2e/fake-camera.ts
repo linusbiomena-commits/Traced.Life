@@ -12,7 +12,10 @@ export const FAKE_CAMERA_FILE = 'test-results/fake-camera.y4m';
 const W = 640;
 const H = 480;
 
-function toY4m(rgba: (x: number, y: number) => [number, number, number], frames = 6): Buffer {
+type Rgb = [number, number, number];
+
+/** Encodes one 4:2:0 frame from a pixel function. */
+function yuvFrame(rgba: (x: number, y: number) => Rgb): Buffer {
   const y = Buffer.alloc(W * H);
   const u = Buffer.alloc((W / 2) * (H / 2));
   const v = Buffer.alloc((W / 2) * (H / 2));
@@ -27,27 +30,42 @@ function toY4m(rgba: (x: number, y: number) => [number, number, number], frames 
       }
     }
   }
-  const frame = Buffer.concat([Buffer.from('FRAME\n'), y, u, v]);
-  return Buffer.concat([Buffer.from(`YUV4MPEG2 W${W} H${H} F10:1 Ip A1:1 C420jpeg\n`), ...Array.from({ length: frames }, () => frame)]);
+  return Buffer.concat([Buffer.from('FRAME\n'), y, u, v]);
+}
+
+function y4m(frames: Buffer[]): Buffer {
+  return Buffer.concat([Buffer.from(`YUV4MPEG2 W${W} H${H} F10:1 Ip A1:1 C420jpeg\n`), ...frames]);
 }
 
 /** A plain grey frame (no QR) — what the fake camera shows until a test sets a code. */
 export function writeBlankCamera(file = FAKE_CAMERA_FILE): void {
-  writeFileSync(file, toY4m(() => [200, 200, 200], 2));
+  const grey = yuvFrame(() => [200, 200, 200]);
+  writeFileSync(file, y4m([grey, grey]));
 }
 
-/** Writes a camera video showing `text` as a QR code on a white card. */
+// A phone held up to the camera is never perfectly still or square. A perfectly axis-aligned, noise-free frame of
+// some codes (about 6% of random customer tokens, measured with the same ZXing decoder the page loads) is never
+// decoded, and a video repeating that one frame then fails every attempt: the source of the intermittent camera
+// test failures. The video therefore shows the card at small tilts, like a hand; every frame is the same code.
+// With these angles every one of 600 random tokens (English and Arabic links) decoded in at least one frame.
+const HAND_TILT_DEGREES = [0, 3, -2, 5, -4, 1.5, -6, 4];
+
+/** Writes a camera video showing `text` as a QR code on a white card, held at small tilts. */
 export async function writeQrCamera(text: string, file = FAKE_CAMERA_FILE): Promise<void> {
   const png = PNG.sync.read(await QRCode.toBuffer(text, { errorCorrectionLevel: 'M', margin: 4, width: 360 }));
-  const ox = Math.floor((W - png.width) / 2);
-  const oy = Math.floor((H - png.height) / 2);
-  writeFileSync(file, toY4m((x, y) => {
-    const px = x - ox;
-    const py = y - oy;
-    if (px < 0 || py < 0 || px >= png.width || py >= png.height) return [255, 255, 255];
-    const k = (py * png.width + px) * 4;
-    return [png.data[k]!, png.data[k + 1]!, png.data[k + 2]!];
-  }));
+  const frames = HAND_TILT_DEGREES.map((deg) => {
+    const ca = Math.cos((deg * Math.PI) / 180);
+    const sa = Math.sin((deg * Math.PI) / 180);
+    return yuvFrame((x, y) => {
+      // rotate about the frame centre, sample the card image (nearest pixel)
+      const px = Math.floor(ca * (x - W / 2) + sa * (y - H / 2) + png.width / 2);
+      const py = Math.floor(-sa * (x - W / 2) + ca * (y - H / 2) + png.height / 2);
+      if (px < 0 || py < 0 || px >= png.width || py >= png.height) return [255, 255, 255];
+      const k = (py * png.width + px) * 4;
+      return [png.data[k]!, png.data[k + 1]!, png.data[k + 2]!];
+    });
+  });
+  writeFileSync(file, y4m(frames));
 }
 
 /**
