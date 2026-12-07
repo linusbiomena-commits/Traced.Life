@@ -19,6 +19,9 @@ VAULT="$1"; REF="$2"; ACT="${3:-verify}"
 [[ "$REF" =~ ^[0-9a-f]{7,40}$ ]] || { echo "refusing: bad commit"; exit 2; }
 case "$ACT" in start|verify|stop|invite) ;; *) echo "refusing: action must be start, verify, stop or invite"; exit 2;; esac
 . /etc/traced/api.conf
+# api.conf defines REF (the PILOT image); the production commit is this script's argument. Keep them apart (7 Dec 2026 fix:
+# before this line existed, sourcing api.conf silently replaced the requested production commit with the pilot's).
+PILOT_REF="${REF:-}"; REF="$2"
 [ "$MODE" = preview ] && [ "$DB" = traced_preview ] || { echo "refusing: the public API is no longer the pilot (MODE=$MODE DB=$DB); production runs through vm_07 now"; exit 1; }
 C=traced-api-prod
 pg() { docker exec traced-postgres psql -U postgres -d traced -v ON_ERROR_STOP=1 -At -F ' | ' -c "$1"; }
