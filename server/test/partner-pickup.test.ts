@@ -35,19 +35,21 @@ beforeAll(async () => {
 afterAll(async () => t.close());
 
 const RUH = () => branch['DEV-RUH-01']!;
-/** A collected sample at DEV-RUH-01, moved to `until` by Partner Staff ('collected' | 'packaged' | 'ready'). */
-async function sample(until: 'collected' | 'packaged' | 'ready' = 'ready') {
-  const cust = await customerWithRegistration(t, { branchId: RUH() });
+/** A collected sample at DEV-RUH-01 (or `at` another branch with its staff), moved to `until` by Partner Staff. */
+async function sample(until: 'collected' | 'packaged' | 'ready' = 'ready', at?: { branchId: string; who: TestClient }) {
+  const bId = at?.branchId ?? RUH();
+  const who = at?.who ?? staff.c;
+  const cust = await customerWithRegistration(t, { branchId: bId });
   const png = await getBinary(t, cust.c, `/me/registrations/${cust.registration.id}/qr.png`);
-  const v = (await staff.c.post('/staff/qr/validate', { code: decodeQrPng(png.body)!, branchId: RUH() })).body;
-  const r = (await staff.c.post(`/staff/collection-sessions/${v.collectionSessionId}/identity/dev`, { outcome: 'verified' })).body;
-  const kit = await linkTestKit(t, staff.c, v.collectionSessionId);
-  await ensurePartnerRef(staff.c, v.collectionSessionId);
-  const col = await staff.c.post(`/staff/collection-sessions/${v.collectionSessionId}/collect`, { instructionsId: r.collectionInstructions.id, checklist: r.collectionInstructions.checklist.map((i: { id: string }) => i.id) });
+  const r = (await who.post('/staff/qr/validate', { code: decodeQrPng(png.body)!, branchId: bId })).body;
+  const v = r;
+  const kit = await linkTestKit(t, who, v.collectionSessionId);
+  await ensurePartnerRef(who, v.collectionSessionId);
+  const col = await who.post(`/staff/collection-sessions/${v.collectionSessionId}/collect`, { instructionsId: r.collectionInstructions.id, checklist: r.collectionInstructions.checklist.map((i: { id: string }) => i.id) });
   expect(col.status, JSON.stringify(col.body)).toBe(200);
-  if (until !== 'collected') expect((await staffAct(kit.qr, 'package', 'collected')).status).toBe(200);
+  if (until !== 'collected') expect((await staffAct(kit.qr, 'package', 'collected', {}, who)).status).toBe(200);
   if (until === 'ready') {
-    const res = await staffAct(kit.qr, 'ready_for_dispatch', 'packaged', { condition: 'intact', remarks: 'sealed bag, cool box' });
+    const res = await staffAct(kit.qr, 'ready_for_dispatch', 'packaged', { condition: 'intact', remarks: 'sealed bag, cool box' }, who);
     expect(res.status, JSON.stringify(res.body)).toBe(200);
   }
   return { kit, cust, sampleId: col.body.collection.sample.id as string };
@@ -179,6 +181,29 @@ describe('D16: LinusBio MENA Partner Pickups', () => {
     expect((await mena.get('/admin/mena/pickups?status=received')).body.items.map((x: { kitId: string }) => x.kitId)).toContain(a.kit.kitId);
   });
 
+  it('partner-level pickup (7 Dec 2026): kits from every branch of the chosen partner, each recorded against its own branch', async () => {
+    const a = await sample('ready');
+    const b = await sample('ready', { branchId: OTHER, who: staffOther.c });
+    const otherCode = Object.entries(branch).find(([, id]) => id === OTHER)![0];
+    expect((await mena.post('/admin/mena/pickups/check', { partner: 'WAREED', code: b.kit.qr })).body).toMatchObject({ kitId: b.kit.kitId, eligible: true, problem: null, branchCode: otherCode });
+    expect((await mena.post('/admin/mena/pickups/check', { partner: 'WAREED', code: b.kit.qr })).body.branchId).toBeUndefined();
+    await t.db.query(`INSERT INTO partners (code, name_en, name_ar) VALUES ('TESTPART', 'Synthetic partner', 'شريك تجريبي') ON CONFLICT (code) DO NOTHING`);
+    expect((await mena.post('/admin/mena/pickups/check', { partner: 'TESTPART', code: a.kit.qr })).body).toMatchObject({ eligible: false, problem: 'PICKUP_WRONG_PARTNER', kitId: a.kit.kitId });
+    expect((await mena.post('/admin/mena/pickups/check', { code: a.kit.qr })).body.error.code).toBe('PICKUP_PARTNER_REQUIRED');
+    expect((await mena.post('/admin/mena/pickups/check', { partner: 'WAREED', branchId: RUH(), code: a.kit.qr })).body.error.code).toBe('PICKUP_PARTNER_REQUIRED');
+    expect((await mena.post('/admin/mena/pickups/confirm', { partner: 'NO-SUCH', items: [{ code: a.kit.qr, idempotencyKey: randomUUID(), condition: 'intact' }] })).body.error.code).toBe('PICKUP_PARTNER_REQUIRED');
+    const wrong = (await mena.post('/admin/mena/pickups/confirm', { partner: 'TESTPART', items: [{ code: a.kit.qr, idempotencyKey: randomUUID(), condition: 'intact' }] })).body;
+    expect(wrong.results).toEqual([{ kitId: null, ok: false, error: 'PICKUP_WRONG_PARTNER' }]);
+    expect(await status(a.sampleId)).toBe('ready_for_dispatch');
+    const res = (await mena.post('/admin/mena/pickups/confirm', { partner: 'WAREED', items: [a, b].map((x) => ({ code: x.kit.qr, idempotencyKey: randomUUID(), condition: 'intact' })) })).body;
+    expect(res).toMatchObject({ confirmed: 2, refused: 0 });
+    const evs = (await t.db.query<{ sample_id: string; branch_id: string }>(
+      `SELECT sample_id, branch_id FROM custody_events WHERE to_status = 'picked_up_from_partner' AND sample_id = ANY($1::uuid[]) ORDER BY id`, [[a.sampleId, b.sampleId]])).rows;
+    expect(evs).toEqual([{ sample_id: a.sampleId, branch_id: RUH() }, { sample_id: b.sampleId, branch_id: OTHER }]);
+    const q = (await mena.get('/admin/mena/pickups?status=picked_up&partner=WAREED')).body.items.map((x: { kitId: string }) => x.kitId);
+    expect(q).toEqual(expect.arrayContaining([a.kit.kitId, b.kit.kitId]));
+  });
+
   it('partner handover acknowledgement: only after the pickup, only by staff of that branch, append-only, never a status change', async () => {
     const s = await sample('ready');
     const ack = (who: TestClient, note?: string) => who.post('/staff/samples/acknowledge-handover', { code: s.kit.qr, ...(note ? { note } : {}) });
@@ -218,7 +243,12 @@ describe('D16: LinusBio MENA Partner Pickups', () => {
     expect(mine.pickedUp).toBeGreaterThan(0);
     expect(Object.keys(mine).sort()).toEqual(['available', 'awaitingPickup', 'collected', 'history', 'incoming', 'linked', 'packaged', 'pickedUp']);
     const other = (await staffOther.c.get('/staff/kits/summary')).body;
-    expect(other).toMatchObject({ awaitingPickup: 0, pickedUp: 0, collected: 0, packaged: 0 });
+    // The other branch's own counts (it has one kit picked up by the partner-level pickup test); never RUH's.
+    const odb = (await t.db.query<Record<string, number>>(
+      `SELECT count(*) FILTER (WHERE status = 'ready_for_dispatch')::int AS ready, count(*) FILTER (WHERE status = 'collected')::int AS collected
+         FROM samples WHERE branch_id = $1 AND legacy_quarantined_at IS NULL AND kit_ref IS NOT NULL`, [OTHER])).rows[0]!;
+    expect(other).toMatchObject({ awaitingPickup: odb.ready, collected: odb.collected, packaged: 0 });
+    expect(other.pickedUp).toBeLessThan(mine.pickedUp);
     expect((await mena.get('/staff/kits/summary')).status).toBe(403);
   });
 

@@ -18,7 +18,7 @@ import { menaSampleView, recordCustodyAction, REJECTION_REASONS, resolveSample }
 import {
   cancelShipment, dispatchShipment, getShipment, inventorySamples, inventorySummary, KIT_VIEWS, listShipments, prepareShipment, readyForShipment, SAMPLE_VIEWS,
 } from './shipments.ts';
-import { checkPickup, confirmPickups, pickupBranches, pickupQueue } from './pickups.ts';
+import { checkPickup, confirmPickups, pickupBranches, pickupQueue, type PickupScope } from './pickups.ts';
 
 const uuid = z.uuid();
 const MENA_ACTIONS = ['receive_at_mena', 'accept_for_shipment', 'hold_at_mena', 'reject_at_mena'] as const;
@@ -76,6 +76,13 @@ export function menaRoutes(deps: Deps) {
   });
 
   // ---- D16: Partner Pickups (physical collection at partner branches) -------------------------------------
+  // 7 Dec 2026 (owner): the employee chooses the partner; kits from all of its branches are accepted. A single branch
+  // (branchId) is still accepted. Exactly one of the two.
+  const partnerCode = z.string().trim().regex(/^[A-Z0-9-]{2,32}$/);
+  const pickupScope = (b: { branchId?: string; partner?: string }): PickupScope => {
+    if ((b.branchId === undefined) === (b.partner === undefined)) throw new AppError(422, 'PICKUP_PARTNER_REQUIRED', 'Choose the partner you are collecting from.');
+    return b.partner !== undefined ? { partner: b.partner } : { branchId: b.branchId! };
+  };
   r.get('/mena/pickups/branches', view, async (c) => c.json({ items: await pickupBranches(db) }));
   r.get('/mena/pickups', view, async (c) => {
     const q = check(z.strictObject({
@@ -86,21 +93,21 @@ export function menaRoutes(deps: Deps) {
   });
   /** Verifies one scanned kit for the chosen branch. Changes nothing. */
   r.post('/mena/pickups/check', pickup, async (c) => {
-    const body = await parseBody(c, z.strictObject({ branchId: uuid, code: z.string().trim().min(1).max(300) }));
+    const body = await parseBody(c, z.strictObject({ branchId: uuid.optional(), partner: partnerCode.optional(), code: z.string().trim().min(1).max(300) }));
     await enforceRateLimit(db, { key: `mena_scan:user:${c.get('session')!.userId}`, limit: 240, windowSeconds: 3600 });
-    const res = await checkPickup(deps, body.branchId, body.code);
+    const res = await checkPickup(deps, pickupScope(body), body.code);
     if (res.sampleId) await audit(db, { ...actorFrom(c), action: 'mena.pickup_checked', outcome: res.eligible ? 'success' : 'failure', targetType: 'sample', targetId: res.sampleId, metadata: { problem: res.problem } });
-    const { sampleId: _omit, ...out } = res;
+    const { sampleId: _omit, branchId: _b, ...out } = res;
     return c.json(out);
   });
   /** "Confirm pickup from Partner" for the scanned kits (one or several); each kit is verified and recorded on its own. */
   r.post('/mena/pickups/confirm', pickup, async (c) => {
     const body = await parseBody(c, z.strictObject({
-      branchId: uuid,
+      branchId: uuid.optional(), partner: partnerCode.optional(),
       items: z.array(z.strictObject({ code: z.string().trim().min(1).max(300), idempotencyKey: uuid, condition: z.enum(['intact', 'damaged']), remarks: z.string().trim().max(1000).optional() })).min(1).max(100),
     }));
     await enforceRateLimit(db, { key: `mena_action:user:${c.get('session')!.userId}`, limit: 300, windowSeconds: 3600 });
-    return c.json(await confirmPickups(deps, c.get('session')!, body.branchId, body.items, actorFrom(c)));
+    return c.json(await confirmPickups(deps, c.get('session')!, pickupScope(body), body.items, actorFrom(c)));
   });
 
   // ---- International shipments --------------------------------------------------------------------

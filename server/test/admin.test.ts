@@ -512,7 +512,7 @@ describe('collection instruction versions', () => {
     const d = (await admin.c.post('/admin/instructions/drafts', body('0.2-test'))).body.draft;
     expect(d.status).toBe('draft');
     expect((await admin.c.post('/admin/instructions/drafts', body('0.2-test'))).body.error.code).toBe('VERSION_IN_USE');
-    expect((await admin.c.post('/admin/instructions/drafts', body('0.1-provisional'))).body.error.code).toBe('VERSION_IN_USE');
+    expect((await admin.c.post('/admin/instructions/drafts', body('0.2-provisional'))).body.error.code).toBe('VERSION_IN_USE');
     const edited = await admin.c.put(`/admin/instructions/drafts/${d.id}`, { ...body('0.2-test'), stepsEn: ['Check the QR code.', 'Verify identity.', 'Seal the sample.'] });
     expect(edited.body.draft.stepsEn).toHaveLength(3);
     expect((await admin.c.post(`/admin/instructions/drafts/${d.id}/submit`, {})).body.draft.status).toBe('submitted');

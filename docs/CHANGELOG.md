@@ -1,5 +1,9 @@
 # TRACED: Changelog
 
+## 2026-12-07: No identity check in the Partner Portal; partner-level MENA pickup (migration 0034; local, not deployed)
+- Owner decision: partner staff no longer check the patient's or the parent/guardian's identity document before collection. The identity form and its development simulation are removed from the Partner Portal; the server no longer requires `IDENTITY_NOT_VERIFIED` / `GUARDIAN_NOT_VERIFIED`; collection instructions `0.2-provisional` drop the identity step and checklist item; new samples carry no identity link (0034 relaxes `samples_collection_evidence`; earlier samples keep theirs). A linked kit, Partner ID, consent, questionnaire and area of collection are still required.
+- Partner Pickups: the employee chooses the partner (one entry, e.g. Wareed, with the total waiting) instead of each branch; kits from all of the partner's branches are listed and accepted, each recorded against its own branch. `POST /admin/mena/pickups/check|confirm` accept `partner` (or the older `branchId`); a kit of another partner is refused (`PICKUP_WRONG_PARTNER`).
+
 ## 2026-12-07: Order form changes requested by the owner (migration 0033; deployed `8d277a8`, website `dpl_9up4ovdxWvkYWsVSVsQKXtoWL1Bq`)
 - Date of birth: day, month and year selects (full date).
 - Wareed home visit: the customer shares the home location: **Use my current location** (browser location, only after the customer allows it) or a pasted Google Maps / Apple Maps link (https only), plus optional address and directions. Required for a home visit, refused for other methods (`HOME_LOCATION_REQUIRED`, `HOME_LOCATION_LINK_INVALID`). Stored encrypted (`home_visit_locations`, 0033); shown only in the admin order record and to the branch's home-visit coordinators; never sent to the laboratory, in e-mails or exports. Not kept in the saved draft. `Permissions-Policy` now allows `geolocation=(self)`.

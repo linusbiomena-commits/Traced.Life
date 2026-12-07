@@ -102,14 +102,13 @@ describe('Wareed branch collection: identity, guardian, area, payment', () => {
     const s2 = o2.v.collectionSessionId;
     expect((await patientCheck(staff.c, s2, '  layla ', 'AL-HARBI')).body.status).toBe('verified');
     const v1 = (await staff.c.get(`/staff/collection-sessions/${s2}`)).body;
-    expect((await collect(staff.c, v1, { collectionArea: 'back_of_head' })).body.error.code).toBe('GUARDIAN_NOT_VERIFIED');
     expect((await check(staff.c, s2, { subject: 'guardian', fullName: 'Fatimah Al-Harbi', relationshipConfirmed: false })).body.status).toBe('failed');
     expect((await check(staff.c, s2, { subject: 'guardian', fullName: 'fatimah  al-harbi', relationshipConfirmed: true })).body.status).toBe('verified');
     expect((await collect(staff.c, v1)).body.error.code).toBe('COLLECTION_AREA_REQUIRED');
     const done = await collect(staff.c, v1, { collectionArea: 'back_of_head' });
     expect(done.status, JSON.stringify(done.body)).toBe(200);
     const s = (await t.db.query('SELECT collection_area, collection_mode, identity_verification_id IS NOT NULL AS idv FROM samples WHERE id = $1', [done.body.collection.sample.id])).rows[0];
-    expect(s).toEqual({ collection_area: 'back_of_head', collection_mode: 'staff_collected', idv: true });
+    expect(s).toEqual({ collection_area: 'back_of_head', collection_mode: 'staff_collected', idv: false }); // no identity link since 7 Dec 2026
     expect((await collect(staff.c, v1, { collectionArea: 'back_of_head' })).status).toBe(409); // no duplicate collection
     const ev = (await t.db.query(`SELECT subject, method, status, document_type FROM identity_verifications WHERE registration_id = $1 ORDER BY id`, [o2.reg.id])).rows;
     expect(ev.map((e) => `${e.subject}:${e.status}`)).toEqual(['patient:verified', 'guardian:failed', 'guardian:verified']);

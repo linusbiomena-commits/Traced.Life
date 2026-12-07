@@ -9,37 +9,45 @@ import { KIT_SCANNER_LABELS, kitCodeFrom, ltr } from './kit-common.js';
 import { newKey, sampleBadge, sampleScanner } from './sample-common.js';
 
 // Owner decision D16 (6 Dec 2026): LinusBio MENA Partner Pickups. The queue of kits Partner Staff marked "Ready for MENA
-// pickup" (database data, logistics only), and the physical pickup at the branch: choose the partner branch, scan each Kit QR
+// pickup" (database data, logistics only), and the physical pickup: choose the partner (7 Dec 2026: one entry per partner,
+// e.g. Wareed; kits from all of its branches are listed and accepted, each recorded against its own branch), scan each Kit QR
 // (camera, USB scanner or typed Kit ID), review the list, record the package condition, then "Confirm pickup from Partner".
 // Every kit is verified by the server and recorded on its own; refused scans are listed with the reason and never picked up.
 const CONDS = ['intact', 'damaged'];
 
 export default async function render({ app, session }) {
   const mayPickup = can(session, 'mena.pickup');
-  let branches = [];
-  const branchSel = h('select', { class: 'p-input', id: 'pickup-branch' });
+  let partners = [];
   const statusSel = h('select', { class: 'p-input', id: 'pickup-status' }, ['ready', 'picked_up', 'received'].map((s) => h('option', { value: s }, t(`pickup.view.${s}`))));
   // Audit WF-15: honour ?status= in the address (links from dashboards and bookmarks).
   { const st = new URLSearchParams(location.search).get('status'); if (['ready', 'picked_up', 'received'].includes(st)) statusSel.value = st; }
   const partnerSel = h('select', { class: 'p-input', id: 'pickup-partner' });
   const kitQ = h('input', { class: 'p-input p-ltr', id: 'pickup-q', dir: 'ltr', maxlength: 40, autocomplete: 'off', placeholder: 'TRC-SA-00000' });
   const queue = h('div', {}, loading());
-  const branchLabel = (b) => `${b.partner?.code ? `${b.partner.code} · ` : ''}${lang === 'ar' ? b.nameAr : b.nameEn} (${b.code})`;
+  const partnerLabel = (p) => `${p.code}${p.name ? ` · ${p.name}` : ''}`;
 
-  async function loadBranches() {
-    branches = (await api('GET', '/admin/mena/pickups/branches')).items;
-    const keep = branchSel.value;
-    mount(branchSel, h('option', { value: '' }, t('pickup.allBranches')),
-      branches.map((b) => h('option', { value: b.id, selected: b.id === keep || undefined }, `${branchLabel(b)} — ${t('pickup.waitingN', { n: b.waiting })}`)));
-    const partners = [...new Map(branches.filter((b) => b.partner).map((b) => [b.partner.code, b.partner])).values()];
-    const keepP = partnerSel.value;
-    mount(partnerSel, h('option', { value: '' }, t('pickup.allPartners')), partners.map((p) => h('option', { value: p.code, selected: p.code === keepP || undefined }, `${p.code} · ${p.name || ''}`)));
+  /** One entry per partner with the number of kits waiting across all of its branches. */
+  async function loadPartners(preferred) {
+    const branches = (await api('GET', '/admin/mena/pickups/branches')).items;
+    const byCode = new Map();
+    for (const b of branches) {
+      if (!b.partner) continue;
+      const p = byCode.get(b.partner.code) || { ...b.partner, waiting: 0, branchIds: [] };
+      p.waiting += b.waiting; p.branchIds.push(b.id);
+      byCode.set(b.partner.code, p);
+    }
+    partners = [...byCode.values()];
+    const keep = preferred ?? partnerSel.value ?? '';
+    // With a single partner it is chosen straight away (nothing else to pick).
+    const chosen = partners.some((p) => p.code === keep) ? keep : partners.length === 1 ? partners[0].code : '';
+    mount(partnerSel, h('option', { value: '' }, t('pickup.choosePartner')),
+      partners.map((p) => h('option', { value: p.code, selected: p.code === chosen || undefined }, `${partnerLabel(p)} — ${t('pickup.waitingN', { n: p.waiting })}`)));
+    partnerSel.value = chosen;
   }
 
   async function loadQueue() {
     mount(queue, loading());
     const qs = new URLSearchParams({ status: statusSel.value });
-    if (branchSel.value) qs.set('branchId', branchSel.value);
     if (partnerSel.value) qs.set('partner', partnerSel.value);
     if (kitQ.value.trim()) qs.set('q', kitQ.value.trim());
     try {
@@ -78,9 +86,9 @@ export default async function render({ app, session }) {
 
   const scanner = sampleScanner(async (code) => {
     mount(scanner.status);
-    if (!branchSel.value) return mount(scanner.status, alertBox('error', t('pickup.chooseBranchFirst')));
+    if (!partnerSel.value) return mount(scanner.status, alertBox('error', t('pickup.choosePartnerFirst')));
     try {
-      const res = await api('POST', '/admin/mena/pickups/check', { branchId: branchSel.value, code });
+      const res = await api('POST', '/admin/mena/pickups/check', { partner: partnerSel.value, code });
       if (res.kitId && scanned.some((s) => s.kitId === res.kitId)) return mount(scanner.status, alertBox('warning', t('pickup.alreadyInList', { kit: res.kitId })));
       if (!res.eligible) { refuse(res.kitId || t('pickup.unknownKit'), res.problem); return mount(scanner.status, alertBox('error', t(`pickup.problem.${res.problem}`))); }
       const condSel = h('select', { class: 'p-input', 'aria-label': `${t('pickup.conditionNow')} ${res.kitId}` }, h('option', { value: '' }, t('mena.chooseCondition')), CONDS.map((c) => h('option', { value: c }, t(`mena.condition.${c}`))));
@@ -95,35 +103,35 @@ export default async function render({ app, session }) {
   confirmBtn.addEventListener('click', async () => {
     mount(pickupMsg);
     const chosen = scanned.filter((s) => s.include.checked);
-    if (!branchSel.value) return mount(pickupMsg, alertBox('error', t('pickup.chooseBranchFirst')));
+    if (!partnerSel.value) return mount(pickupMsg, alertBox('error', t('pickup.choosePartnerFirst')));
     if (!chosen.length) return mount(pickupMsg, alertBox('error', t('pickup.selectFirst')));
     if (chosen.some((s) => !s.condSel.value)) return mount(pickupMsg, alertBox('error', t('error.CONDITION_REQUIRED')));
-    const b = branches.find((x) => x.id === branchSel.value);
-    if (!window.confirm(t('pickup.confirmQuestion', { n: chosen.length, branch: b ? branchLabel(b) : '' }))) return;
+    const p = partners.find((x) => x.code === partnerSel.value);
+    if (!window.confirm(t('pickup.confirmQuestion', { n: chosen.length, branch: p ? partnerLabel(p) : '' }))) return;
     setBusy(confirmBtn, true);
     try {
-      const res = await api('POST', '/admin/mena/pickups/confirm', { branchId: branchSel.value, items: chosen.map((s) => ({ code: s.code, idempotencyKey: s.key, condition: s.condSel.value, ...(s.notes.value.trim() ? { remarks: s.notes.value.trim() } : {}) })) });
+      const res = await api('POST', '/admin/mena/pickups/confirm', { partner: partnerSel.value, items: chosen.map((s) => ({ code: s.code, idempotencyKey: s.key, condition: s.condSel.value, ...(s.notes.value.trim() ? { remarks: s.notes.value.trim() } : {}) })) });
       for (const r of res.results.filter((x) => !x.ok)) refuse(r.kitId || t('pickup.unknownKit'), r.error);
       // Every submitted kit has its own result (confirmed or refused); kits left unticked stay in the list.
       const attempted = new Set(chosen.map((s) => s.key));
       for (let i = scanned.length - 1; i >= 0; i--) if (attempted.has(scanned[i].key)) scanned.splice(i, 1);
       renderList();
       mount(pickupMsg, alertBox(res.refused ? 'warning' : 'success', t('pickup.done', { ok: res.confirmed, refused: res.refused }), [res.results.filter((r) => r.ok).map((r) => r.kitId).join(', '), t('pickup.ackHint')].filter(Boolean).join(' — ')));
-      await Promise.all([loadBranches(), loadQueue()]);
+      await Promise.all([loadPartners(), loadQueue()]);
     } catch (err) { mount(pickupMsg, alertBox('error', errorMessage(err))); }
     finally { setBusy(confirmBtn, false); }
   });
 
-  for (const el of [branchSel, statusSel, partnerSel]) el.addEventListener('change', () => loadQueue());
+  for (const el of [statusSel, partnerSel]) el.addEventListener('change', () => loadQueue());
   kitQ.addEventListener('change', () => loadQueue());
-  branchSel.addEventListener('change', () => { if (scanned.length) { scanned.length = 0; renderList(); mount(pickupMsg, alertBox('info', null, t('pickup.listCleared'))); } });
+  partnerSel.addEventListener('change', () => { if (scanned.length) { scanned.length = 0; renderList(); mount(pickupMsg, alertBox('info', null, t('pickup.listCleared'))); } });
 
   const field = (id, label, el) => h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: id }, label), el);
   mount(app, adminPage(t('pickup.title'), t('pickup.lead'),
     h('p', {}, h('a', { href: pageUrl('admin-mena') }, t('mena.back'))),
     h('section', { class: 'p-card p-stack', 'aria-labelledby': 'pickup-queue-title' },
       h('h2', { class: 'p-h2', id: 'pickup-queue-title' }, t('pickup.queueTitle')),
-      h('div', { class: 'p-filter-grid' }, field('pickup-branch', t('pickup.branch'), branchSel), field('pickup-partner', t('kit.partner'), partnerSel),
+      h('div', { class: 'p-filter-grid' }, field('pickup-partner', t('kit.partner'), partnerSel),
         field('pickup-status', t('mena.viewLabel'), statusSel), field('pickup-q', t('kit.kitId'), kitQ)),
       queue),
     mayPickup ? h('section', { class: 'p-card p-stack', 'aria-labelledby': 'pickup-do-title', 'data-physical-pickup': '' },
@@ -136,8 +144,13 @@ export default async function render({ app, session }) {
       : alertBox('info', null, t('pickup.viewOnly'))));
   renderList();
   focusTitle();
-  try { await loadBranches(); } catch (err) { mount(queue, alertBox('error', errorMessage(err))); return; }
-  const preset = new URLSearchParams(location.search).get('branch');
-  if (preset && branches.some((b) => b.id === preset)) branchSel.value = preset;
+  // ?partner=CODE (or an older ?branch=<id> link: its partner) preselects the partner.
+  const params = new URLSearchParams(location.search);
+  try {
+    await loadPartners(params.get('partner') || undefined);
+    const preset = params.get('branch');
+    const viaBranch = preset ? partners.find((p) => p.branchIds.includes(preset)) : null;
+    if (viaBranch) partnerSel.value = viaBranch.code;
+  } catch (err) { mount(queue, alertBox('error', errorMessage(err))); return; }
   await loadQueue();
 }

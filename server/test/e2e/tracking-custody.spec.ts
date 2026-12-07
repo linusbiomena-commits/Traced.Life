@@ -113,8 +113,7 @@ async function collectInBrowser(page: Page, qrText: string, kit: { kitId: string
   await page.getByLabel('Kit QR or Kit ID').fill(kit.qr); // the scanned QR content (USB scanner or paste)
   await page.getByRole('button', { name: 'Link kit' }).click();
   await expect(page.getByText(`Linked: Kit ${kit.kitId} and Partner ID`)).toBeVisible();
-  await page.getByRole('button', { name: 'Verified' }).click();
-  // Only the collection checklist (Milestone 4 adds identity-check boxes elsewhere on the screen).
+  // Only the collection checklist (no identity check since 7 Dec 2026).
   for (const box of await page.getByRole('group', { name: 'Collection checklist' }).getByRole('checkbox').all()) await box.check();
   await page.getByRole('button', { name: 'Confirm sample collected' }).click();
   await expect(page.getByText('The permanent kit label already on the tube is the sample’s only label.')).toBeVisible();
@@ -155,9 +154,11 @@ async function menaInBrowser(browser: Browser, kitId: string, courier: string, a
   await expect(mena.page.locator('tr', { hasText: kitId })).toBeVisible(); // ready for MENA pickup (at the partner)
   if (shotPrefix) await shot(mena.page, `${shotPrefix}-mena-awaiting-pickup`);
   await mena.page.goto('/traced/admin/central-inventory/pickups/');
-  const branchSel = mena.page.getByLabel('Partner branch');
-  await expect(branchSel.locator('option', { hasText: 'DEV-RUH-01' })).toHaveCount(1);
-  await branchSel.selectOption((await branchSel.locator('option', { hasText: 'DEV-RUH-01' }).getAttribute('value'))!);
+  // 7 Dec 2026 (owner): choose the partner (one entry for Wareed), not each branch; its only partner is preselected.
+  const partnerSel = mena.page.getByLabel('Partner', { exact: true });
+  await expect(partnerSel.locator('option', { hasText: 'DEV-RUH-01' })).toHaveCount(0);
+  await expect(partnerSel.locator('option', { hasText: 'WAREED' })).toHaveCount(1);
+  await expect(partnerSel).toHaveValue('WAREED');
   const row = mena.page.locator('[data-pickup-queue] tr', { hasText: kitId });
   await expect(row).toBeVisible();
   await expect(row).toContainText('sealed bag');

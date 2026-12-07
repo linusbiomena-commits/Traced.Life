@@ -227,7 +227,8 @@ async function main() {
     // Milestone 4: payment status, guardian blind match, area of collection.
     const pay = await staff.c.post(`/staff/collection-sessions/${sid1}/payment`, { status: 'paid', reference: `POS-${RUN}` });
     ok('M4 payment recorded as paid (mandatory consent valid)', pay.status === 200 && pay.body?.payment?.status === 'paid', `status ${pay.status}`);
-    ok('M4 collection refused until the guardian is verified', (await staff.c.post(`/staff/collection-sessions/${sid1}/collect`, { instructionsId: instr?.id, checklist: (instr?.checklist ?? []).map((i) => i.id), collectionArea: 'back_of_head' })).body?.error?.code === 'GUARDIAN_NOT_VERIFIED');
+    // 7 Dec 2026 (owner): no patient or guardian identity requirement before collection.
+    ok('M4 guardian identity is no longer a collection requirement', !((await staff.c.get(`/staff/collection-sessions/${sid1}/order`)).body?.collection?.blockedReasons ?? ['?']).includes('GUARDIAN_NOT_VERIFIED'));
     const gBad = (await staff.c.post(`/staff/collection-sessions/${sid1}/identity/check`, { subject: 'guardian', documentType: 'national_id', photoMatches: true, fullName: 'Someone Else', relationshipConfirmed: true })).body;
     ok('M4 guardian blind match: a wrong name fails and reveals nothing', gBad?.status === 'failed' && Object.keys(gBad).sort().join() === 'attemptsLeft,status,subject');
     ok('M4 guardian verified by blind match', (await staff.c.post(`/staff/collection-sessions/${sid1}/identity/check`, { subject: 'guardian', documentType: 'national_id', photoMatches: true, fullName: 'Preview Parent', relationshipConfirmed: true })).body?.status === 'verified');

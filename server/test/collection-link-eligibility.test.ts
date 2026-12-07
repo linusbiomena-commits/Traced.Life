@@ -113,11 +113,13 @@ describe('single Link kit action (Partner ID + permanent kit)', () => {
 });
 
 describe('collection eligibility reasons', () => {
-  it('lists the exact open requirements (identity, kit, Partner ID) and the server enforces the same ones', async () => {
+  it('lists the exact open requirements (kit, Partner ID; no identity check since 7 Dec 2026) and the server enforces the same ones', async () => {
     const { v } = await openSession(false);
     const o = await order(v.collectionSessionId);
     expect(o.collection.eligible).toBe(false);
-    expect(o.collection.blockedReasons).toEqual(expect.arrayContaining(['IDENTITY_NOT_VERIFIED', 'KIT_NOT_LINKED', 'PARTNER_REF_MISSING']));
+    expect(o.collection.blockedReasons).toEqual(expect.arrayContaining(['KIT_NOT_LINKED', 'PARTNER_REF_MISSING']));
+    expect(o.collection.blockedReasons).not.toContain('IDENTITY_NOT_VERIFIED');
+    expect(o.collection.blockedReasons).not.toContain('GUARDIAN_NOT_VERIFIED');
     // A kit linked through the older kit-only endpoint still needs the Partner ID before collection.
     const [kit] = await receivedKits(t, admin.c, staff.c, branch['DEV-RUH-01']!, 1);
     expect((await staff.c.post(`/staff/collection-sessions/${v.collectionSessionId}/kit`, { code: kit!.qr })).status).toBe(200);

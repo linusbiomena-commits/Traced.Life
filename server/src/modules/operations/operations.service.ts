@@ -425,8 +425,7 @@ export async function staffOrderIndicators(db: Queryable, registrationId: string
   // Session-level checks (identity, guardian, collection method) also block collection; shown with their reasons.
   const guardianV = await guardianVerification(db, sessionId, registrationId);
   const blocked: string[] = [...checks.problems];
-  if (sessionId && patientIdentity !== 'verified') blocked.push('IDENTITY_NOT_VERIFIED');
-  if (sessionId && (guardianV === 'pending' || guardianV === 'failed')) blocked.push('GUARDIAN_NOT_VERIFIED');
+  // 7 Dec 2026 (owner): identity and guardian document checks are no longer collection requirements.
   // D10: every staff-collected sample needs the order's linked permanent kit (enforced at collection as KIT_REQUIRED),
   // also for orders placed without the consent pack, so the screen never shows "eligible" when collection would refuse.
   if (!kit && (!sample || sample.status === 'rejected') && r.collection_method !== 'home_kit' && !blocked.includes('KIT_NOT_LINKED')) blocked.push('KIT_NOT_LINKED');

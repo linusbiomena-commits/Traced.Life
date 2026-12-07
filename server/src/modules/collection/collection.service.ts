@@ -10,7 +10,7 @@ import { currentInstructions, type CollectionInstructions } from './instructions
 import { recordInitialCustody } from '../custody/custody.service.ts';
 import { CHECK_ERRORS, orderChecks, type OrderChecks } from '../consents/pack.ts';
 import { activeKit, consumeKit } from '../identifiers/kit-link.ts';
-import { guardianVerification, partnerRefRequired } from '../operations/operations.service.ts';
+import { partnerRefRequired } from '../operations/operations.service.ts';
 
 // Sample collection by staff. PRIVACY: everything returned to staff is produced by the
 // allowlist functions in this file (age, gender and operational data only).
@@ -121,7 +121,7 @@ function toScanView(
     // Required exactly when the server requires it at collection (consent-pack orders, policy 'required').
     collectionAreaRequired: areaRequired(deps) && checks.consentPack,
     orderChecks: { consentPack: checks.consentPack, consent: checks.consent, sampleQuestionnaire: checks.sampleQuestionnaire, hairProducts48h: checks.hairProducts48h, kitLinked: checks.kitLinked, paymentEligible: checks.paymentEligible, problems: checks.problems },
-    canCollect: r.status === 'awaiting_sample_collection' && verification.status === 'verified' && checks.canCollect,
+    canCollect: r.status === 'awaiting_sample_collection' && checks.canCollect && Boolean(checks.kitLinked), // no identity check since 7 Dec 2026; a linked kit is still required
   };
 }
 
@@ -308,14 +308,8 @@ export async function confirmCollection(
       const token = (await tx.query<{ status: string }>('SELECT status FROM customer_qr_tokens WHERE id = $1 FOR UPDATE', [s.qr_token_id])).rows[0]!;
       if (token.status !== 'active') throw new AppError(409, 'QR_REPLACED', 'The QR code was replaced or revoked. Please scan the customer’s current QR code.');
 
-      const verification = await latestVerification(tx, s.id, reg.patient_id);
-      if (verification.status !== 'verified' || verification.id === null) {
-        throw new AppError(409, 'IDENTITY_NOT_VERIFIED', 'Identity verification must be completed before collection.');
-      }
-      // identity-simulation guard: a simulated check never counts in production, nor for an order of a non-synthetic account.
-      if (verification.method === 'dev_simulated' && (deps.config.env === 'production' || !(await devSimulationAllowed(deps, tx, reg.id)))) {
-        throw new AppError(409, 'IDENTITY_NOT_VERIFIED', 'An approved identity verification method is required.');
-      }
+      // Owner decision 7 Dec 2026: partner staff no longer check the patient's or the guardian's identity document before
+      // collection (no identity step, no identity record). Samples collected earlier keep their recorded verification.
 
       // Phase 9 Milestone 2: consent pack orders need every required consent in force and the sample information.
       const checks = await orderChecks(tx, reg.id);
@@ -323,9 +317,7 @@ export async function confirmCollection(
       // Milestone 4: a home self-collection kit is never collected by staff (its sample is customer-declared).
       if (reg.collection_method === 'home_kit') throw new AppError(409, 'COLLECTION_METHOD_HOME_KIT', 'This order is a home self-collection kit: receive the returned kit instead.');
       if (checks.consentPack) {
-        // Guardian identity and the staff-entered area of collection are validated at collection (no circular requirement).
-        const g = await guardianVerification(tx, s.id, reg.id);
-        if (g === 'pending' || g === 'failed') throw new AppError(409, 'GUARDIAN_NOT_VERIFIED', 'Verify the parent or legal guardian before collecting the sample.');
+        // The staff-entered area of collection is validated at collection.
         // Partner ID: saved together with the kit by the single "Link kit" action.
         const partner = (await tx.query<{ partner_id: string | null; ref: boolean }>(
           `SELECT b.partner_id, EXISTS (SELECT 1 FROM order_partner_refs o WHERE o.registration_id = $1 AND o.superseded_at IS NULL) AS ref
@@ -358,7 +350,7 @@ export async function confirmCollection(
       const sample = await tx.query<{ id: string; collected_at: Date }>(
         `INSERT INTO samples (registration_id, branch_id, collected_by, collection_session_id, identity_verification_id, instructions_id, checklist, kit_ref, collection_area, collection_area_note)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id, collected_at`,
-        [reg.id, s.branch_id, staff.userId, s.id, verification.id, instructions.id, JSON.stringify(given), kit.kit_id, area,
+        [reg.id, s.branch_id, staff.userId, s.id, null, instructions.id, JSON.stringify(given), kit.kit_id, area,
           area === 'other' ? input.collectionAreaNote!.trim().slice(0, 200) : null],
       );
       const sampleRowId = sample.rows[0]!.id;
@@ -378,7 +370,7 @@ export async function confirmCollection(
       await tx.query('UPDATE collection_sessions SET completed_at = now() WHERE id = $1', [s.id]);
       await audit(tx, {
         ...meta, action: 'sample.collected', outcome: 'success', targetType: 'registration', targetId: reg.id,
-        metadata: { trackingId: reg.tracking_id, kitId: kit.kit_code, branchId: s.branch_id, collectionSessionId: s.id, instructionsVersion: instructions.version, identityMethod: verification.method },
+        metadata: { trackingId: reg.tracking_id, kitId: kit.kit_code, branchId: s.branch_id, collectionSessionId: s.id, instructionsVersion: instructions.version, identityCheck: 'not_required' },
       });
       const branch = (await tx.query<{ id: string; name_en: string; name_ar: string; city_en: string; city_ar: string }>(
         'SELECT id, name_en, name_ar, city_en, city_ar FROM collection_branches WHERE id = $1', [s.branch_id])).rows[0]!;

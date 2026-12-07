@@ -270,6 +270,6 @@ describe('withdrawal and changed choices', () => {
     const s = await staffAtRuh();
     const v = await scanReady(s.c, cu.c, res.body.registration.id);
     expect(v.orderChecks).toEqual({ consentPack: false, consent: 'not_applicable', sampleQuestionnaire: 'not_applicable', hairProducts48h: false, kitLinked: false, paymentEligible: true, problems: [] });
-    expect(v.canCollect).toBe(true);
+    expect(v.canCollect).toBe(false); // only the kit is missing (identity is no longer checked since 7 Dec 2026)
   });
 });

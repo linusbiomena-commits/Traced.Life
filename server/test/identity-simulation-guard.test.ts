@@ -63,10 +63,9 @@ describe('identity simulation guard', () => {
     expect(await verificationRows(regId)).toBe(0);
     const audit = await t.db.query(`SELECT outcome FROM audit_logs WHERE action = 'identity.dev_simulation_refused' AND target_id = $1`, [v.collectionSessionId]);
     expect(audit.rows).toEqual([{ outcome: 'denied' }]);
-    // The real verification requirement still blocks collection.
+    // The refused simulation records nothing (identity is no longer a collection requirement since 7 Dec 2026).
     const after = (await staff.c.get(`/staff/collection-sessions/${v.collectionSessionId}`)).body;
     expect(after.identityVerification.status).not.toBe('verified');
-    expect(after.canCollect).toBe(false);
   });
 
   it('a synthetic test account in the pilot: control shown and usable', async () => {
@@ -89,7 +88,7 @@ describe('identity simulation guard', () => {
     }
   });
 
-  it('a simulated check stops counting if the account is no longer synthetic', async () => {
+  it('collection no longer depends on an identity check (owner decision 7 Dec 2026), simulated or not', async () => {
     t.config.devIdentityVerification = true;
     const { v, cust } = await scanFor(`uat-sim-${tag()}@preview.tracedmena.test`);
     expect((await simulate(v.collectionSessionId)).status).toBe(200);
@@ -97,7 +96,6 @@ describe('identity simulation guard', () => {
     const res = await staff.c.post(`/staff/collection-sessions/${v.collectionSessionId}/collect`, {
       instructionsId: v.collectionInstructions.id, checklist: v.collectionInstructions.checklist.map((i: { id: string }) => i.id), collectionArea: 'back_of_head',
     });
-    expect(res.status).toBe(409);
-    expect(res.body.error.code).toBe('IDENTITY_NOT_VERIFIED');
+    expect(res.body.error?.code).not.toBe('IDENTITY_NOT_VERIFIED');
   });
 });

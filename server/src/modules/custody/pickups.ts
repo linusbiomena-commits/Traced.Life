@@ -59,22 +59,32 @@ export async function pickupQueue(db: Queryable, f: PickupFilters) {
   }));
 }
 
-type Check = { kitId: string | null; sampleId: string | null; eligible: boolean; problem: string | null; status: string | null; branchCode: string | null; readyAt?: string | null; packageCondition?: string | null };
+type Check = { kitId: string | null; sampleId: string | null; branchId?: string | null; eligible: boolean; problem: string | null; status: string | null; branchCode: string | null; readyAt?: string | null; packageCondition?: string | null };
 
-/** Verifies one scanned kit for a pickup at `branchId`. Changes nothing. */
-export async function checkPickup(deps: Deps, branchId: string, code: string): Promise<Check> {
+/**
+ * Where the MENA employee is collecting: one partner branch, or (owner decision 7 Dec 2026) a whole partner, in which case
+ * kits of every branch of that partner are accepted and each is recorded against its own branch.
+ */
+export type PickupScope = { branchId: string; partner?: undefined } | { partner: string; branchId?: undefined };
+
+/** Verifies one scanned kit for a pickup in `scope`. Changes nothing. */
+export async function checkPickup(deps: Deps, scope: PickupScope, code: string): Promise<Check> {
   let found;
   try { found = (await resolveSample(deps.db, deps, code)).sample; } catch {
     return { kitId: null, sampleId: null, eligible: false, problem: 'KIT_NOT_RECOGNISED', status: null, branchCode: null };
   }
   const base = { kitId: found.kit_code, sampleId: found.id, status: found.status, branchCode: found.b_code };
   if (found.legacy_quarantined_at) return { ...base, eligible: false, problem: 'LEGACY_SAMPLE_QUARANTINED' };
-  if (found.branch_id !== branchId) return { ...base, kitId: found.kit_code, eligible: false, problem: 'PICKUP_WRONG_BRANCH', status: null, branchCode: null };
+  if (scope.branchId !== undefined && found.branch_id !== scope.branchId) return { ...base, kitId: found.kit_code, eligible: false, problem: 'PICKUP_WRONG_BRANCH', status: null, branchCode: null };
+  if (scope.partner !== undefined) {
+    const p = (await deps.db.query<{ code: string | null }>('SELECT p.code FROM collection_branches b LEFT JOIN partners p ON p.id = b.partner_id WHERE b.id = $1', [found.branch_id])).rows[0];
+    if (p?.code !== scope.partner) return { ...base, kitId: found.kit_code, eligible: false, problem: 'PICKUP_WRONG_PARTNER', status: null, branchCode: null };
+  }
   if (found.status === 'collected' || found.status === 'packaged') return { ...base, eligible: false, problem: 'NOT_READY_FOR_PICKUP' };
   if (found.status !== 'ready_for_dispatch') return { ...base, eligible: false, problem: 'ALREADY_PICKED_UP' };
   const r = (await deps.db.query<{ occurred_at: Date; condition: string | null }>(
     `SELECT occurred_at, condition FROM custody_events WHERE sample_id = $1 AND to_status = 'ready_for_dispatch' ORDER BY id DESC LIMIT 1`, [found.id])).rows[0];
-  return { ...base, eligible: true, problem: null, readyAt: iso(r?.occurred_at), packageCondition: r?.condition ?? null };
+  return { ...base, branchId: found.branch_id, eligible: true, problem: null, readyAt: iso(r?.occurred_at), packageCondition: r?.condition ?? null };
 }
 
 export type PickupItem = { code: string; idempotencyKey: string; condition: 'intact' | 'damaged'; remarks?: string };
@@ -83,15 +93,18 @@ export type PickupItem = { code: string; idempotencyKey: string; condition: 'int
  * "Confirm pickup from Partner" for the kits the employee scanned at the branch. Each kit is verified again and recorded
  * on its own; one kit's refusal never blocks or implies anything for the others. Returns one result per submitted kit.
  */
-export async function confirmPickups(deps: Deps, actor: SessionInfo, branchId: string, items: PickupItem[], meta: AuditMeta) {
+export async function confirmPickups(deps: Deps, actor: SessionInfo, scope: PickupScope, items: PickupItem[], meta: AuditMeta) {
   if (!actor.permissions.has('mena.pickup')) throw Errors.forbidden();
-  const branch = (await deps.db.query('SELECT 1 FROM collection_branches WHERE id = $1', [branchId])).rowCount;
-  if (!branch) throw new AppError(422, 'PICKUP_BRANCH_REQUIRED', 'Choose the partner branch you are collecting from.');
+  if (scope.partner !== undefined) {
+    if (!(await deps.db.query('SELECT 1 FROM partners WHERE code = $1', [scope.partner])).rowCount) throw new AppError(422, 'PICKUP_PARTNER_REQUIRED', 'Choose the partner you are collecting from.');
+  } else if (!(await deps.db.query('SELECT 1 FROM collection_branches WHERE id = $1', [scope.branchId])).rowCount) {
+    throw new AppError(422, 'PICKUP_BRANCH_REQUIRED', 'Choose the partner branch you are collecting from.');
+  }
   const pickupBatch = items.length > 1 ? `PB-${randomUUID()}` : undefined; // internal only
   const seen = new Set<string>();
   const results: { kitId: string | null; ok: boolean; status?: string; replayed?: boolean; error?: string }[] = [];
   for (const it of items) {
-    const chk = await checkPickup(deps, branchId, it.code);
+    const chk = await checkPickup(deps, scope, it.code);
     if (chk.sampleId && seen.has(chk.sampleId)) { results.push({ kitId: chk.kitId, ok: false, error: 'DUPLICATE_IN_BATCH' }); continue; }
     if (chk.sampleId) seen.add(chk.sampleId);
     if (!chk.eligible) {
@@ -100,13 +113,13 @@ export async function confirmPickups(deps: Deps, actor: SessionInfo, branchId: s
         const replay = (await deps.db.query<{ to_status: string }>('SELECT to_status FROM custody_events WHERE sample_id = $1 AND idempotency_key = $2', [chk.sampleId, it.idempotencyKey])).rows[0];
         if (replay) { results.push({ kitId: chk.kitId, ok: true, status: replay.to_status, replayed: true }); continue; }
       }
-      results.push({ kitId: chk.problem === 'PICKUP_WRONG_BRANCH' ? null : chk.kitId, ok: false, error: chk.problem! });
+      results.push({ kitId: chk.problem === 'PICKUP_WRONG_BRANCH' || chk.problem === 'PICKUP_WRONG_PARTNER' ? null : chk.kitId, ok: false, error: chk.problem! });
       continue;
     }
     try {
       const r = await recordCustodyAction(deps, actor, 'central', {
         code: it.code, action: 'pickup_from_partner', expectedStatus: 'ready_for_dispatch', idempotencyKey: it.idempotencyKey,
-        condition: it.condition, remarks: it.remarks, pickupBranchId: branchId, pickupBatch,
+        condition: it.condition, remarks: it.remarks, pickupBranchId: chk.branchId!, pickupBatch, // the kit's own branch
       }, meta);
       results.push({ kitId: chk.kitId, ok: true, status: r.status, replayed: r.replayed });
     } catch (err) {

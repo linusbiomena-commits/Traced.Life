@@ -48,19 +48,18 @@ export async function publishInstructions(
 // PROVISIONAL placeholder content for local development. It deliberately contains NO clinical
 // procedure: the laboratory-approved hair collection procedure must be supplied and approved
 // (status 'approved') before production, which refuses provisional instructions.
-export const PROVISIONAL_INSTRUCTIONS_VERSION = '0.1-provisional';
+// 0.2 (7 Dec 2026, owner decision): the identity verification step and checklist item are removed.
+export const PROVISIONAL_INSTRUCTIONS_VERSION = '0.2-provisional';
 export const PROVISIONAL_INSTRUCTIONS: Record<'en' | 'ar', { title: string; steps: string[]; checklist: ChecklistItem[] }> = {
   en: {
     title: '[PROVISIONAL – NOT APPROVED] TRACED hair sample collection',
     steps: [
       'Check that the QR code is valid for this branch on this screen.',
-      'Complete the approved identity verification step before collecting.',
       'Follow the laboratory-approved TRACED hair collection procedure. (The procedure itself is not part of this provisional version.)',
       'Seal, label and store the sample exactly as the laboratory instructs.',
     ],
     checklist: [
       { id: 'qr_checked', label: 'QR code checked for this branch' },
-      { id: 'identity_verified', label: 'Identity verification completed' },
       { id: 'procedure_followed', label: 'Laboratory collection procedure followed' },
       { id: 'sample_secured', label: 'Sample sealed and stored as instructed' },
     ],
@@ -69,13 +68,11 @@ export const PROVISIONAL_INSTRUCTIONS: Record<'en' | 'ar', { title: string; step
     title: '[مؤقت – غير معتمد] جمع عينة الشعر لاختبار TRACED',
     steps: [
       'تحقق على هذه الشاشة من أن رمز QR صالح لهذا الفرع.',
-      'أكمل خطوة التحقق من الهوية المعتمدة قبل جمع العينة.',
       'اتبع إجراء جمع عينة الشعر المعتمد من المختبر لاختبار TRACED. (الإجراء نفسه غير مضمّن في هذه النسخة المؤقتة.)',
       'أغلق العينة وضع عليها الملصق واحفظها كما يوجّه المختبر تمامًا.',
     ],
     checklist: [
       { id: 'qr_checked', label: 'تم التحقق من رمز QR لهذا الفرع' },
-      { id: 'identity_verified', label: 'اكتمل التحقق من الهوية' },
       { id: 'procedure_followed', label: 'تم اتباع إجراء الجمع المعتمد من المختبر' },
       { id: 'sample_secured', label: 'تم إغلاق العينة وحفظها حسب التعليمات' },
     ],

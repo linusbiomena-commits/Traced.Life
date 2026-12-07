@@ -105,11 +105,12 @@ describe('QR scanning outcomes', () => {
     expect(Object.keys(res.body).sort()).toEqual(SCAN_KEYS);
     expect(res.body).toMatchObject({
       qrValid: true, trackingId: registration.trackingId, patientGender: 'female', sampleType: 'hair',
-      sampleStatus: 'awaiting_sample_collection', identityVerification: { status: 'not_verified', method: null }, canCollect: false,
+      sampleStatus: 'awaiting_sample_collection', identityVerification: { status: 'not_verified', method: null },
       branch: { id: branch['DEV-RUH-01'] },
     });
-    expect(res.body.collectionInstructions).toMatchObject({ version: '0.1-provisional', provisional: true });
+    expect(res.body.collectionInstructions).toMatchObject({ version: '0.2-provisional', provisional: true });
     expect(res.body.collectionInstructions.checklist.length).toBeGreaterThan(0);
+    expect(res.body.collectionInstructions.checklist.map((i: { id: string }) => i.id)).not.toContain('identity_verified');
     // Scanning the same QR again resumes the same session (no duplicate sessions).
     expect((await scan(s.c, text)).body.collectionSessionId).toBe(res.body.collectionSessionId);
   });
@@ -221,26 +222,24 @@ describe('identity verification framework', () => {
     const v = (await scan(s.c, text)).body;
     expect(v.identityVerification.status).toBe('not_verified');
     expect((await verify(s.c, v.collectionSessionId, 'pending')).body.identityVerification).toEqual({ status: 'pending', method: 'dev_simulated' });
-    expect((await collect(s.c, v.collectionSessionId, v)).body.error.code).toBe('IDENTITY_NOT_VERIFIED');
-    expect((await verify(s.c, v.collectionSessionId, 'failed')).body.canCollect).toBe(false);
-    expect((await collect(s.c, v.collectionSessionId, v)).body.error.code).toBe('IDENTITY_NOT_VERIFIED');
+    expect((await verify(s.c, v.collectionSessionId, 'failed')).body.identityVerification.status).toBe('failed');
     const ok = (await verify(s.c, v.collectionSessionId, 'verified')).body;
-    expect(ok).toMatchObject({ identityVerification: { status: 'verified', method: 'dev_simulated' }, canCollect: true });
+    expect(ok).toMatchObject({ identityVerification: { status: 'verified', method: 'dev_simulated' } });
     const rows = await t.db.query('SELECT status, method, performed_by FROM identity_verifications WHERE registration_id = $1 ORDER BY id', [registration.id]);
     expect(rows.rows.map((r) => r.status)).toEqual(['pending', 'failed', 'verified']);
     expect(rows.rows.every((r) => r.performed_by === s.userId && r.method === 'dev_simulated')).toBe(true);
     await expect(t.db.query(`UPDATE identity_verifications SET status = 'verified'`)).rejects.toThrow(/append-only/);
   });
 
-  it('a correction to the patient’s details invalidates an earlier verification', async () => {
+  it('a correction to the patient’s details invalidates an earlier verification (record only; no longer blocks collection)', async () => {
     const { text, registration, c } = await registrationWithQr();
     const s = await staffAt(['DEV-RUH-01']);
     const ready = await readyToCollect(s.c, text);
-    expect(ready.canCollect).toBe(true);
+    expect(ready.kit).toBeTruthy();
     await c.request('PATCH', `/me/registrations/${registration.id}/patient`, { patient: { firstName: 'Leila', lastName: 'Al-Harbi', dateOfBirth: registration.patient.dateOfBirth, gender: 'female' } });
     const after = (await s.c.get(`/staff/collection-sessions/${ready.collectionSessionId}`)).body;
     expect(after.identityVerification.status).toBe('not_verified');
-    expect((await collect(s.c, ready.collectionSessionId, ready)).body.error.code).toBe('IDENTITY_NOT_VERIFIED');
+    expect((await collect(s.c, ready.collectionSessionId, ready)).body.error?.code).not.toBe('IDENTITY_NOT_VERIFIED');
   });
 
   it('the development mechanism is unavailable when disabled, and the configuration refuses it in production', async () => {
@@ -273,11 +272,11 @@ describe('sample collection confirmation', () => {
     expect((await t.db.query('SELECT status FROM kits WHERE id = $1', [ready.kit.id])).rows[0]!.status).toBe('consumed');
 
     const sample = (await t.db.query(
-      `SELECT s.registration_id, s.branch_id, s.collected_by, s.checklist, i.version, v.status AS verification, v.method
-         FROM samples s JOIN collection_instructions i ON i.id = s.instructions_id JOIN identity_verifications v ON v.id = s.identity_verification_id
+      `SELECT s.registration_id, s.branch_id, s.collected_by, s.checklist, i.version, s.identity_verification_id
+         FROM samples s JOIN collection_instructions i ON i.id = s.instructions_id
         WHERE s.registration_id = $1`, [registration.id])).rows;
     expect(sample).toHaveLength(1);
-    expect(sample[0]).toMatchObject({ branch_id: branch['DEV-RUH-01'], collected_by: s.userId, version: '0.1-provisional', verification: 'verified', method: 'dev_simulated' });
+    expect(sample[0]).toMatchObject({ branch_id: branch['DEV-RUH-01'], collected_by: s.userId, version: '0.2-provisional', identity_verification_id: null }); // no identity check since 7 Dec 2026
     expect(sample[0]!.checklist).toEqual(ready.collectionInstructions.checklist.map((i: { id: string }) => i.id).sort());
     const hist = (await t.db.query(`SELECT from_status, to_status, changed_by, actor_role FROM registration_status_history WHERE registration_id = $1 ORDER BY id DESC LIMIT 1`, [registration.id])).rows[0];
     expect(hist).toEqual({ from_status: 'awaiting_sample_collection', to_status: 'sample_collected', changed_by: s.userId, actor_role: 'collection_staff' });

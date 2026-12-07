@@ -140,7 +140,10 @@ test('full collection with the simulated camera: scan → age/gender only → ve
   for (const pii of ['Layla', 'Alfahad', 'Guardianname', '551239876', '-01-10', cust.text]) expect(text).not.toContain(pii);
   // Owner instruction (1 Dec 2026): no separate identity card; open requirements are listed with their reason.
   await expect(page.locator('[data-eligibility="blocked"]')).toContainText('Not yet eligible for collection');
-  await expect(page.locator('[data-reason="IDENTITY_NOT_VERIFIED"]')).toHaveText('Patient identification is incomplete.');
+  // 7 Dec 2026 (owner): no patient identity check in the Partner Portal.
+  await expect(page.locator('[data-reason="IDENTITY_NOT_VERIFIED"]')).toHaveCount(0);
+  await expect(page.locator('[data-requirement="identity"]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Check identity' })).toHaveCount(0);
   await expect(page.locator('[data-reason="KIT_NOT_LINKED"]')).toHaveText('Permanent kit has not been linked.');
   await expect(page.getByRole('button', { name: 'Confirm sample collected' })).toBeDisabled();
   await shot(page, '04-scan-result-en');
@@ -160,8 +163,7 @@ test('full collection with the simulated camera: scan → age/gender only → ve
   await expect(page.locator('[data-identifiers]')).toContainText(kit.kitId);
   await expect(page.locator('[data-identifiers]')).toContainText('WRD-E2E-0001');
 
-  // Identity (development-only simulation) and checklist.
-  await page.getByRole('button', { name: 'Verified', exact: true }).click();
+  // Checklist (no identity step since 7 Dec 2026).
   await expect(page.locator('[data-eligibility="eligible"]')).toContainText('Eligible for collection');
   await expect(page.getByRole('button', { name: 'Confirm sample collected' })).toBeDisabled(); // checklist still empty
   for (const box of await page.locator('fieldset input[type=checkbox]').all()) await box.check();
@@ -278,7 +280,8 @@ test('Arabic staff portal is right-to-left and fully Arabic', async ({ page, bro
   await page.getByRole('button', { name: 'تشغيل الكاميرا' }).click();
   await expect(page.getByRole('heading', { name: 'رمز QR صالح' })).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('main')).toContainText('أنثى');
-  await expect(page.locator('[data-reason="IDENTITY_NOT_VERIFIED"]')).toHaveText('التحقق من هوية المريض غير مكتمل.');
+  await expect(page.locator('[data-reason="IDENTITY_NOT_VERIFIED"]')).toHaveCount(0);
+  await expect(page.locator('[data-reason="KIT_NOT_LINKED"]')).toHaveCount(1);
   await expect(page.locator('[data-eligibility="blocked"]')).toContainText('غير مؤهل لجمع العينة بعد');
   expect(await page.locator('main').innerText()).not.toMatch(/Noura|Alfahad|Guardianname/);
   await shot(page, '13-scan-result-ar');
