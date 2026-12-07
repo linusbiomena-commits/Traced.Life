@@ -1,5 +1,11 @@
 # TRACED: Changelog
 
+## 2026-12-07: Permanent kit label: smaller-QR test layouts and a flag label (physical tube test; nothing approved)
+- Owner's physical test: the kit QR (22.6 mm incl. quiet zone on the 45 × 25 mm label) scans flat but not on the curved sample tube.
+- `server/src/modules/identifiers/label-pdf.ts`: optional layout settings for test prints only: `qrMm` (QR size incl. the 4-module quiet zone; tested 18 / 15 / 12 mm, vertically centred), `dpi` (snaps modules to whole printer dots and the dot grid; at 203 dpi the only even-module sizes are 11.3 / 16.9 / 22.5 mm), `layout: 'flag'` (tube panel with the vertical Kit ID + two fold-together flag panels each carrying the same QR and Kit ID; `flagTubeMm` 8–15 mm). Same QR content, Kit ID, page size and vector black-on-white drawing.
+- Unchanged: the default layout of every size (byte-identical, enforced by `server/test/kit-label-layout.test.ts`), the API (`/admin/kits/labels.pdf` sizes), the admin portal, Kit ID format, QR tokens and security, identifiers, registration QR codes, custody and the database. No variant is offered to admins until the owner confirms a size by physical scanning.
+- Test PDFs (synthetic, real-format QR content) with instructions and simulation results are kept outside the public repository.
+
 ## 2026-12-07: Pilot and production can never be confused (migration 0036; production preparation, nothing activated)
 - Migration **0036** (additive): `deployment_environment`, one row set once and never changed (UPDATE/DELETE/TRUNCATE refused). `deploy/oci/vm/vm_70_mark_db_environment.sh` marks `traced_preview` (and restored copies) `pilot` and `traced` `production` (dry run unless `yes`).
 - Start-up check: a production server (`NODE_ENV=production`) refuses to start unless its database is marked `production`, so it can never write real records into `traced_preview`. A pilot or development server refuses the database marked `production`. Development seeding, `dev:test-accounts` and the UAT shared-password tool also refuse it, whatever `NODE_ENV` says. Unmarked databases (local development, tests) are unchanged.
