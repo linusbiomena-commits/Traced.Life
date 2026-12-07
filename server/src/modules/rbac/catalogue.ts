@@ -82,6 +82,8 @@ export const PERMISSIONS = [
   'mena.pickup', // D16 (migration 0026): physical pickup at partner branches
   // Migration 0037: Customer Registration setting (open / close new customer registrations).
   'registration.control',
+  // Migration 0038: approve or withdraw a partner branch for TRACED services.
+  'branch.authorize',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -89,7 +91,7 @@ export type Permission = (typeof PERMISSIONS)[number];
 const ADMIN_COMMON: Permission[] = [
   'custody.record_branch', 'custody.record_lab', 'custody.correct',
   'registration.read_full', 'registration.manage', 'qr.revoke', 'email.manage',
-  'staff.manage', 'branch.manage', 'audit.read', 'stats.read', 'report.export', 'instructions.draft',
+  'staff.manage', 'branch.manage', 'branch.authorize', 'audit.read', 'stats.read', 'report.export', 'instructions.draft',
 ];
 
 export const ROLE_PERMISSIONS: Record<RoleKey, Permission[]> = {

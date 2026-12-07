@@ -1,5 +1,13 @@
 # TRACED: Changelog
 
+## 2026-12-08: Wareed branch network, organisation-wide staff access, cross-branch collection, kit pool and transfers (LOCAL ONLY, not deployed)
+- Owner's request (sections 1–15). Report: `docs/wareed/WAREED-INTEGRATION-REPORT.md`; deployment and rollback: `docs/wareed/DEPLOY-AND-ROLLBACK.md`; directory and verification: `docs/wareed/`.
+- Migration 0038 (additive): branch directory fields, `staff_partner_assignments` (no delete; history kept), view `staff_effective_branches`, `kit_events.from_branch_id`, permission `branch.authorize`. Grants in `server/sql/production-roles.sql`.
+- Directory import CLI `server/src/cli/import-branch-directory.ts` (dry run / import, one transaction, change report). New branches inactive and not authorised; earlier Phase 9 records adopted by map link or unambiguous name; missing branches flagged, never deleted.
+- API: organisation access for staff; working branch validated per request; collection at any authorised branch of the same organisation (actual branch on the sample, preferred branch kept, audited); Wareed-only customer branch list; kits to "Wareed – All Branches", dispatch destination, audited transfers; branch authorisation, history and CSV export.
+- Portal (EN/AR): Admin Branches, Kits, Staff; Staff working-branch picker and cross-branch notice; customer branch finder (region/city/search, map links, verified hours only).
+- Tests: `server/test/wareed-network.test.ts` (8), `server/test/e2e/wareed.spec.ts`; existing tests updated for the new rules (cross-branch within an organisation now allowed; new branches need authorisation before customers see them).
+
 ## 2026-12-07: PRODUCTION TRANSITION: www.tracedmena.life and every portal now run on the production database `traced`
 - Owner's instruction: permanent transition of the website and all portals together; access password kept for now; unfinished registration and clinical services stay off; no new database, website or paid infrastructure.
 - `deploy/oci/vm/vm_74_production_cutover.sh` (new): `check` (read-only; renders the production environment with the current `vm_07` generator and validates it in a throwaway container), `switch` (backs up every server file `vm_07` rewrites, runs `vm_07 … production`, restores the pilot configuration automatically if production is unhealthy, then revokes CONNECT on `traced_preview` from the application roles), `verify` (read-only), `ref` (moves the production API to another image with automatic rollback) and `invite` (production account for an owner-named person). The first check stopped the switch: the server's installed env generator predated the production-key branch and would have given production the pilot's keys.

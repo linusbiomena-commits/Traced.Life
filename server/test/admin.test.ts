@@ -242,8 +242,11 @@ describe('branch transfer', () => {
     expect(mail.data.trackingId).toBe(registration.trackingId);
     expect(JSON.stringify(mail.data)).not.toContain('Layla');
     expect((await custC.get(`/me/registrations/${registration.id}`)).body.registration.branch.id).toBe(branch['DEV-JED-01']);
-    // Collection now works only at the new branch.
-    expect((await scan(staff.c, text, branch['DEV-RUH-01'])).status).toBe(403);
+    // Migration 0038: the new branch is the order's preferred branch; another branch of the same organisation may still
+    // collect (cross-branch collection, recorded as such). Here the sample is collected at the new branch.
+    const elsewhere = await scan(staff.c, text, branch['DEV-RUH-01']);
+    expect(elsewhere.status).toBe(200);
+    expect(elsewhere.body).toMatchObject({ crossBranch: true, preferredBranch: { id: branch['DEV-JED-01'] } });
     expect((await collectSample(staff.c, text, branch['DEV-JED-01'])).status).toBe(200);
     expect((await admin.c.post(`/admin/registrations/${registration.id}/transfer`, { branchId: branch['DEV-RUH-01'], reason: 'after collection' })).body.error.code).toBe('REGISTRATION_NOT_OPEN');
   });
@@ -481,6 +484,8 @@ describe('branch management', () => {
 
   it('deactivation protects pending registrations, hides the branch from new registrations and blocks collection', async () => {
     const created = (await admin.c.post('/admin/branches', { code: 'DEV-TMP-01', nameEn: 'Temp', nameAr: 'مؤقت', cityEn: 'Riyadh', cityAr: 'الرياض' })).body.branch;
+    // Migration 0038: a new branch is offered to customers only once it is authorised for TRACED.
+    expect((await admin.c.post(`/admin/branches/${created.id}/authorization`, { collection: true, dropoff: true, home: false, reason: 'approved for TRACED (test)' })).status).toBe(200);
     const { registration, text } = await registrationWithQr({ branchId: created.id });
     const staff = await staffAt(['DEV-RUH-01']);
     await assignBranch(t, staff.userId, created.id);
@@ -670,7 +675,7 @@ describe('patient privacy regression', () => {
     }
     const v = await scan(staff.c, text, branch['DEV-JED-01']);
     expect(v.status).toBe(200);
-    expect(Object.keys(v.body).sort()).toEqual(['branch', 'canCollect', 'collectionAreaRequired', 'collectionInstructions', 'collectionSessionId', 'devVerificationAvailable', 'identityVerification', 'orderChecks', 'patientAge', 'patientGender', 'qrValid', 'sampleStatus', 'sampleType', 'trackingId']);
+    expect(Object.keys(v.body).sort()).toEqual(['branch', 'canCollect', 'collectionAreaRequired', 'collectionInstructions', 'collectionSessionId', 'crossBranch', 'devVerificationAvailable', 'identityVerification', 'orderChecks', 'patientAge', 'patientGender', 'qrValid', 'sampleStatus', 'sampleType', 'trackingId']);
     expect(JSON.stringify(v.body)).not.toContain(canary);
     expect(JSON.stringify(v.body)).not.toContain('551112223');
   });

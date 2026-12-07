@@ -16,6 +16,7 @@ import { audit } from '../audit/audit.service.ts';
 import { staffOrderIndicators } from '../operations/operations.service.ts';
 import { recordPartnerRefTx } from './identifiers.service.ts';
 import { resolveKit } from './kits.ts';
+import { samePartner } from '../collection/collection.service.ts';
 
 type AuditMeta = { actorUserId: string | null; actorRole: string | null; ip: string | null; userAgent: string | null; requestId: string };
 
@@ -23,7 +24,7 @@ const notRecognised = () => new AppError(404, 'KIT_NOT_RECOGNISED', 'This is not
 
 async function staffBranches(db: Queryable, userId: string): Promise<Set<string>> {
   return new Set((await db.query<{ branch_id: string }>(
-    'SELECT branch_id FROM staff_branch_assignments WHERE user_id = $1 AND revoked_at IS NULL', [userId])).rows.map((r) => r.branch_id));
+    'SELECT branch_id FROM staff_effective_branches WHERE user_id = $1 AND revoked_at IS NULL', [userId])).rows.map((r) => r.branch_id));
 }
 
 type SessionRow = { registration_id: string; branch_id: string; staff_user_id: string; completed_at: Date | null; expired: boolean; partner_id: string | null };
@@ -58,7 +59,9 @@ async function linkKitTx(tx: Queryable, deps: Deps, actor: SessionInfo, sessionI
     // Lock order: registration first (as everywhere else), then kits.
     const reg = (await tx.query<{ id: string; status: string; patient_id: string; tracking_id: string; branch_id: string }>(
       'SELECT id, status, patient_id, tracking_id, branch_id FROM registrations WHERE id = $1 FOR UPDATE', [s.registration_id])).rows[0]!;
-    if (reg.branch_id !== s.branch_id) throw new AppError(403, 'BRANCH_NOT_AUTHORIZED', 'This order is for another branch.');
+    // Migration 0038: the kit is linked at the staff member's WORKING branch (the session branch). The order may have been
+    // registered for another branch of the same organisation (cross-branch collection); never another organisation's.
+    if (!reg.branch_id || !(await samePartner(tx, s.branch_id, reg.branch_id))) throw new AppError(403, 'BRANCH_NOT_AUTHORIZED', 'This order is for another organisation.');
     if (reg.status !== 'awaiting_sample_collection') throw new AppError(409, 'REGISTRATION_INACTIVE', 'A kit can only be linked before the sample is collected.');
     const found = await resolveKit(tx, deps, code);
     if (!found) throw notRecognised();

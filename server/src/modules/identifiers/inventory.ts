@@ -32,15 +32,81 @@ async function lockKits(tx: pg.PoolClient, kitIds: string[]): Promise<KitRow[]> 
   return rows;
 }
 
-async function events(tx: pg.PoolClient, rows: { id: string; from: string; to: string }[], type: string, extra: {
+async function events(tx: pg.PoolClient, rows: { id: string; from: string; to: string; fromBranch?: string | null }[], type: string, extra: {
   partnerId?: string | null; branchId?: string | null; reason?: string | null; dispatchId?: string | null; actorUserId: string; actorRole: string | null;
 }) {
   if (!rows.length) return;
   await tx.query(
-    `INSERT INTO kit_events (kit_id, event_type, from_status, to_status, partner_id, branch_id, actor_user_id, actor_role, reason, dispatch_id)
-     SELECT u.id, $2, u.f, u.t, $3, $4, $5, $6, $7, $8 FROM unnest($1::uuid[], $9::text[], $10::text[]) AS u(id, f, t)`,
+    `INSERT INTO kit_events (kit_id, event_type, from_status, to_status, partner_id, branch_id, actor_user_id, actor_role, reason, dispatch_id, from_branch_id)
+     SELECT u.id, $2, u.f, u.t, $3, $4, $5, $6, $7, $8, u.fb FROM unnest($1::uuid[], $9::text[], $10::text[], $11::uuid[]) AS u(id, f, t, fb)`,
     [rows.map((r) => r.id), type, extra.partnerId ?? null, extra.branchId ?? null, extra.actorUserId, extra.actorRole, extra.reason ?? null, extra.dispatchId ?? null,
-      rows.map((r) => r.from), rows.map((r) => r.to)]);
+      rows.map((r) => r.from), rows.map((r) => r.to), rows.map((r) => r.fromBranch ?? null)]);
+}
+
+/** Migration 0038: the organisations kits may be allocated to as a whole ("Wareed – All Branches"). */
+export const KIT_ORGANIZATIONS = ['WAREED'] as const;
+
+type BranchCheck = { id: string; partner_id: string; code: string };
+/** An active, TRACED-authorised branch of an active partner (the only kind of branch that may hold kits). */
+async function kitBranch(tx: pg.PoolClient, branchId: string): Promise<BranchCheck> {
+  const b = (await tx.query<{ id: string; partner_id: string | null; active: boolean; authorised: boolean; partner_active: boolean | null; partner_code: string | null; code: string }>(
+    `SELECT b.id, b.partner_id, b.active, (b.traced_collection OR b.traced_dropoff OR b.traced_home) AS authorised, p.active AS partner_active, p.code AS partner_code, b.code
+       FROM collection_branches b LEFT JOIN partners p ON p.id = b.partner_id WHERE b.id = $1 FOR SHARE OF b`, [branchId])).rows[0];
+  if (!b) throw Errors.notFound();
+  if (!b.partner_id || !b.partner_active) throw new AppError(422, 'BRANCH_NOT_AUTHORIZED_FOR_KITS', 'This branch does not belong to an active partner.');
+  // Migration 0038: new kit allocations, transfers and dispatches go to the selectable organisation(s) only (Wareed).
+  if (!(KIT_ORGANIZATIONS as readonly string[]).includes(String(b.partner_code))) throw new AppError(422, 'PARTNER_NOT_SELECTABLE', 'Choose a Wareed Medical Laboratories branch.');
+  if (!b.active || !b.authorised) throw new AppError(422, 'BRANCH_NOT_AUTHORIZED_FOR_KITS', 'Kits can only be allocated to an active branch authorised for TRACED.');
+  return { id: b.id, partner_id: b.partner_id, code: b.code };
+}
+
+/**
+ * Migration 0038, Option A: allocates new kits to an ORGANISATION as a whole ("Wareed – All Branches"): each kit exists
+ * once, belongs to the organisation's pool (partner set, no branch) and gets its physical branch when it is dispatched.
+ * No kit is duplicated, regenerated or re-labelled; the usual reconciliation (dispatch, receipt, link) still applies.
+ */
+export async function allocateKitsToOrganization(deps: Deps, actor: SessionInfo, kitIds: string[], partnerCode: string, meta: AuditMeta) {
+  return withTx(deps.db, async (tx) => {
+    if (!(KIT_ORGANIZATIONS as readonly string[]).includes(partnerCode)) throw new AppError(422, 'PARTNER_NOT_SELECTABLE', 'Choose Wareed Medical Laboratories.');
+    const p = (await tx.query<{ id: string }>('SELECT id FROM partners WHERE code = $1 AND active', [partnerCode])).rows[0];
+    if (!p) throw new AppError(422, 'PARTNER_UNKNOWN', 'Choose an existing partner organisation.');
+    const kits = await lockKits(tx, kitIds);
+    const same = kits.filter((k) => k.status === 'allocated' && k.partner_id === p.id && !k.branch_id);
+    const bad = kits.filter((k) => k.status !== 'generated' && !same.includes(k));
+    if (bad.length) throw conflict('KIT_NOT_ALLOCATABLE', 'Only new, unallocated kits can be allocated (not damaged, missing, revoked, dispatched or already used).', bad);
+    const todo = kits.filter((k) => k.status === 'generated');
+    if (todo.length) {
+      await tx.query(`UPDATE kits SET status = 'allocated', partner_id = $2, branch_id = NULL, status_changed_at = now(), status_reason = NULL WHERE id = ANY($1::uuid[])`, [todo.map((k) => k.id), p.id]);
+      await events(tx, todo.map((k) => ({ id: k.id, from: k.status, to: 'allocated' })), 'allocated', { partnerId: p.id, branchId: null, actorUserId: actor.userId, actorRole: meta.actorRole });
+      await audit(tx, { ...meta, action: 'kit.allocated', outcome: 'success', targetType: 'partner', targetId: p.id, metadata: { kits: todo.length, organization: partnerCode, scope: 'all_branches' } });
+    }
+    return { changed: todo.length, unchanged: same.length };
+  });
+}
+
+/**
+ * Migration 0038, Option B: audited transfer of kits between branches of the SAME organisation (or from the organisation's
+ * pool to one branch). Allocated kits stay allocated; kits on their way are re-routed; kits already RECEIVED at a branch go
+ * back on the road ('dispatched') and the destination confirms receipt, so the physical count always reconciles. Kits linked
+ * to an order, used, damaged, missing or revoked are never transferred.
+ */
+export async function transferKits(deps: Deps, actor: SessionInfo, kitIds: string[], toBranchId: string, reason: string, meta: AuditMeta) {
+  return withTx(deps.db, async (tx) => {
+    const to = await kitBranch(tx, toBranchId);
+    const kits = await lockKits(tx, kitIds);
+    const bad = kits.filter((k) => !['allocated', 'dispatched', 'received'].includes(k.status) || k.partner_id !== to.partner_id);
+    if (bad.length) throw conflict('KIT_NOT_TRANSFERABLE', 'Only allocated, dispatched or received kits of the same organisation can be transferred (not kits linked to an order or used).', bad);
+    const same = kits.filter((k) => k.branch_id === to.id);
+    if (same.length) throw conflict('KIT_ALREADY_AT_BRANCH', 'These kits are already at the destination branch.', same);
+    const rows = kits.map((k) => ({ id: k.id, from: k.status, to: k.status === 'received' ? 'dispatched' : k.status, fromBranch: k.branch_id }));
+    await tx.query(
+      `UPDATE kits k SET branch_id = $2, status = u.t, status_changed_at = now() FROM unnest($1::uuid[], $3::text[]) AS u(id, t) WHERE k.id = u.id`,
+      [rows.map((r) => r.id), to.id, rows.map((r) => r.to)]);
+    await events(tx, rows, 'transferred', { partnerId: to.partner_id, branchId: to.id, reason, actorUserId: actor.userId, actorRole: meta.actorRole });
+    await audit(tx, { ...meta, action: 'kit.transferred', outcome: 'success', targetType: 'branch', targetId: to.id,
+      metadata: { kits: kits.length, kitIds: kits.slice(0, 50).map((k) => k.kit_code), toBranch: to.code, fromBranchIds: [...new Set(kits.map((k) => k.branch_id))], reason } });
+    return { changed: kits.length, inTransit: rows.filter((r) => r.to === 'dispatched' && r.from === 'received').length };
+  });
 }
 
 function conflict(code: string, message: string, kits: KitRow[]) {
@@ -50,12 +116,7 @@ function conflict(code: string, message: string, kits: KitRow[]) {
 /** Allocates kits to an active, TRACED-authorised branch of an active partner. */
 export async function allocateKits(deps: Deps, actor: SessionInfo, kitIds: string[], branchId: string, meta: AuditMeta) {
   return withTx(deps.db, async (tx) => {
-    const b = (await tx.query<{ id: string; partner_id: string | null; active: boolean; authorised: boolean; partner_active: boolean | null; code: string }>(
-      `SELECT b.id, b.partner_id, b.active, (b.traced_collection OR b.traced_dropoff OR b.traced_home) AS authorised, p.active AS partner_active, b.code
-         FROM collection_branches b LEFT JOIN partners p ON p.id = b.partner_id WHERE b.id = $1`, [branchId])).rows[0];
-    if (!b) throw Errors.notFound();
-    if (!b.partner_id || !b.partner_active) throw new AppError(422, 'BRANCH_NOT_AUTHORIZED_FOR_KITS', 'This branch does not belong to an active partner.');
-    if (!b.active || !b.authorised) throw new AppError(422, 'BRANCH_NOT_AUTHORIZED_FOR_KITS', 'Kits can only be allocated to an active branch authorised for TRACED.');
+    const b = await kitBranch(tx, branchId);
     const kits = await lockKits(tx, kitIds);
     const same = kits.filter((k) => k.status === 'allocated' && k.branch_id === branchId);
     const bad = kits.filter((k) => k.status !== 'generated' && !same.includes(k));
@@ -84,11 +145,23 @@ export async function unallocateKits(deps: Deps, actor: SessionInfo, kitIds: str
 }
 
 /** Dispatches allocated kits of ONE branch as one consignment (optional manual shipment reference). */
-export async function dispatchKits(deps: Deps, actor: SessionInfo, kitIds: string[], shipmentRef: string | null, note: string | null, meta: AuditMeta) {
+export async function dispatchKits(deps: Deps, actor: SessionInfo, kitIds: string[], shipmentRef: string | null, note: string | null, meta: AuditMeta, destinationBranchId: string | null = null) {
   return withTx(deps.db, async (tx) => {
     const kits = await lockKits(tx, kitIds);
     const bad = kits.filter((k) => k.status !== 'allocated');
     if (bad.length) throw conflict('KIT_NOT_DISPATCHABLE', 'Only allocated kits can be dispatched.', bad);
+    // Migration 0038: kits allocated to the whole organisation get their physical branch now (same organisation only).
+    const pooled = kits.filter((k) => !k.branch_id);
+    if (pooled.length) {
+      if (!destinationBranchId) throw new AppError(422, 'KIT_DESTINATION_REQUIRED', 'Choose the branch these kits are sent to.');
+      const dest = await kitBranch(tx, destinationBranchId);
+      const foreign = pooled.filter((k) => k.partner_id !== dest.partner_id);
+      if (foreign.length) throw conflict('KIT_NOT_DISPATCHABLE', 'Kits can only be sent to a branch of the organisation they are allocated to.', foreign);
+      await tx.query('UPDATE kits SET branch_id = $2 WHERE id = ANY($1::uuid[])', [pooled.map((k) => k.id), dest.id]);
+      for (const k of pooled) k.branch_id = dest.id;
+    } else if (destinationBranchId && kits.some((k) => k.branch_id !== destinationBranchId)) {
+      throw new AppError(422, 'KIT_MIXED_BRANCHES', 'These kits are allocated to another branch: transfer them first.');
+    }
     const branches = new Set(kits.map((k) => k.branch_id));
     if (branches.size !== 1) throw new AppError(422, 'KIT_MIXED_BRANCHES', 'Dispatch kits for one branch at a time.');
     const { partner_id: partnerId, branch_id: branchId } = kits[0]!;
@@ -106,7 +179,7 @@ export async function dispatchKits(deps: Deps, actor: SessionInfo, kitIds: strin
 export async function receiveKits(deps: Deps, actor: SessionInfo, kitIds: string[], meta: AuditMeta) {
   return withTx(deps.db, async (tx) => {
     const kits = await lockKits(tx, kitIds);
-    const assigned = new Set((await tx.query<{ branch_id: string }>('SELECT branch_id FROM staff_branch_assignments WHERE user_id = $1 AND revoked_at IS NULL', [actor.userId])).rows.map((r) => r.branch_id));
+    const assigned = new Set((await tx.query<{ branch_id: string }>('SELECT branch_id FROM staff_effective_branches WHERE user_id = $1 AND revoked_at IS NULL', [actor.userId])).rows.map((r) => r.branch_id));
     // Another branch's (or partner's) kit looks exactly like an unknown one.
     if (kits.some((k) => !k.branch_id || !assigned.has(k.branch_id))) throw Errors.notFound();
     const done = kits.filter((k) => k.status === 'received');
@@ -254,8 +327,9 @@ export async function kitRecord(db: Queryable, kitId: string) {
        LEFT JOIN collection_branches b ON b.id = k.branch_id WHERE k.id = $1`, [kitId])).rows[0];
   if (!k) throw Errors.notFound();
   const ev = (await db.query(
-    `SELECT e.event_type, e.from_status, e.to_status, e.reason, e.occurred_at, e.actor_role, u.email, b.code AS branch_code, d.shipment_ref
+    `SELECT e.event_type, e.from_status, e.to_status, e.reason, e.occurred_at, e.actor_role, u.email, b.code AS branch_code, fb.code AS from_branch_code, d.shipment_ref
        FROM kit_events e LEFT JOIN users u ON u.id = e.actor_user_id LEFT JOIN collection_branches b ON b.id = e.branch_id LEFT JOIN kit_dispatches d ON d.id = e.dispatch_id
+       LEFT JOIN collection_branches fb ON fb.id = e.from_branch_id
       WHERE e.kit_id = $1 ORDER BY e.id`, [kitId])).rows;
   const prints = (await db.query(
     `SELECT lp.printed_at, lp.label_size, lp.reprint, lp.reason, u.email FROM kit_label_prints lp JOIN users u ON u.id = lp.printed_by WHERE lp.kit_id = $1 ORDER BY lp.id`, [kitId])).rows;
@@ -275,7 +349,7 @@ export async function kitRecord(db: Queryable, kitId: string) {
       partner: k.partner ? { code: k.partner, nameEn: k.partner_en, nameAr: k.partner_ar } : null,
       branch: k.branch_code ? { code: k.branch_code, nameEn: k.name_en, nameAr: k.name_ar } : null,
     },
-    history: ev.map((e) => ({ event: e.event_type, from: e.from_status, to: e.to_status, reason: e.reason, at: iso(e.occurred_at), by: e.email, role: e.actor_role, branch: e.branch_code, shipmentRef: e.shipment_ref })),
+    history: ev.map((e) => ({ event: e.event_type, from: e.from_status, to: e.to_status, reason: e.reason, at: iso(e.occurred_at), by: e.email, role: e.actor_role, branch: e.branch_code, fromBranch: e.from_branch_code, shipmentRef: e.shipment_ref })),
     labelPrints: prints.map((x) => ({ at: iso(x.printed_at), size: x.label_size, reprint: x.reprint, reason: x.reason, by: x.email })),
     orders: links.map((l) => ({
       registrationId: l.registration_id, orderId: l.tracking_id, customerId: l.customer_code, partnerRef: l.partner_ref, patientInitials: patientInitials(l.first_name, l.last_name),
@@ -299,7 +373,7 @@ export async function staffKits(db: Queryable, userId: string) {
             (SELECT s.status FROM samples s WHERE s.kit_ref = k.id ORDER BY s.collected_at DESC LIMIT 1) AS sample_status,
             EXISTS (SELECT 1 FROM samples s JOIN custody_events e ON e.sample_id = s.id WHERE s.kit_ref = k.id AND e.to_status = 'picked_up_from_partner' AND e.event_type = 'transition') AS picked_up
        FROM kits k JOIN collection_branches b ON b.id = k.branch_id
-       JOIN staff_branch_assignments a ON a.branch_id = k.branch_id AND a.user_id = $1 AND a.revoked_at IS NULL
+       JOIN staff_effective_branches a ON a.branch_id = k.branch_id AND a.user_id = $1 AND a.revoked_at IS NULL
        LEFT JOIN LATERAL (SELECT kd.shipment_ref, kd.dispatched_at FROM kit_events e JOIN kit_dispatches kd ON kd.id = e.dispatch_id
                            WHERE e.kit_id = k.id ORDER BY e.id DESC LIMIT 1) d ON true
       -- Migration 0025 / D16: also the branch's collected kits (with history after they left the branch).
@@ -316,7 +390,7 @@ export async function staffKits(db: Queryable, userId: string) {
  */
 export async function staffKitSummary(db: Queryable, userId: string) {
   const r = (await db.query<Record<string, number>>(
-    `WITH mine AS (SELECT branch_id FROM staff_branch_assignments WHERE user_id = $1 AND revoked_at IS NULL),
+    `WITH mine AS (SELECT branch_id FROM staff_effective_branches WHERE user_id = $1 AND revoked_at IS NULL),
           smp AS (SELECT s.id, s.status FROM samples s WHERE s.branch_id IN (SELECT branch_id FROM mine) AND s.legacy_quarantined_at IS NULL AND s.kit_ref IS NOT NULL)
      SELECT (SELECT count(*) FROM kits WHERE branch_id IN (SELECT branch_id FROM mine) AND status = 'dispatched')::int AS incoming,
             (SELECT count(*) FROM kits WHERE branch_id IN (SELECT branch_id FROM mine) AND status = 'received')::int AS available,

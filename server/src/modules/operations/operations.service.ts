@@ -28,7 +28,7 @@ const conflict = (code: string, message: string, details?: Record<string, unknow
 const invalid = (code: string, message: string) => new AppError(422, code, message);
 
 async function assignedBranch(db: Queryable, userId: string, branchId: string): Promise<boolean> {
-  return Boolean((await db.query('SELECT 1 FROM staff_branch_assignments WHERE user_id = $1 AND branch_id = $2 AND revoked_at IS NULL', [userId, branchId])).rowCount);
+  return Boolean((await db.query('SELECT 1 FROM staff_effective_branches WHERE user_id = $1 AND branch_id = $2 AND revoked_at IS NULL', [userId, branchId])).rowCount);
 }
 
 /**
@@ -38,7 +38,7 @@ async function assignedBranch(db: Queryable, userId: string, branchId: string): 
 export async function coordinatesUnassignedVisits(db: Queryable, userId: string): Promise<boolean> {
   return Boolean((await db.query(
     `SELECT 1 FROM user_roles ur JOIN users u ON u.id = ur.user_id AND u.status = 'active'
-       JOIN staff_branch_assignments a ON a.user_id = ur.user_id AND a.revoked_at IS NULL
+       JOIN staff_effective_branches a ON a.user_id = ur.user_id AND a.revoked_at IS NULL
        JOIN collection_branches b ON b.id = a.branch_id AND b.active AND b.traced_home AND b.partner_id IS NOT NULL
       WHERE ur.user_id = $1 AND ur.role_key = 'home_visit_coordinator' LIMIT 1`, [userId])).rowCount);
 }
@@ -208,7 +208,7 @@ export async function recordHomeVisit(deps: Deps, actor: SessionInfo, registrati
     if (input.status === 'staff_assigned') {
       if (!input.assignedUserId) throw invalid('VALIDATION_FAILED', 'Choose the collection staff member.');
       const ok = await tx.query(
-        `SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id = u.id AND ur.role_key = 'collection_staff' JOIN staff_branch_assignments a ON a.user_id = u.id AND a.branch_id = $2 AND a.revoked_at IS NULL
+        `SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id = u.id AND ur.role_key = 'collection_staff' JOIN staff_effective_branches a ON a.user_id = u.id AND a.branch_id = $2 AND a.revoked_at IS NULL
           WHERE u.id = $1 AND u.status = 'active'`, [input.assignedUserId, reg.branch_id]);
       if (!ok.rowCount) throw invalid('STAFF_NOT_AUTHORIZED', 'Only active collection staff of this branch can be assigned.');
     }
@@ -231,7 +231,7 @@ export async function staffHomeVisits(deps: Deps, actor: SessionInfo, meta: Audi
        FROM registrations r JOIN users u ON u.id = r.account_user_id JOIN patients p ON p.id = r.patient_id LEFT JOIN collection_branches b ON b.id = r.branch_id
       WHERE r.collection_method = 'wareed_home' AND r.status IN ('registration_completed', 'awaiting_sample_collection', 'sample_collected')
         AND ((r.branch_id IS NULL AND $2::boolean)
-             OR EXISTS (SELECT 1 FROM staff_branch_assignments a WHERE a.branch_id = r.branch_id AND a.user_id = $1 AND a.revoked_at IS NULL))
+             OR EXISTS (SELECT 1 FROM staff_effective_branches a WHERE a.branch_id = r.branch_id AND a.user_id = $1 AND a.revoked_at IS NULL))
       ORDER BY (r.branch_id IS NULL) DESC, r.created_at LIMIT 200`, [actor.userId, unassigned]);
   const items = [];
   for (const r of rows) {
@@ -250,7 +250,7 @@ export async function staffHomeVisits(deps: Deps, actor: SessionInfo, meta: Audi
 /** Branches a coordinator may assign a home visit to: their own active assignments at partner branches offering home visits. */
 export async function coordinatorBranches(db: Queryable, userId: string) {
   const { rows } = await db.query<{ id: string; code: string; name_en: string; name_ar: string; city_en: string; city_ar: string }>(
-    `SELECT b.id, b.code, b.name_en, b.name_ar, b.city_en, b.city_ar FROM staff_branch_assignments a
+    `SELECT b.id, b.code, b.name_en, b.name_ar, b.city_en, b.city_ar FROM staff_effective_branches a
        JOIN collection_branches b ON b.id = a.branch_id AND b.active AND b.traced_home AND b.partner_id IS NOT NULL
       WHERE a.user_id = $1 AND a.revoked_at IS NULL ORDER BY b.sort_order, b.code`, [userId]);
   return rows.map((b) => ({ id: b.id, code: b.code, nameEn: b.name_en, nameAr: b.name_ar, cityEn: b.city_en, cityAr: b.city_ar }));

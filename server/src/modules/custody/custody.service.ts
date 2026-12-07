@@ -130,7 +130,7 @@ export async function loadSample(db: Queryable, id: string): Promise<SampleRow |
 
 async function assignedTo(db: Queryable, userId: string, branchId: string): Promise<boolean> {
   const r = await db.query(
-    `SELECT 1 FROM staff_branch_assignments a JOIN collection_branches b ON b.id = a.branch_id
+    `SELECT 1 FROM staff_effective_branches a JOIN collection_branches b ON b.id = a.branch_id
       WHERE a.user_id = $1 AND a.branch_id = $2 AND a.revoked_at IS NULL`, [userId, branchId]);
   return Boolean(r.rowCount);
 }

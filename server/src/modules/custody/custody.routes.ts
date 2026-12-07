@@ -53,7 +53,7 @@ export function staffCustodyRoutes(deps: Deps) {
     const { rows } = await db.query(
       `SELECT sm.id, sm.status, sm.status_changed_at, sm.collected_at, r.tracking_id, k.kit_code, b.code, b.name_en, b.name_ar, b.city_en, b.city_ar
          FROM samples sm JOIN registrations r ON r.id = sm.registration_id JOIN collection_branches b ON b.id = sm.branch_id LEFT JOIN kits k ON k.id = sm.kit_ref
-        WHERE sm.branch_id IN (SELECT branch_id FROM staff_branch_assignments WHERE user_id = $1 AND revoked_at IS NULL)
+        WHERE sm.branch_id IN (SELECT branch_id FROM staff_effective_branches WHERE user_id = $1 AND revoked_at IS NULL)
           AND ($2::uuid IS NULL OR sm.branch_id = $2) AND sm.status = ANY($3::text[])
           -- D16: picked-up / historically dispatched kits stay listed for 30 days (handover acknowledgement, reference).
           AND (sm.status NOT IN ('picked_up_from_partner', 'dispatched_to_mena') OR sm.status_changed_at > now() - interval '30 days')

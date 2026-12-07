@@ -10,7 +10,7 @@ import { requirePermission } from '../../middleware/rbac.ts';
 import { audit } from '../audit/audit.service.ts';
 import { renderQrPng, renderQrSvg } from '../qr/qr.service.ts';
 import {
-  allocateKits, dispatchKits, KIT_LABEL_SIZES, KIT_STATUSES, kitRecord, kitStats, listBatches, listKits, markKits, receiveKits, recoverKit, recordKitLabelPrints, scanKit, staffKits, staffKitSummary, unallocateKits,
+  allocateKits, allocateKitsToOrganization, dispatchKits, KIT_ORGANIZATIONS, transferKits, KIT_LABEL_SIZES, KIT_STATUSES, kitRecord, kitStats, listBatches, listKits, markKits, receiveKits, recoverKit, recordKitLabelPrints, scanKit, staffKits, staffKitSummary, unallocateKits,
 } from './inventory.ts';
 import { generateKits, kitQrUrl, kitToken, resolveKit } from './kits.ts';
 
@@ -56,9 +56,13 @@ export function adminKitRoutes(deps: Deps) {
   /** Branches kits may be allocated to: active, TRACED-authorised, of an active partner. */
   r.get('/kits/branches', manage, async (c) => {
     const { rows } = await db.query(
-      `SELECT b.id, b.code, b.name_en, b.name_ar, b.city_en, b.city_ar, p.code AS partner FROM collection_branches b JOIN partners p ON p.id = b.partner_id
-        WHERE b.active AND p.active AND (b.traced_collection OR b.traced_dropoff OR b.traced_home) ORDER BY p.code, b.sort_order, b.code`);
-    return c.json({ items: rows.map((x) => ({ id: x.id, code: x.code, nameEn: x.name_en, nameAr: x.name_ar, cityEn: x.city_en, cityAr: x.city_ar, partner: x.partner })) });
+      `SELECT b.id, b.code, b.name_en, b.name_ar, b.city_en, b.city_ar, b.region_en, b.region_ar, p.code AS partner FROM collection_branches b JOIN partners p ON p.id = b.partner_id
+        WHERE b.active AND p.active AND p.code = ANY($1::text[]) AND (b.traced_collection OR b.traced_dropoff OR b.traced_home) ORDER BY p.code, b.region_key NULLS LAST, b.city_en, b.sort_order, b.code`, [[...KIT_ORGANIZATIONS]]);
+    const orgs = (await db.query('SELECT code, name_en, name_ar FROM partners WHERE active AND code = ANY($1::text[]) ORDER BY code', [[...KIT_ORGANIZATIONS]])).rows;
+    return c.json({
+      items: rows.map((x) => ({ id: x.id, code: x.code, nameEn: x.name_en, nameAr: x.name_ar, cityEn: x.city_en, cityAr: x.city_ar, regionEn: x.region_en, regionAr: x.region_ar, partner: x.partner })),
+      organizations: orgs.map((o) => ({ code: o.code, nameEn: o.name_en, nameAr: o.name_ar })),
+    });
   });
 
   // 7 Dec 2026: QR layouts and printer resolutions for physical testing (45 x 25 mm only). Omitted = the unchanged
@@ -129,9 +133,18 @@ export function adminKitRoutes(deps: Deps) {
   });
 
   r.post('/kits/allocate', manage, async (c) => {
-    const body = await parseBody(c, z.strictObject({ kitIds, branchId: uuid }));
+    // Migration 0038: either one branch (branchId) or a whole organisation (organizationCode: "Wareed – All Branches").
+    const body = await parseBody(c, z.strictObject({ kitIds, branchId: uuid.optional(), organizationCode: z.enum(KIT_ORGANIZATIONS).optional() })
+      .refine((b) => Boolean(b.branchId) !== Boolean(b.organizationCode), { message: 'TARGET_REQUIRED' }));
     await limit(c, 'allocate');
-    return c.json(await allocateKits(deps, c.get('session')!, body.kitIds, body.branchId, actorFrom(c)));
+    return c.json(body.organizationCode
+      ? await allocateKitsToOrganization(deps, c.get('session')!, body.kitIds, body.organizationCode, actorFrom(c))
+      : await allocateKits(deps, c.get('session')!, body.kitIds, body.branchId!, actorFrom(c)));
+  });
+  r.post('/kits/transfer', manage, async (c) => {
+    const body = await parseBody(c, z.strictObject({ kitIds, toBranchId: uuid, reason }));
+    await limit(c, 'allocate');
+    return c.json(await transferKits(deps, c.get('session')!, body.kitIds, body.toBranchId, body.reason, actorFrom(c)));
   });
   r.post('/kits/unallocate', manage, async (c) => {
     const body = await parseBody(c, z.strictObject({ kitIds, reason }));
@@ -139,9 +152,9 @@ export function adminKitRoutes(deps: Deps) {
     return c.json(await unallocateKits(deps, c.get('session')!, body.kitIds, body.reason, actorFrom(c)));
   });
   r.post('/kits/dispatch', manage, async (c) => {
-    const body = await parseBody(c, z.strictObject({ kitIds, shipmentRef: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9/._ -]{1,59}$/).optional(), note: z.string().trim().max(500).optional() }));
+    const body = await parseBody(c, z.strictObject({ kitIds, shipmentRef: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9/._ -]{1,59}$/).optional(), note: z.string().trim().max(500).optional(), branchId: uuid.optional() }));
     await limit(c, 'dispatch');
-    return c.json(await dispatchKits(deps, c.get('session')!, body.kitIds, body.shipmentRef ?? null, body.note || null, actorFrom(c)));
+    return c.json(await dispatchKits(deps, c.get('session')!, body.kitIds, body.shipmentRef ?? null, body.note || null, actorFrom(c), body.branchId ?? null));
   });
   r.post('/kits/mark', manage, async (c) => {
     const body = await parseBody(c, z.strictObject({ kitIds, status: z.enum(['damaged', 'missing', 'revoked']), reason }));

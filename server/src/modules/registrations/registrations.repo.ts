@@ -133,7 +133,7 @@ export async function getOwnRegistration(db: Queryable, userId: string, id: stri
     collectionCountry: r.collection_country,
     patient: { ...base.patient, dateOfBirth: r.date_of_birth },
     contact: { fullName: r.contact_full_name, email: r.contact_email, phone: r.contact_phone },
-    branch: base.branch ? { ...base.branch, code: r.branch_code, addressEn: r.address_en, addressAr: r.address_ar } : null,
+    branch: base.branch ? { ...base.branch, code: r.branch_code, mapUrl: r.map_url, addressEn: r.address_en, addressAr: r.address_ar } : null,
     consents: consents.rows.map((c) => ({ type: c.type, version: c.version, title: c.title, locale: c.locale, provisional: c.status !== 'approved', acceptedAt: c.accepted_at.toISOString() })),
     consentPack: pack.rows[0] ? { version: pack.rows[0].version } : null,
     statusHistory: history.rows.map((h) => ({ status: h.to_status, at: h.created_at.toISOString() })),
@@ -151,6 +151,34 @@ export async function getOwnRegistration(db: Queryable, userId: string, id: stri
     // Phase 6: simplified custody timeline (dates only; no staff, courier, remarks or internal codes).
     timeline: await customerTimeline(db, id, r.created_at),
   };
+}
+
+/**
+ * Migration 0038: the branches a CUSTOMER may choose. One central directory (no list in the frontend): active branches of
+ * an active partner offered to customers (Wareed), authorised for TRACED for the service in question. Opening hours only
+ * when an administrator has verified them; never coordinates the partner did not publish.
+ */
+export const CUSTOMER_PARTNERS = ['WAREED'] as const;
+export async function listCustomerBranches(db: Queryable) {
+  const { rows } = await db.query(
+    `SELECT b.id, b.code, b.name_en, b.name_ar, b.city_en, b.city_ar, b.city_key, b.region_key, b.region_en, b.region_ar, b.district_en, b.district_ar,
+            b.address_en, b.address_ar, b.map_url, b.traced_collection, b.traced_dropoff, b.hours_verified_at IS NOT NULL AS hours_verified, b.hours_en, b.hours_ar,
+            p.code AS partner
+       FROM collection_branches b JOIN partners p ON p.id = b.partner_id
+      WHERE b.active AND p.active AND p.code = ANY($1::text[]) AND (b.traced_collection OR b.traced_dropoff)
+      ORDER BY b.region_key NULLS LAST, b.sort_order, b.city_en, b.name_en`, [[...CUSTOMER_PARTNERS]]);
+  return rows.map((b) => ({
+    id: b.id, code: b.code, nameEn: b.name_en, nameAr: b.name_ar, cityEn: b.city_en, cityAr: b.city_ar, addressEn: b.address_en, addressAr: b.address_ar,
+    partner: b.partner, regionKey: b.region_key, regionEn: b.region_en || null, regionAr: b.region_ar || null, cityKey: b.city_key,
+    districtEn: b.district_en || null, districtAr: b.district_ar || null, mapUrl: b.map_url,
+    hours: b.hours_verified ? { en: b.hours_en || null, ar: b.hours_ar || null } : null,
+    services: { collection: b.traced_collection, dropoff: b.traced_dropoff },
+  }));
+}
+
+export async function listCustomerPartners(db: Queryable) {
+  const { rows } = await db.query('SELECT code, name_en, name_ar FROM partners WHERE active AND code = ANY($1::text[]) ORDER BY code', [[...CUSTOMER_PARTNERS]]);
+  return rows.map((p) => ({ code: p.code, nameEn: p.name_en, nameAr: p.name_ar }));
 }
 
 export async function listActiveBranches(db: Queryable) {

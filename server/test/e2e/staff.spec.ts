@@ -91,7 +91,12 @@ test('staff invitation → account setup → sign in → dashboard', async ({ pa
   // Two-step verification is optional (owner policy): password sign-in opens the Partner Portal directly.
   await page.waitForURL('**/traced/staff/');
   await expect(page.getByRole('heading', { name: 'Hello, Sara' })).toBeVisible();
-  await expect(page.getByLabel('Collection branch')).toBeVisible(); // two branches → selector
+  // Migration 0038: the working branch is shown with a "Change branch" panel (region/city filters, search) when there are two or more.
+  await expect(page.getByText('Working branch', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Change branch' }).click();
+  await expect(page.getByLabel('Region', { exact: true })).toBeVisible();
+  await page.getByRole('option', { name: /\[DEV\] Jeddah sample branch/ }).click();
+  await expect(page.getByText('[DEV] Jeddah sample branch – Jeddah', { exact: true })).toBeVisible();
   await expect(page.getByText('Collected at this branch today')).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Partner Portal navigation' })).toBeVisible();
   await shot(page, '02-staff-dashboard-en');

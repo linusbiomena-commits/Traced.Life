@@ -1,10 +1,11 @@
 import { api } from '../core/api.js';
 import { h, mount } from '../core/dom.js';
-import { t } from '../core/i18n.js';
+import { lang, t } from '../core/i18n.js';
 import { can } from '../core/app.js';
 import { pageUrl } from '../core/paths.js';
 import { alertBox, errorMessage, loading, setBusy } from '../core/ui.js';
 import { adminPage, branchText, card, checkbox, control, input, ltr, qs, roleLabel, select, STAFF_ROLES, table, when, pagedList, yesNo } from './admin-common.js';
+const BRANCH_ROLES = ['collection_staff', 'home_visit_coordinator', 'partner_report_viewer', 'partner_report_downloader'];
 
 // Staff accounts: list, filters and invitations. Only roles the server says this account may
 // grant are offered (admins: collection staff and lab operators; super admins: all staff roles). No role is
@@ -23,6 +24,9 @@ export default async function render({ app, session }) {
     }
   }
 
+  // Migration 0038: organisations offered for organisation-wide access (Wareed only).
+  let orgs = [];
+  try { orgs = (await api('GET', '/admin/staff-organizations')).items; } catch { orgs = []; }
   let grantable = [];
   const load = async () => {
     mount(list, loading());
@@ -35,7 +39,7 @@ export default async function render({ app, session }) {
           h('a', { href: pageUrl('admin-staff-member', { id: u.id }) }, u.fullName || u.email),
           ltr(u.email), u.roles.map(roleLabel).join(', '),
           u.invitationPending && u.status === 'active' ? t('admin.staff.pending') : t(`admin.status.${u.status}`),
-          u.branches.length ? u.branches.map(branchText).join(', ') : '–', yesNo(u.mfaEnabled), when(u.lastLoginAt),
+          [u.organization ? t('admin.staff.orgAllShort', { org: u.organization }) : null, ...u.branches.map(branchText)].filter(Boolean).join(', ') || '–', yesNo(u.mfaEnabled), when(u.lastLoginAt),
         ]), { caption: t('admin.staff.title') })));
       drawInvite();
     } catch (err) {
@@ -53,11 +57,13 @@ export default async function render({ app, session }) {
     const locale = select([['en', t('field.language.en')], ['ar', t('field.language.ar')]], 'en');
     const roleBoxes = grantable.map((r) => ({ role: r, ...checkbox(roleLabel(r), false) }));
     const branchBoxes = branches.map((b) => ({ id: b.id, ...checkbox(branchText(b)) }));
+    const orgBoxes = orgs.map((o) => ({ code: o.code, ...checkbox(t('admin.staff.orgAll', { org: lang === 'ar' ? o.nameAr : o.nameEn })) }));
     const status2 = h('div', { 'aria-live': 'polite' });
     const submit = h('button', { type: 'submit', class: 'p-btn p-btn--dark' }, t('admin.staff.inviteSubmit'));
     const form = h('form', { novalidate: true, class: 'p-stack' },
       h('div', { class: 'p-filter-grid' }, control(t('field.email'), email), control(t('field.fullName'), name), control(t('field.language'), locale)),
       h('fieldset', {}, h('legend', { class: 'p-label' }, t('admin.col.roles')), h('div', { class: 'p-checks' }, roleBoxes.map((b) => b.wrap))),
+      orgBoxes.length ? h('fieldset', {}, h('legend', { class: 'p-label' }, t('admin.staffd.org')), h('p', { class: 'p-hint' }, t('admin.staff.orgHint')), h('div', { class: 'p-checks' }, orgBoxes.map((b) => b.wrap))) : null,
       branchBoxes.length ? h('fieldset', {}, h('legend', { class: 'p-label' }, t('admin.staff.branches')), h('p', { class: 'p-hint' }, t('admin.staff.branchesHint')), h('div', { class: 'p-checks' }, branchBoxes.map((b) => b.wrap))) : null,
       status2, h('div', { class: 'p-actions' }, submit));
     form.addEventListener('submit', async (e) => {
@@ -73,13 +79,14 @@ export default async function render({ app, session }) {
         const res = await api('POST', '/admin/staff', {
           email: email.value.trim(), fullName: name.value.trim(), roles, locale: locale.value,
           branchIds: roles.includes('collection_staff') || roles.includes('home_visit_coordinator') ? branchBoxes.filter((b) => b.box.checked).map((b) => b.id) : [],
+          ...(BRANCH_ROLES.some((r) => roles.includes(r)) && orgBoxes.find((b) => b.box.checked) ? { organizationCode: orgBoxes.find((b) => b.box.checked).code } : {}),
         });
         mount(status2, alertBox('success', t('admin.staff.invited', { email: res.staff.email })));
         mount(notice, alertBox('success', t('admin.staff.invited', { email: res.staff.email })));
         email.value = '';
         name.value = '';
         // The next invitation starts with no role or branch ticked, so it never inherits this one's access.
-        for (const b of [...roleBoxes, ...branchBoxes]) b.box.checked = false;
+        for (const b of [...roleBoxes, ...branchBoxes, ...orgBoxes]) b.box.checked = false;
         await load();
       } catch (err) {
         mount(status2, alertBox('error', errorMessage(err)));

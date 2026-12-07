@@ -1,6 +1,6 @@
 import { api } from '../core/api.js';
 import { h, mount } from '../core/dom.js';
-import { t } from '../core/i18n.js';
+import { lang, t } from '../core/i18n.js';
 import { can } from '../core/app.js';
 import { stepUp } from '../core/step-up.js';
 import { pageUrl } from '../core/paths.js';
@@ -28,9 +28,16 @@ export default async function render({ app, session }) {
   if (can(session, 'org.manage')) {
     try { labs = (await api('GET', '/admin/laboratories')).items; } catch { labs = []; }
   }
+  // Migration 0038: organisations offered for organisation-wide access (Wareed only), with branches for the primary branch.
+  try { orgs = (await api('GET', '/admin/staff-organizations')).items; } catch { orgs = []; }
   draw(app, await api('GET', `/admin/staff/${encodeURIComponent(id)}`), branches, session);
 }
 let labs = [];
+let orgs = [];
+const BRANCH_ROLES = ['collection_staff', 'home_visit_coordinator', 'partner_report_viewer', 'partner_report_downloader'];
+const orgName = (o) => (lang === 'ar' ? o.nameAr : o.nameEn);
+/** The exact access notice (owner wording, EN/AR). */
+export const orgAccessText = (o) => t('admin.staffd.orgAccessText', { org: orgName(o) });
 
 function draw(app, { staff: s, activity, canManage, grantableRoles }, branches, session) {
   const after = async (message) => {
@@ -57,6 +64,30 @@ function draw(app, { staff: s, activity, canManage, grantableRoles }, branches, 
         fields: [h('div', { class: 'p-checks' }, boxes.map((b) => b.wrap))],
         run: async (reason) => {
           await api('PUT', `/admin/staff/${s.id}/branches`, { branchIds: boxes.filter((b) => b.box.checked).map((b) => b.id), reason });
+          return after(t('admin.staffd.saved'));
+        },
+      }));
+    }
+    // Migration 0038: organisation-wide access. Wareed is the only organisation offered; access follows the organisation's
+    // active, authorised branches automatically. The primary branch is optional and grants nothing extra.
+    if (s.roles.some((r) => BRANCH_ROLES.includes(r)) && orgs.length) {
+      const org = select([['', t('admin.staffd.orgNone')], ...orgs.map((o) => [o.code, orgName(o)])], s.organization?.code ?? '');
+      const primary = select([], '');
+      const fillPrimary = () => {
+        const o = orgs.find((x) => x.code === org.value);
+        primary.replaceChildren(h('option', { value: '' }, t('admin.staffd.primaryNone')),
+          ...(o?.branches ?? []).map((b) => h('option', { value: b.id, selected: b.id === s.organization?.primaryBranch?.id || undefined }, `${lang === 'ar' ? b.nameAr : b.nameEn} – ${lang === 'ar' ? b.cityAr : b.cityEn}`)));
+        primary.disabled = !o;
+        note.textContent = o ? orgAccessText(o) : t('admin.staffd.orgNoneHint');
+      };
+      const note = h('p', { class: 'p-hint', 'aria-live': 'polite' });
+      org.addEventListener('change', fillPrimary);
+      fillPrimary();
+      actions.push(actionForm({
+        summary: t('admin.staffd.org'), intro: t('admin.staffd.orgIntro'), submitLabel: t('admin.staffd.orgSubmit'),
+        fields: [control(t('admin.staffd.orgField'), org), note, control(t('admin.staffd.primaryField'), primary)],
+        run: async (reason) => {
+          await api('PUT', `/admin/staff/${s.id}/organization`, { organizationCode: org.value || null, primaryBranchId: org.value && primary.value ? primary.value : null, reason });
           return after(t('admin.staffd.saved'));
         },
       }));
@@ -120,6 +151,9 @@ function draw(app, { staff: s, activity, canManage, grantableRoles }, branches, 
         [t('admin.col.status'), s.invitationPending && s.status === 'active' ? t('admin.staff.pending') : t(`admin.status.${s.status}`)],
         s.statusReason ? [t('admin.col.reason'), s.statusReason] : null,
         [t('admin.staff.branches'), s.branches.length ? s.branches.map(branchText).join(', ') : '–'],
+        s.organization ? [t('admin.staffd.org'), h('span', {}, orgAccessText(s.organization), h('br'), h('span', { class: 'p-small p-muted' },
+          t('admin.staffd.orgCount', { n: s.organization.authorizedBranches }),
+          s.organization.primaryBranch ? ` · ${t('admin.staffd.primaryField')}: ${lang === 'ar' ? s.organization.primaryBranch.nameAr : s.organization.primaryBranch.nameEn}` : ''))] : null,
         [t('admin.cust.created'), when(s.createdAt)],
         [t('admin.cust.lastLogin'), when(s.lastLoginAt)],
       ])),

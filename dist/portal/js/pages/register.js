@@ -37,7 +37,8 @@ export default async function render({ app, session }) {
   }
   const directoryMode = config.branchMode === 'directory_preview' && Array.isArray(config.directory) && config.directory.length > 0;
   if (!config.branches.length && !directoryMode) {
-    mount(app, h('div', { class: 'p-medium' }, h('h1', { class: 'p-h1' }, t('reg.title')), alertBox('info', t('reg.noBranches'))));
+    // 8 Dec 2026 (owner): no selectable branch → the same neutral "not available yet" text, no internal configuration.
+    mount(app, h('div', { class: 'p-medium' }, h('h1', { class: 'p-h1' }, t('reg.title')), alertBox('info', t('error.CONSENT_NOT_CONFIGURED'))));
     return;
   }
 
@@ -270,11 +271,7 @@ export default async function render({ app, session }) {
   // ---- Step 4: collection ------------------------------------------------------------------
   function step4() {
     const summary = h('div');
-    const branch = directoryMode ? directoryPicker() : choiceGroup({
-      legend: t('reg.branch'), name: 'branch', value: state.branchId,
-      options: config.branches.map((b) => ({ value: b.id, label: branchName(b), description: lang === 'ar' ? b.addressAr : b.addressEn })),
-    });
-    if (!directoryMode) branch.onChange(() => branch.clearError());
+    const branch = directoryMode ? directoryPicker() : branchFinder();
     // Package 2C: collection method (approved B2/B3/B13). No home kit under 18; a home visit needs a mobile number.
     const age = ageParts(state.patient.dateOfBirth, config.rules.today);
     const minor = !age || age.years < 18;
@@ -301,6 +298,7 @@ export default async function render({ app, session }) {
       locationBox.hidden = v !== 'wareed_home';
       // The branch section is shown (and required) only where the customer goes to a branch; hidden fields never block.
       branchBox.hidden = !branchRequired(v, handover.value);
+      if (!directoryMode) branch.setService(v === 'home_kit' ? 'dropoff' : 'collection');
       mount(branchHint, t(v === 'home_kit' ? 'reg.branchHintDropoff' : 'reg.branchHint'));
       mount(methodNote, v && v !== 'wareed_branch' ? alertBox('info', null, t(`orders.method.${v}Note`)) : null);
     };
@@ -395,6 +393,92 @@ export default async function render({ app, session }) {
     };
     drawPin();
     return f;
+  }
+
+  /**
+   * Migration 0038: the customer's PREFERRED Wareed branch, from the central branch directory (active branches authorised
+   * for TRACED only, as sent by the server). Wareed is the only partner and is selected automatically. Region, city and
+   * search filters; map link; opening hours only where an administrator has verified them. The preferred branch is not
+   * an appointment: the sample may be collected at any authorised Wareed branch, which TRACED records separately.
+   * Works with validate() like a choiceGroup.
+   */
+  function branchFinder() {
+    const L = (b, en, ar) => (lang === 'ar' ? b[ar] || b[en] : b[en] || b[ar]) || '';
+    const partner = (config.partners || [])[0] || null;
+    let service = 'collection';
+    let current = state.branchId;
+    const pool = () => config.branches.filter((b) => !b.services || b.services[service]);
+    const sel = (opts, value) => h('select', { class: 'p-select' }, opts.map(([v, l]) => h('option', { value: v, selected: v === value || undefined }, l)));
+    const regionSel = sel([], '');
+    const citySel = sel([], '');
+    const search = h('input', { class: 'p-input', type: 'search', autocomplete: 'off', placeholder: t('branches.searchPlaceholder') });
+    const holder = h('div', { class: 'p-mt-s' });
+    const countLine = h('p', { class: 'p-hint', 'aria-live': 'polite' });
+    const error = h('p', { class: 'p-error', hidden: true });
+    let group = null;
+    const uniq = (list, key, label) => { const m = new Map(); for (const b of list) if (b[key] && !m.has(b[key])) m.set(b[key], label(b)); return [...m]; };
+    const drawRegions = () => {
+      const chosen = config.branches.find((b) => b.id === current);
+      const regions = uniq(pool(), 'regionKey', (b) => L(b, 'regionEn', 'regionAr'));
+      const keep = regions.some(([k]) => k === regionSel.value) ? regionSel.value : (chosen?.regionKey || '');
+      mount(regionSel, [['', t('branches.allRegions')], ...regions].map(([v, l]) => h('option', { value: v, selected: v === keep || undefined }, l)));
+      regionSel.value = keep;
+      drawCities(chosen?.cityKey);
+    };
+    const drawCities = (prefer) => {
+      const cities = uniq(pool().filter((b) => !regionSel.value || b.regionKey === regionSel.value), 'cityKey', (b) => L(b, 'cityEn', 'cityAr'));
+      const keep = cities.some(([k]) => k === (prefer ?? citySel.value)) ? (prefer ?? citySel.value) : '';
+      mount(citySel, [['', t('branches.allCities')], ...cities].map(([v, l]) => h('option', { value: v, selected: v === keep || undefined }, l)));
+      citySel.value = keep;
+      drawList();
+    };
+    const norm = (x) => String(x || '').toLowerCase().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[إأآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+    const MAX = 25;
+    const drawList = () => {
+      const q = norm(search.value.trim());
+      const list = pool().filter((b) => (!regionSel.value || b.regionKey === regionSel.value) && (!citySel.value || b.cityKey === citySel.value)
+        && (!q || norm([b.nameEn, b.nameAr, b.cityEn, b.cityAr, b.districtEn, b.districtAr, b.addressEn, b.addressAr, b.code].join(' ')).includes(q)));
+      if (current && !pool().some((b) => b.id === current)) current = null; // not offered for this service
+      const shown = list.slice(0, MAX);
+      if (current && !shown.some((b) => b.id === current)) { const c = pool().find((b) => b.id === current); if (c) shown.unshift(c); }
+      countLine.textContent = list.length > MAX ? t('reg.branchCountMore', { n: list.length, shown: MAX }) : t('reg.branchCount', { n: list.length });
+      if (!shown.length) { group = null; mount(holder, h('p', { class: 'p-muted' }, t('branches.noMatch'))); return; }
+      group = choiceGroup({
+        legend: t('reg.branchLegend'), name: 'branch', value: current,
+        options: shown.map((b) => {
+          const district = L(b, 'districtEn', 'districtAr');
+          const hours = b.hours ? (lang === 'ar' ? b.hours.ar || b.hours.en : b.hours.en || b.hours.ar) : null;
+          return {
+            value: b.id,
+            label: h('span', {}, L(b, 'nameEn', 'nameAr'), ' ', h('span', { class: 'p-muted p-small p-ltr', dir: 'ltr' }, `(${b.code})`)),
+            description: h('span', {}, [
+              [district, L(b, 'cityEn', 'cityAr'), L(b, 'regionEn', 'regionAr')].filter(Boolean).join(' · '),
+              L(b, 'addressEn', 'addressAr'),
+              hours ? `${t('reg.branchHours')}: ${hours}` : null,
+              b.mapUrl ? h('a', { href: b.mapUrl, target: '_blank', rel: 'noopener noreferrer' }, t('branches.openMap')) : null,
+            ].filter(Boolean).flatMap((part, i) => (i ? [h('br'), part] : [part]))),
+          };
+        }),
+      });
+      group.onChange((v) => { current = v; group.clearError(); error.hidden = true; });
+      mount(holder, group.wrap);
+    };
+    regionSel.addEventListener('change', () => drawCities(''));
+    citySel.addEventListener('change', drawList);
+    search.addEventListener('input', drawList);
+    drawRegions();
+    const field = (label, el) => { el.id = nextId('branch-filter'); return h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: el.id }, label), el); };
+    const wrap = h('div', { class: 'p-stack' },
+      partner ? h('dl', { class: 'p-dl' }, h('dt', {}, t('reg.laboratory')), h('dd', {}, lang === 'ar' ? partner.nameAr : partner.nameEn, ' · ', h('span', { class: 'p-muted' }, t('reg.laboratoryAuto')))) : null,
+      h('div', { class: 'p-filter-grid' }, field(t('branches.region'), regionSel), field(t('branches.city'), citySel), field(t('branches.search'), search)),
+      countLine, holder, h('p', { class: 'p-hint' }, t('reg.branchAnyNote')), error);
+    return {
+      wrap, input: regionSel, error, label: t('reg.branch'),
+      get value() { return current && pool().some((b) => b.id === current) ? current : null; },
+      setService(s) { if (s !== service) { service = s; drawRegions(); } },
+      setError(msg) { if (group) group.setError(msg); else { error.textContent = msg; error.hidden = false; } },
+      clearError() { error.hidden = true; error.textContent = ''; group?.clearError(); },
+    };
   }
 
   /**
@@ -631,7 +715,7 @@ export default async function render({ app, session }) {
         ...(state.collectionMethod === 'wareed_home' && state.homeLocation ? [[t('loc.title'),
           [state.homeLocation.latitude != null ? t('loc.summaryDevice') : t('loc.summaryLink'), state.homeLocation.directions].filter(Boolean).join(' · ')]] : []),
         ...(branchRequired(state.collectionMethod, state.homeKitHandover)
-          ? [[t('reg.branch'), dirBranch ? h('span', {}, h('span', { dir: 'rtl', lang: 'ar' }, dirBranch.nameAr), ' · ', t('reg.dir.previewBadge')) : branch ? branchName(branch) : '']]
+          ? [[t('reg.branch'), dirBranch ? h('span', {}, h('span', { dir: 'rtl', lang: 'ar' }, dirBranch.nameAr), ' · ', t('reg.dir.previewBadge')) : branch ? h('span', {}, branchName(branch), ' ', h('span', { class: 'p-ltr p-muted', dir: 'ltr' }, `(${branch.code})`)) : '']]
           : state.collectionMethod === 'wareed_home' ? [[t('orders.homeVisitNext'), t('orders.method.wareed_homeNote')]] : []),
       ]),
       block(title('consent'), 'consent', pack && state.pack ? [[t('pack.statusLabel'), t('pack.status.signed')], ...packReviewRows(config.consentPack, state.pack)]

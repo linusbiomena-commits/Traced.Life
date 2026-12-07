@@ -19,7 +19,8 @@ export async function loadStaff() {
   } catch {
     /* storage unavailable */
   }
-  const branch = me.branches.find((b) => b.id === saved) ?? me.branches[0] ?? null;
+  // Saved working branch (if still allowed), else the primary branch, else the first one. The server validates it anyway.
+  const branch = me.branches.find((b) => b.id === saved) ?? me.branches.find((b) => b.primary) ?? me.branches[0] ?? null;
   return { ...me, branch };
 }
 
@@ -31,19 +32,74 @@ export function rememberBranch(id) {
   }
 }
 
-/** Branch picker (only shown when the staff member has more than one branch). */
+const loc = (b, field) => (lang === 'ar' ? b[`${field}Ar`] : b[`${field}En`]) || '';
+const fold = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[ً-ٟـ]/g, '').replace(/[إأآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+
+/**
+ * Migration 0038: the ACTIVE WORKING BRANCH. Shows the current branch and, when the staff member may work at more than one,
+ * a "Change branch" panel with region and city filters and a search. Organisation-wide staff see the access notice.
+ * Only branch IDs leave the browser; the server re-checks the branch on every scan, collection and custody action.
+ */
 export function branchPicker(staff, onChange) {
-  if (staff.branches.length < 2) {
-    return h('p', { class: 'p-muted p-small' }, `${t('staff.branch')}: `, h('strong', {}, branchLabel(staff.branch)));
-  }
-  const id = nextId('branch');
-  const select = h('select', { class: 'p-select', id },
-    staff.branches.map((b) => h('option', { value: b.id, selected: b.id === staff.branch.id || undefined }, branchLabel(b))));
-  select.addEventListener('change', () => {
-    rememberBranch(select.value);
-    onChange(staff.branches.find((b) => b.id === select.value));
-  });
-  return h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: id }, t('staff.branch')), h('p', { class: 'p-hint' }, t('staff.branchHint')), select);
+  const box = h('div', { class: 'p-field' });
+  const draw = (open) => {
+    box.replaceChildren();
+    const b = staff.branch;
+    box.append(h('p', { class: 'p-label' }, t('staff.workingBranch')));
+    box.append(h('p', {}, h('strong', {}, b ? branchLabel(b) : t('staff.noBranch'))));
+    const where = b ? [loc(b, 'district'), loc(b, 'region')].filter(Boolean).join(' · ') : '';
+    if (where) box.append(h('p', { class: 'p-muted p-small' }, where));
+    if (staff.organization) box.append(h('p', { class: 'p-hint' }, t('staff.orgAccess', { org: lang === 'ar' ? staff.organization.nameAr : staff.organization.nameEn })));
+    if (staff.branches.length < 2) return;
+    if (!open) {
+      const change = h('button', { type: 'button', class: 'p-btn p-btn--ghost p-btn--sm' }, t('staff.changeBranch'));
+      change.addEventListener('click', () => draw(true));
+      box.append(change);
+      return;
+    }
+    const regions = [...new Map(staff.branches.filter((x) => loc(x, 'region')).map((x) => [loc(x, 'region'), true])).keys()];
+    const rid = nextId('region'); const cid = nextId('city'); const qid = nextId('search');
+    const region = h('select', { class: 'p-select', id: rid }, h('option', { value: '' }, t('branches.allRegions')), regions.map((r) => h('option', { value: r }, r)));
+    const city = h('select', { class: 'p-select', id: cid });
+    const search = h('input', { class: 'p-input', id: qid, type: 'search', autocomplete: 'off', placeholder: t('branches.searchPlaceholder') });
+    const list = h('ul', { class: 'p-list', role: 'listbox', 'aria-label': t('staff.workingBranch') });
+    const fillCities = () => {
+      const cities = [...new Set(staff.branches.filter((x) => !region.value || loc(x, 'region') === region.value).map((x) => loc(x, 'city')))].sort();
+      city.replaceChildren(h('option', { value: '' }, t('branches.allCities')), ...cities.map((c) => h('option', { value: c }, c)));
+    };
+    const fillList = () => {
+      const q = fold(search.value.trim());
+      const hits = staff.branches.filter((x) => (!region.value || loc(x, 'region') === region.value) && (!city.value || loc(x, 'city') === city.value)
+        && (!q || fold([x.nameEn, x.nameAr, x.cityEn, x.cityAr, x.districtEn, x.districtAr, x.code].join(' ')).includes(q)));
+      list.replaceChildren(...hits.slice(0, 60).map((x) => {
+        const btn = h('button', { type: 'button', class: 'p-btn p-btn--ghost p-btn--sm p-btn--block', role: 'option', 'aria-selected': String(x.id === b?.id) },
+          branchLabel(x), loc(x, 'district') ? h('span', { class: 'p-muted p-small' }, ` · ${loc(x, 'district')}`) : null);
+        btn.addEventListener('click', () => {
+          staff.branch = x;
+          rememberBranch(x.id);
+          draw(false);
+          onChange(x);
+        });
+        return h('li', { class: 'p-item' }, btn);
+      }));
+      if (!hits.length) list.append(h('li', { class: 'p-muted' }, t('branches.noMatch')));
+      if (hits.length > 60) list.append(h('li', { class: 'p-muted p-small' }, t('branches.refine', { n: hits.length })));
+    };
+    region.addEventListener('change', () => { fillCities(); fillList(); });
+    city.addEventListener('change', fillList);
+    search.addEventListener('input', fillList);
+    fillCities(); fillList();
+    const cancel = h('button', { type: 'button', class: 'p-btn p-btn--ghost p-btn--sm' }, t('branches.cancel'));
+    cancel.addEventListener('click', () => draw(false));
+    box.append(
+      h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: rid }, t('branches.region')), region),
+      h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: cid }, t('branches.city')), city),
+      h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: qid }, t('branches.search')), search),
+      list, cancel);
+    search.focus();
+  };
+  draw(false);
+  return box;
 }
 
 export const genderLabel = (g) => t(`reg.gender.${g}`);

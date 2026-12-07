@@ -838,7 +838,7 @@ export async function customerFilePart(deps: Deps, userId: string, personalisedI
 const partnerFilesApproved = false;
 export async function partnerReports(deps: Deps, userId: string) {
   const rows = (await deps.db.query<ReleasedRow>(
-    `${RELEASED_SELECT} AND r.branch_id IN (SELECT branch_id FROM staff_branch_assignments WHERE user_id = $1 AND revoked_at IS NULL) ORDER BY rv.released_at DESC LIMIT 200`, [userId])).rows;
+    `${RELEASED_SELECT} AND r.branch_id IN (SELECT branch_id FROM staff_effective_branches WHERE user_id = $1 AND revoked_at IS NULL) ORDER BY rv.released_at DESC LIMIT 200`, [userId])).rows;
   // K1 (D5): operational status only (the kit's report is completed and released). No initials, names, Order ID,
   // clinical flags or files: named PDFs are not available through partner accounts unless the owner approves a documented need.
   return rows.map((x) => ({ kitId: x.kit_code, status: 'completed' as const, releasedAt: iso(x.released_at) }));
@@ -851,7 +851,7 @@ export async function partnerFilePart(deps: Deps, actor: SessionInfo, personalis
   if (!partnerFilesApproved) throw new AppError(403, 'PARTNER_REPORT_FILES_DISABLED', 'Report files are not available to partner accounts.');
   if (purpose === 'download' && !actor.permissions.has('report.partner_download')) throw Errors.forbidden();
   const f = await releasedFile(deps, personalisedId);
-  const assigned = f ? (await deps.db.query('SELECT 1 FROM staff_branch_assignments WHERE user_id = $1 AND branch_id = $2 AND revoked_at IS NULL', [actor.userId, f.branch_id])).rowCount : 0;
+  const assigned = f ? (await deps.db.query('SELECT 1 FROM staff_effective_branches WHERE user_id = $1 AND branch_id = $2 AND revoked_at IS NULL', [actor.userId, f.branch_id])).rowCount : 0;
   if (!f || !assigned) throw Errors.notFound(); // another branch's report looks unknown
   await audit(deps.db, { ...meta, action: purpose === 'download' ? 'report.downloaded' : 'report.viewed', outcome: 'success', targetType: 'report', targetId: f.report_file_id, metadata: { personalisedId: f.id, version: f.version, by: 'partner' } });
   return part(deps, f, partIndex);

@@ -98,6 +98,10 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON rate_limits, mfa_recovery_codes TO trace
 GRANT SELECT, INSERT, DELETE ON user_roles TO traced_app;
 -- Migration 0037: Customer Registration setting (one row per setting; read and changed, never inserted or deleted).
 GRANT SELECT, UPDATE ON platform_settings TO traced_app;
+-- Migration 0038: organisation-wide staff access (primary branch changes and revocation only: trigger-guarded, never
+-- deleted) and the effective-branch view every access check reads.
+GRANT SELECT, INSERT, UPDATE ON staff_partner_assignments TO traced_app;
+GRANT SELECT ON staff_effective_branches TO traced_app;
 
 -- 4. Evidence and history: INSERT + SELECT only (no UPDATE, DELETE or TRUNCATE).
 GRANT SELECT, INSERT ON
@@ -121,7 +125,7 @@ GRANT EXECUTE ON FUNCTION patient_birth_text(date, smallint, smallint, text) TO 
 GRANT EXECUTE ON FUNCTION set_updated_at(), reject_modification(), audit_logs_chain(), consent_documents_freeze(), consent_pack_versions_freeze(),
   customer_qr_tokens_guard(), collection_instructions_freeze(), collection_instruction_drafts_freeze(),
   samples_guard(), sample_qr_tokens_guard(), report_files_freeze(),
-  users_customer_code_freeze(), kits_guard(), external_ref_freeze(), report_reviews_guard(), report_personalised_freeze() TO traced_app;
+  users_customer_code_freeze(), kits_guard(), external_ref_freeze(), report_reviews_guard(), report_personalised_freeze(), staff_partner_assignments_guard() TO traced_app;
 GRANT EXECUTE ON FUNCTION traced_seq_text(bigint), issue_customer_code(uuid), allocate_kit_range(integer) TO traced_app;
 
 -- 5. Read-only role: operational, non-personal tables. Extend deliberately and document it.

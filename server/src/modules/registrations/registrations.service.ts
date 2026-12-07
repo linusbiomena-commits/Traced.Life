@@ -1,3 +1,4 @@
+import { CUSTOMER_PARTNERS } from './registrations.repo.ts';
 import { createHash } from 'node:crypto';
 import type { Deps } from '../../context.ts';
 import { withTx, type Queryable } from '../../db/pool.ts';
@@ -54,9 +55,11 @@ export function branchRequired(method: string, handover: string | null | undefin
  * kept as the preferred branch only (still inactive and unauthorised for TRACED, never activated here), and the
  * order is routed to a synthetic test branch of the same broad region so collection stays testable.
  */
-async function resolveOrderBranch(tx: Queryable, deps: Deps, branchId: string) {
-  const b = (await tx.query<{ id: string; code: string; active: boolean; source_ref: string | null; city_en: string }>(
-    'SELECT id, code, active, source_ref, city_en FROM collection_branches WHERE id = $1', [branchId])).rows[0];
+async function resolveOrderBranch(tx: Queryable, deps: Deps, branchId: string, service: 'collection' | 'dropoff' = 'collection') {
+  const b = (await tx.query<{ id: string; code: string; active: boolean; source_ref: string | null; city_en: string; offered: boolean }>(
+    `SELECT b.id, b.code, b.active, b.source_ref, b.city_en,
+            (p.active AND p.code = ANY($2::text[]) AND CASE WHEN $3 = 'dropoff' THEN b.traced_dropoff ELSE b.traced_collection END) AS offered
+       FROM collection_branches b LEFT JOIN partners p ON p.id = b.partner_id WHERE b.id = $1`, [branchId, [...CUSTOMER_PARTNERS], service])).rows[0];
   if (b && b.source_ref && deps.config.branchDirectory) {
     const preferred = b.city_en.startsWith('Western') ? 'DEV-JED-01' : b.city_en.startsWith('Eastern') ? 'DEV-DMM-01' : 'DEV-RUH-01';
     const op = (await tx.query<{ id: string; code: string }>(
@@ -64,7 +67,8 @@ async function resolveOrderBranch(tx: Queryable, deps: Deps, branchId: string) {
     if (!op) throw invalid('INVALID_BRANCH', 'Choose an available collection branch.');
     return { rows: [op], preferredId: b.id as string | null };
   }
-  if (!b || !b.active) throw invalid('INVALID_BRANCH', 'Choose an available collection branch.');
+  // Migration 0038: only an active branch of the offered partner, authorised for TRACED for this service.
+  if (!b || !b.active || !b.offered) throw invalid('INVALID_BRANCH', 'Choose an available collection branch.');
   return { rows: [{ id: b.id, code: b.code }], preferredId: null as string | null };
 }
 
@@ -139,7 +143,7 @@ export async function createRegistration(
 
     // A branch sent for a home visit (e.g. chosen earlier and then hidden in the form) is ignored: it never decides the
     // assignment. Such orders start without a branch.
-    const branch = needsBranch ? await resolveOrderBranch(tx, deps, input.branchId!) : null;
+    const branch = needsBranch ? await resolveOrderBranch(tx, deps, input.branchId!, method === 'home_kit' ? 'dropoff' : 'collection') : null;
 
     // Consent pack mode (pilot): C1-C4 + O1-O3 + declaration + e-signature replace the legacy documents (incl. the
     // retired accuracy declaration). Otherwise the legacy approved/provisional documents apply unchanged.

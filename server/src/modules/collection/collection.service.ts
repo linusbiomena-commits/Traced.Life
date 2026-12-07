@@ -23,7 +23,7 @@ const SESSION_MINUTES = 30;
 export type VerificationStatus = 'not_verified' | 'pending' | 'verified' | 'failed';
 export type InvalidReason = 'UNRECOGNISED' | 'NOT_FOUND' | 'REVOKED' | 'REPLACED' | 'ALREADY_COLLECTED' | 'REGISTRATION_INACTIVE';
 
-type BranchView = { id: string; nameEn: string; nameAr: string; cityEn: string; cityAr: string };
+type BranchView = { id: string; nameEn: string; nameAr: string; cityEn: string; cityAr: string; code?: string; regionEn?: string; regionAr?: string; districtEn?: string; districtAr?: string; viaOrganization?: boolean; primary?: boolean };
 
 export type StaffScanView =
   | { qrValid: false; reason: InvalidReason; trackingId?: string; sampleStatus?: string }
@@ -54,16 +54,24 @@ type ScanRow = {
 const branchView = (b: { id: string; name_en: string; name_ar: string; city_en: string; city_ar: string }): BranchView =>
   ({ id: b.id, nameEn: b.name_en, nameAr: b.name_ar, cityEn: b.city_en, cityAr: b.city_ar });
 
-/** Active branches the staff member is currently assigned to. */
+/**
+ * Active branches the staff member may currently work at: direct assignments plus, through an organisation-wide assignment
+ * (migration 0038), every active TRACED-authorised branch of that organisation. Includes region and district for the
+ * working-branch selector; the primary branch (if any) is flagged.
+ */
 export async function assignedBranches(db: Queryable, userId: string): Promise<BranchView[]> {
-  const { rows } = await db.query<{ id: string; name_en: string; name_ar: string; city_en: string; city_ar: string }>(
-    `SELECT b.id, b.name_en, b.name_ar, b.city_en, b.city_ar
-       FROM staff_branch_assignments a JOIN collection_branches b ON b.id = a.branch_id
-      WHERE a.user_id = $1 AND a.revoked_at IS NULL AND b.active
-      ORDER BY b.sort_order, b.name_en`,
+  const { rows } = await db.query<{ id: string; code: string; name_en: string; name_ar: string; city_en: string; city_ar: string; region_en: string; region_ar: string; district_en: string; district_ar: string; via_organization: boolean; is_primary: boolean }>(
+    `SELECT b.id, b.code, b.name_en, b.name_ar, b.city_en, b.city_ar, b.region_en, b.region_ar, b.district_en, b.district_ar, a.via_organization,
+            EXISTS (SELECT 1 FROM staff_partner_assignments pa WHERE pa.user_id = a.user_id AND pa.revoked_at IS NULL AND pa.primary_branch_id = b.id) AS is_primary
+       FROM staff_effective_branches a JOIN collection_branches b ON b.id = a.branch_id
+      WHERE a.user_id = $1 AND b.active
+      ORDER BY b.region_key NULLS LAST, b.city_en, b.sort_order, b.name_en`,
     [userId],
   );
-  return rows.map(branchView);
+  return rows.map((b) => ({
+    ...branchView(b), code: b.code, regionEn: b.region_en, regionAr: b.region_ar, districtEn: b.district_en, districtAr: b.district_ar,
+    viaOrganization: b.via_organization, primary: b.is_primary,
+  }));
 }
 
 export async function requireAssignedBranch(db: Queryable, userId: string, branchId: string, meta: AuditMeta): Promise<BranchView> {
@@ -160,12 +168,18 @@ export async function scanCustomerQr(deps: Deps, staff: SessionInfo, scanned: st
     throw new AppError(409, 'BRANCH_NOT_ASSIGNED', 'No Wareed branch is assigned to this order yet. The home-visit coordinator assigns it first.');
   }
   // Branch authorisation before revealing anything else about the registration.
+  // Migration 0038: the staff member works at their selected WORKING branch (validated here, never trusted from the
+  // client). The customer's chosen branch is only their preference: collection may happen at any other authorised branch
+  // of the SAME organisation (the actual branch is recorded on the session, the sample and custody). Never across
+  // organisations, whatever IDs are sent.
   const branches = await assignedBranches(db, staff.userId);
-  const regBranch = branches.find((b) => b.id === row.branch_id);
-  if (!regBranch || (branchId !== null && branchId !== row.branch_id)) {
-    await auditSafe(db, { ...meta, action: 'qr.validated', outcome: 'denied', targetType: 'registration', targetId: row.registration_id, metadata: { reason: 'branch_not_authorized' } });
+  const workingId = branchId ?? (branches.some((b) => b.id === row.branch_id) ? row.branch_id : null);
+  const working = workingId ? branches.find((b) => b.id === workingId) : undefined;
+  if (!working || !(await samePartner(db, working.id, row.branch_id))) {
+    await auditSafe(db, { ...meta, action: 'qr.validated', outcome: 'denied', targetType: 'registration', targetId: row.registration_id, metadata: { reason: 'branch_not_authorized', workingBranchId: workingId } });
     throw new AppError(403, 'BRANCH_NOT_AUTHORIZED', 'This registration is for a branch you are not assigned to or have not selected.');
   }
+  const regBranch = working;
   if (row.qr_status === 'used' || row.status === 'sample_collected' || (await hasLiveSample(db, row.registration_id))) {
     return invalid('ALREADY_COLLECTED', row.registration_id, { trackingId: row.tracking_id, sampleStatus: row.status });
   }
@@ -180,21 +194,39 @@ export async function scanCustomerQr(deps: Deps, staff: SessionInfo, scanned: st
       WHERE registration_id = $1 AND qr_token_id = $2 AND staff_user_id = $3 AND branch_id = $4
         AND completed_at IS NULL AND expires_at > now()
       ORDER BY created_at DESC LIMIT 1`,
-    [row.registration_id, row.qr_id, staff.userId, row.branch_id],
+    [row.registration_id, row.qr_id, staff.userId, working.id],
   );
   const sessionId = existing.rows[0]?.id ?? (await db.query<{ id: string }>(
     `INSERT INTO collection_sessions (registration_id, qr_token_id, staff_user_id, branch_id, expires_at)
      VALUES ($1, $2, $3, $4, now() + make_interval(mins => $5)) RETURNING id`,
-    [row.registration_id, row.qr_id, staff.userId, row.branch_id, SESSION_MINUTES],
+    [row.registration_id, row.qr_id, staff.userId, working.id, SESSION_MINUTES],
   )).rows[0]!.id;
 
   await db.query('UPDATE customer_qr_tokens SET last_validated_at = now() WHERE id = $1', [row.qr_id]);
   await audit(db, {
     ...meta, action: 'qr.validated', outcome: 'success', targetType: 'registration', targetId: row.registration_id,
-    fieldsAccessed: ['patient.age', 'patient.gender', 'registration.tracking_id', 'registration.status'], metadata: { collectionSessionId: sessionId },
+    fieldsAccessed: ['patient.age', 'patient.gender', 'registration.tracking_id', 'registration.status'],
+    metadata: { collectionSessionId: sessionId, workingBranchId: working.id, preferredBranchId: row.branch_id, crossBranch: working.id !== row.branch_id },
   });
   const verification = await latestVerification(db, sessionId, row.patient_id);
-  return toScanView(deps, row, sessionId, regBranch, instructions, verification, await orderChecks(db, row.registration_id), await devSimulationAllowed(deps, db, row.registration_id));
+  const view = toScanView(deps, row, sessionId, regBranch, instructions, verification, await orderChecks(db, row.registration_id), await devSimulationAllowed(deps, db, row.registration_id));
+  return withPreferred(db, view, row.branch_id);
+}
+
+/** True when both branches belong to the same (non-null) partner organisation. */
+export async function samePartner(db: Queryable, a: string, b: string): Promise<boolean> {
+  const { rows } = await db.query<{ n: number }>(
+    `SELECT count(DISTINCT partner_id)::int AS n FROM collection_branches WHERE id = ANY($1::uuid[]) AND partner_id IS NOT NULL HAVING count(*) = $2`,
+    [[a, b], a === b ? 1 : 2]);
+  return rows[0]?.n === 1;
+}
+
+/** Adds the customer's preferred branch (names only) when the scan happens at another branch. */
+async function withPreferred(db: Queryable, view: StaffScanView, preferredId: string): Promise<StaffScanView> {
+  if (!view.qrValid || view.branch.id === preferredId) return view.qrValid ? { ...view, crossBranch: false } as StaffScanView : view;
+  const b = (await db.query<{ id: string; name_en: string; name_ar: string; city_en: string; city_ar: string }>(
+    'SELECT id, name_en, name_ar, city_en, city_ar FROM collection_branches WHERE id = $1', [preferredId])).rows[0];
+  return { ...view, crossBranch: true, preferredBranch: b ? branchView(b) : null } as StaffScanView;
 }
 
 async function hasLiveSample(db: Queryable, registrationId: string): Promise<boolean> {
@@ -307,10 +339,14 @@ export async function confirmCollection(
           WHERE u.id = $1 AND u.status = 'active' AND rp.permission_key = 'collection.collect' LIMIT 1`, [staff.userId]);
       if (!allowed.rowCount) throw new AppError(403, 'FORBIDDEN', 'You do not have permission to do this.');
 
+      // Migration 0038: the working branch must still be one of the staff member's effective branches (direct or through
+      // the organisation) and active; the order's preferred branch must belong to the same organisation. The branch row is
+      // locked so a concurrent deactivation waits for (or blocks) this collection.
+      await tx.query('SELECT 1 FROM collection_branches WHERE id = $1 FOR SHARE', [s.branch_id]);
       const assignment = await tx.query(
-        `SELECT 1 FROM staff_branch_assignments a JOIN collection_branches b ON b.id = a.branch_id
-          WHERE a.user_id = $1 AND a.branch_id = $2 AND a.revoked_at IS NULL AND b.active FOR SHARE OF a`, [staff.userId, s.branch_id]);
-      if (!assignment.rowCount || reg.branch_id !== s.branch_id) throw new AppError(403, 'BRANCH_NOT_AUTHORIZED', 'You are no longer assigned to this branch.');
+        `SELECT 1 FROM staff_effective_branches a JOIN collection_branches b ON b.id = a.branch_id
+          WHERE a.user_id = $1 AND a.branch_id = $2 AND b.active`, [staff.userId, s.branch_id]);
+      if (!assignment.rowCount || !reg.branch_id || !(await samePartner(tx, s.branch_id, reg.branch_id))) throw new AppError(403, 'BRANCH_NOT_AUTHORIZED', 'You are no longer assigned to this branch.');
 
       if (reg.status === 'sample_collected' || (await hasLiveSample(tx, reg.id))) throw new AppError(409, 'ALREADY_COLLECTED', 'This sample has already been collected.');
       if (reg.status !== 'awaiting_sample_collection') throw new AppError(409, 'REGISTRATION_INACTIVE', 'This registration can no longer be collected.');
@@ -331,7 +367,7 @@ export async function confirmCollection(
         // Partner ID: saved together with the kit by the single "Link kit" action.
         const partner = (await tx.query<{ partner_id: string | null; ref: boolean }>(
           `SELECT b.partner_id, EXISTS (SELECT 1 FROM order_partner_refs o WHERE o.registration_id = $1 AND o.superseded_at IS NULL) AS ref
-             FROM collection_branches b WHERE b.id = $2`, [reg.id, reg.branch_id])).rows[0];
+             FROM collection_branches b WHERE b.id = $2`, [reg.id, s.branch_id])).rows[0];
         if (partnerRefRequired(true, reg.collection_method, partner?.partner_id ?? null) && !partner?.ref) {
           throw new AppError(409, 'PARTNER_REF_MISSING', 'Enter the Partner ID and link the kit before collecting the sample.');
         }
@@ -378,9 +414,14 @@ export async function confirmCollection(
       // The customer QR has done its job: it can never authorise another collection.
       await tx.query(`UPDATE customer_qr_tokens SET status = 'used', used_at = now() WHERE id = $1`, [s.qr_token_id]);
       await tx.query('UPDATE collection_sessions SET completed_at = now() WHERE id = $1', [s.id]);
+      const actualPartner = (await tx.query<{ partner_id: string | null }>('SELECT partner_id FROM collection_branches WHERE id = $1', [s.branch_id])).rows[0]?.partner_id ?? null;
       await audit(tx, {
         ...meta, action: 'sample.collected', outcome: 'success', targetType: 'registration', targetId: reg.id,
-        metadata: { trackingId: reg.tracking_id, kitId: kit.kit_code, branchId: s.branch_id, collectionSessionId: s.id, instructionsVersion: instructions.version, identityCheck: 'not_required' },
+        metadata: {
+          trackingId: reg.tracking_id, kitId: kit.kit_code, branchId: s.branch_id, actualBranchId: s.branch_id, preferredBranchId: reg.branch_id,
+          crossBranch: s.branch_id !== reg.branch_id, partnerId: actualPartner, previousStatus: 'awaiting_sample_collection', newStatus: 'sample_collected',
+          collectionSessionId: s.id, instructionsVersion: instructions.version, identityCheck: 'not_required',
+        },
       });
       const branch = (await tx.query<{ id: string; name_en: string; name_ar: string; city_en: string; city_ar: string }>(
         'SELECT id, name_en, name_ar, city_en, city_ar FROM collection_branches WHERE id = $1', [s.branch_id])).rows[0]!;

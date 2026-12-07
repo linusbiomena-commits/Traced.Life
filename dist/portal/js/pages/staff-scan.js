@@ -135,7 +135,10 @@ export default async function render({ app }) {
         h('dt', {}, t('staff.gender')), h('dd', {}, genderLabel(v.patientGender)),
         h('dt', {}, t('staff.sampleType')), h('dd', {}, t('staff.sampleHair')),
         h('dt', {}, t('staff.status')), h('dd', {}, statusLabel(v.sampleStatus)),
-        h('dt', {}, t('staff.branch')), h('dd', {}, branchLabel(v.branch))));
+        h('dt', {}, t('staff.actualBranch')), h('dd', {}, branchLabel(v.branch)),
+        v.crossBranch && v.preferredBranch ? [h('dt', {}, t('staff.preferredBranch')), h('dd', {}, branchLabel(v.preferredBranch))] : null),
+      // Migration 0038: registered for another branch of the same organisation. Collection here is allowed and recorded.
+      v.crossBranch ? alertBox('info', null, t('staff.crossBranchNotice')) : null);
 
     // Eligibility comes from the server's order view (the same conditions the collection endpoint enforces).
     const elig = { eligible: false, known: false };

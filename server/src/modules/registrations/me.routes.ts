@@ -18,7 +18,7 @@ import {
 import { hkdfSync } from 'node:crypto';
 import { decrypt, encrypt } from '../../lib/crypto.ts';
 import { withTx } from '../../db/pool.ts';
-import { getOwnRegistration, listActiveBranches, listOwnRegistrations } from './registrations.repo.ts';
+import { getOwnRegistration, listCustomerBranches, listCustomerPartners, listOwnRegistrations } from './registrations.repo.ts';
 import { correctPatientForRegistration, createRegistration } from './registrations.service.ts';
 import { AGE_OF_MAJORITY, isValidName, MIN_DATE_OF_BIRTH, normaliseName, normaliseSaudiMobile, riyadhToday } from './rules.ts';
 import { assertCustomerRegistrationOpen } from '../settings/customer-registration.ts';
@@ -125,8 +125,9 @@ export function meRoutes(deps: Deps) {
     await assertCustomerRegistrationOpen(db); // Customer Registration setting (migration 0037)
     const { locale } = check(z.strictObject({ locale: z.enum(['en', 'ar']).default('en') }), c.req.query());
     const s = c.get('session')!;
-    const [branches, documents, profile] = await Promise.all([
-      listActiveBranches(db),
+    const [branches, partners, documents, profile] = await Promise.all([
+      listCustomerBranches(db),
+      listCustomerPartners(db),
       currentConsentDocuments(db, deps.config),
       db.query<{ full_name: string | null; phone: string | null }>('SELECT full_name, phone FROM users WHERE id = $1', [s.userId]),
     ]);
@@ -147,6 +148,8 @@ export function meRoutes(deps: Deps) {
     return c.json({
       product: { code: 'traced', sampleType: 'hair', collectionCountry: 'SA' },
       branches: directory ? [] : branches,
+      // Migration 0038: Wareed is the only partner offered; it is selected automatically (the UI shows it, no choice).
+      partners: directory ? [] : partners,
       ...(directory ? { branchMode: 'directory_preview', directory } : { branchMode: 'operational' }),
       consents: forLocale.map(({ id, type, version, title, body, status }) => ({ id, type, version, title, body, provisional: status !== 'approved' })),
       ...(consentPack ? { consentMode: 'pack', consentPack } : { consentMode: 'documents' }),

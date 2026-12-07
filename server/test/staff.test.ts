@@ -18,7 +18,7 @@ afterAll(async () => {
   await t.close();
 });
 
-const SCAN_KEYS = ['branch', 'canCollect', 'collectionAreaRequired', 'collectionInstructions', 'collectionSessionId', 'devVerificationAvailable', 'identityVerification', 'orderChecks', 'patientAge', 'patientGender', 'qrValid', 'sampleStatus', 'sampleType', 'trackingId'];
+const SCAN_KEYS = ['branch', 'canCollect', 'collectionAreaRequired', 'collectionInstructions', 'collectionSessionId', 'crossBranch', 'devVerificationAvailable', 'identityVerification', 'orderChecks', 'patientAge', 'patientGender', 'qrValid', 'sampleStatus', 'sampleType', 'trackingId'];
 const HISTORY_KEYS = ['branch', 'collectedAt', 'collectedByMe', 'patientAge', 'patientGender', 'sampleStatus', 'sampleType', 'trackingId'];
 
 async function staffAt(codes: string[], name = 'Sara Collector') {
@@ -124,16 +124,22 @@ describe('QR scanning outcomes', () => {
     expect((await scan(s.c, '')).status).toBe(422);
   });
 
-  it('wrong branch selected, or unassigned branch: refused without revealing the patient', async () => {
+  it('unassigned working branch refused without revealing the patient; another branch of the same organisation may collect (0038)', async () => {
     const { text } = await registrationWithQr();
     const jeddahOnly = await staffAt(['DEV-JED-01']);
-    const res = await scan(jeddahOnly.c, text, branch['DEV-JED-01']);
+    // Selecting a branch the staff member does not work at (manipulated ID): refused, nothing revealed.
+    const res = await scan(jeddahOnly.c, text, branch['DEV-RUH-01']);
     expect(res.status).toBe(403);
     expect(res.body.error.code).toBe('BRANCH_NOT_AUTHORIZED');
     expect(JSON.stringify(res.body)).not.toMatch(/Layla|TRC-SA|female/);
+    // No working branch selected and the order's branch is not one of theirs: refused.
+    expect((await scan(jeddahOnly.c, text)).status).toBe(403);
+    // Registered for Riyadh, collected in Jeddah (same organisation): allowed, recorded as cross-branch.
+    const cross = await scan(jeddahOnly.c, text, branch['DEV-JED-01']);
+    expect(cross.status).toBe(200);
+    expect(cross.body).toMatchObject({ qrValid: true, crossBranch: true, branch: { id: branch['DEV-JED-01'] }, preferredBranch: { id: branch['DEV-RUH-01'] } });
     const both = await staffAt(['DEV-RUH-01', 'DEV-JED-01']);
-    expect((await scan(both.c, text, branch['DEV-JED-01'])).status).toBe(403); // registered for Riyadh, Jeddah selected
-    expect((await scan(both.c, text, branch['DEV-RUH-01'])).body.qrValid).toBe(true);
+    expect((await scan(both.c, text, branch['DEV-RUH-01'])).body).toMatchObject({ qrValid: true, crossBranch: false });
   });
 
   it('revoked, replaced, cancelled and already-collected registrations are reported precisely', async () => {

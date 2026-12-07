@@ -53,7 +53,7 @@ export async function recordPartnerRefTx(tx: Queryable, actor: SessionInfo, sess
         WHERE cs.id = $1`, [sessionId]);
     const s = rows[0];
     if (!s || s.staff_user_id !== actor.userId) throw Errors.notFound();
-    const assigned = await tx.query('SELECT 1 FROM staff_branch_assignments WHERE user_id = $1 AND branch_id = $2 AND revoked_at IS NULL', [actor.userId, s.branch_id]);
+    const assigned = await tx.query('SELECT 1 FROM staff_effective_branches WHERE user_id = $1 AND branch_id = $2 AND revoked_at IS NULL', [actor.userId, s.branch_id]);
     if (!assigned.rowCount) throw new AppError(403, 'BRANCH_NOT_AUTHORIZED', 'You are no longer assigned to this branch.');
     if (!s.partner_id) throw new AppError(409, 'BRANCH_HAS_NO_PARTNER', 'This branch is not linked to a partner organisation.');
     checkPattern(ref, s.ref_pattern, 'PARTNER_REF_INVALID', 'partner reference');

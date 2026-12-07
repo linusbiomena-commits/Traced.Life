@@ -93,8 +93,8 @@ export function staffOperationRoutes(deps: Deps) {
   r.get('/home-visits/staff', visits, async (c) => {
     const { rows } = await db.query<{ id: string; full_name: string | null; email: string; branch_ids: string[] }>(
       `SELECT u.id, u.full_name, u.email, array_agg(DISTINCT a.branch_id)::text[] AS branch_ids FROM users u JOIN user_roles ur ON ur.user_id = u.id AND ur.role_key = 'collection_staff'
-         JOIN staff_branch_assignments a ON a.user_id = u.id AND a.revoked_at IS NULL
-        WHERE u.status = 'active' AND a.branch_id IN (SELECT branch_id FROM staff_branch_assignments WHERE user_id = $1 AND revoked_at IS NULL)
+         JOIN staff_effective_branches a ON a.user_id = u.id AND a.revoked_at IS NULL
+        WHERE u.status = 'active' AND a.branch_id IN (SELECT branch_id FROM staff_effective_branches WHERE user_id = $1 AND revoked_at IS NULL)
         GROUP BY u.id, u.full_name, u.email ORDER BY u.full_name`, [c.get('session')!.userId]);
     return c.json({ items: rows.map((u) => ({ id: u.id, name: u.full_name ?? u.email, branchIds: u.branch_ids })) });
   });

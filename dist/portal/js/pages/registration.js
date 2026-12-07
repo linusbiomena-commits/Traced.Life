@@ -196,7 +196,8 @@ export default async function render({ app, session }) {
       ? [t('reg.branch'), r.branch.pilotPreview
         ? h('span', {}, h('span', { dir: 'rtl', lang: 'ar' }, r.branch.nameAr), ' · ', t('reg.dir.previewBadge'),
           withMap && r.branch.mapUrl ? [' · ', h('a', { href: r.branch.mapUrl, target: '_blank', rel: 'noopener noreferrer' }, t('reg.dir.map'))] : null)
-        : branchName(r.branch)]
+        : h('span', {}, branchName(r.branch), r.branch.code ? [' ', h('span', { class: 'p-ltr p-muted', dir: 'ltr' }, `(${r.branch.code})`)] : null,
+          withMap && r.branch.mapUrl ? [' · ', h('a', { href: r.branch.mapUrl, target: '_blank', rel: 'noopener noreferrer' }, t('branches.openMap'))] : null)]
       : r.collectionMethod === 'wareed_home' && !r.collection ? [t('orders.homeVisitNext'), t('orders.method.wareed_homeNote')] : null);
     return h('div', { class: 'p-medium' },
       pageHeading(created ? t('detail.successTitle') : t('detail.title'), created ? t('detail.successBody') : null),

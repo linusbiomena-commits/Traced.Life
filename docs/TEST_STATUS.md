@@ -6,6 +6,7 @@ Last updated: **2026-12-01**, five-identifier correction + P0 registration fix v
 
 | Check | Command | Result |
 |---|---|---|
+| Wareed branch network, migration 0038 (local, 8 Dec, NOT deployed) | `npm run typecheck` / `npx vitest run` / `npx playwright test` | typecheck clean; backend **577 / 577** (62 files; new `wareed-network.test.ts` 8 tests); browser **42 / 42** after one fix: the first full run had 41/42, `staff.spec` still expected the old "Collection branch" dropdown (replaced by the working-branch panel; spec updated, staff spec 7/7, portal + Wareed specs 14/14). Earlier backend run 569/577 before fixes: customer branch ordering, a new branch now needing authorisation, cross-branch expectations |
 | TypeScript | `npm run typecheck` | clean |
 | MENA central inventory (1 Dec, Account 2, migration 0025) | local + `vm_13` / `vm_28` / `vm_30` | backend **460/460**; browser **33/33** (final full run; earlier: first full run 32/33 — outdated timeline label fixed; one spec rerun hit the known flaky lab camera decode, next rerun 4/4); live **203/203** and **21/21** first runs on `traced-api:50fa173`; report store **35/35** |
 | Live UAT seed (1 Dec 11:13, Account 2) | `vm_38` + `vm_45` | **124 / 124 OK**; 13 synthetic accounts, scenarios A, A2, B, C1, C2, D, E with five identifiers, 0 quarantined |

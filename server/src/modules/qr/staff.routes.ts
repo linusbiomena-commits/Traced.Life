@@ -30,6 +30,10 @@ export function staffRoutes(deps: Deps) {
     return c.json({
       staff: { name: rows[0]?.full_name ?? null, email: s.email, locale: s.locale },
       branches: await assignedBranches(db, s.userId),
+      // Migration 0038: organisation-wide access (shown as "access to all authorised <organisation> branches").
+      organization: (await db.query<{ code: string; name_en: string; name_ar: string }>(
+        `SELECT p.code, p.name_en, p.name_ar FROM staff_partner_assignments pa JOIN partners p ON p.id = pa.partner_id
+          WHERE pa.user_id = $1 AND pa.revoked_at IS NULL LIMIT 1`, [s.userId])).rows.map((o) => ({ code: o.code, nameEn: o.name_en, nameAr: o.name_ar }))[0] ?? null,
       devVerificationAvailable: Boolean(deps.config.devIdentityVerification),
     });
   });

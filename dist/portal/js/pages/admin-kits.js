@@ -21,6 +21,8 @@ export default async function render({ app }) {
   let items = [];
   let page = 1;
   let branches = [];
+  let orgs = [];
+  const orgLabel = (code) => { const o = orgs.find((x) => x.code === code); return t('kit.orgAll', { org: o ? (lang === 'ar' ? o.nameAr : o.nameEn) : code }); };
 
   // ---- generation --------------------------------------------------------------------------
   const qty = input({ type: 'number', min: 1, max: 1000, value: '10', dir: 'ltr', inputmode: 'numeric' });
@@ -75,13 +77,23 @@ export default async function render({ app }) {
       setBusy(btn, false);
     }
   };
-  const allocBranch = select([['', t('kit.chooseBranch')]], '');
+  // Migration 0038: Option A "Wareed – All Branches" (organisation pool, value "org:WAREED") or Option B one branch.
+  const allocBranch = select([['', t('kit.chooseTarget')]], '');
   const allocBtn = h('button', { type: 'button', class: 'p-btn p-btn--dark' }, t('kit.allocate'));
-  allocBtn.addEventListener('click', () => (allocBranch.value ? run(allocBtn, '/admin/kits/allocate', { branchId: allocBranch.value }, 'kit.done.allocated') : mount(note, alertBox('error', t('kit.chooseBranch')))));
+  allocBtn.addEventListener('click', () => {
+    const v = allocBranch.value;
+    if (!v) return mount(note, alertBox('error', t('kit.chooseTarget')));
+    return run(allocBtn, '/admin/kits/allocate', v.startsWith('org:') ? { organizationCode: v.slice(4) } : { branchId: v }, 'kit.done.allocated');
+  });
   const shipRef = input({ dir: 'ltr', maxlength: 60, placeholder: 'SMSA 123456' });
   const shipNote = input({ maxlength: 500 });
+  const shipDest = select([['', t('kit.destinationKeep')]], '');
   const dispatchBtn = h('button', { type: 'button', class: 'p-btn p-btn--dark' }, t('kit.dispatch'));
-  dispatchBtn.addEventListener('click', () => run(dispatchBtn, '/admin/kits/dispatch', { ...(shipRef.value.trim() ? { shipmentRef: shipRef.value.trim() } : {}), ...(shipNote.value.trim() ? { note: shipNote.value.trim() } : {}) }, 'kit.done.dispatched'));
+  dispatchBtn.addEventListener('click', () => run(dispatchBtn, '/admin/kits/dispatch', { ...(shipRef.value.trim() ? { shipmentRef: shipRef.value.trim() } : {}), ...(shipNote.value.trim() ? { note: shipNote.value.trim() } : {}), ...(shipDest.value ? { branchId: shipDest.value } : {}) }, 'kit.done.dispatched'));
+  const moveTo = select([['', t('kit.chooseBranch')]], '');
+  const moveReason = input({ maxlength: 500 });
+  const moveBtn = h('button', { type: 'button', class: 'p-btn p-btn--dark' }, t('kit.transfer'));
+  moveBtn.addEventListener('click', () => (moveTo.value ? run(moveBtn, '/admin/kits/transfer', { toBranchId: moveTo.value, reason: moveReason.value.trim() }, 'kit.done.transferred') : mount(note, alertBox('error', t('kit.chooseBranch')))));
   const markStatus = select(['damaged', 'missing', 'revoked'].map((s) => [s, t(`kit.status.${s}`)]), 'damaged');
   const markReason = textarea({ rows: 2, maxlength: 500 });
   const markBtn = h('button', { type: 'button', class: 'p-btn p-btn--ghost' }, t('kit.mark'));
@@ -92,8 +104,10 @@ export default async function render({ app }) {
   const labelsBtn = h('button', { type: 'button', class: 'p-btn p-btn--ghost' }, t('kit.printSelected'));
   labelsBtn.addEventListener('click', () => (selected.size ? location.assign(pageUrl('admin-kit-labels', { ids: [...selected].join(',') })) : mount(note, alertBox('error', t('kit.selectFirst')))));
   const actions = card(t('kit.actionsTitle'), h('div', { class: 'p-stack' }, count,
-    h('details', { class: 'p-details', open: true }, h('summary', {}, t('kit.allocateTitle')), h('div', { class: 'p-filter-grid' }, control(t('admin.col.branch'), allocBranch, t('kit.allocateHint')), h('div', { class: 'p-actions' }, allocBtn))),
-    h('details', { class: 'p-details' }, h('summary', {}, t('kit.dispatchTitle')), h('div', { class: 'p-filter-grid' }, control(t('kit.shipmentRef'), shipRef, t('kit.shipmentHint')), control(t('kit.dispatchNote'), shipNote), h('div', { class: 'p-actions' }, dispatchBtn))),
+    h('details', { class: 'p-details', open: true }, h('summary', {}, t('kit.allocateTitle')), h('div', { class: 'p-filter-grid' }, control(t('kit.allocateTarget'), allocBranch, t('kit.allocateHint')), h('div', { class: 'p-actions' }, allocBtn))),
+    h('details', { class: 'p-details' }, h('summary', {}, t('kit.dispatchTitle')), h('div', { class: 'p-filter-grid' }, control(t('kit.destination'), shipDest, t('kit.destinationHint')), control(t('kit.shipmentRef'), shipRef, t('kit.shipmentHint')), control(t('kit.dispatchNote'), shipNote), h('div', { class: 'p-actions' }, dispatchBtn))),
+    h('details', { class: 'p-details' }, h('summary', {}, t('kit.transferTitle')), h('p', { class: 'p-small p-muted' }, t('kit.transferLead')),
+      h('div', { class: 'p-filter-grid' }, control(t('kit.transferTo'), moveTo), control(t('admin.col.reason'), moveReason, t('kit.reasonHint')), h('div', { class: 'p-actions' }, moveBtn))),
     h('details', { class: 'p-details' }, h('summary', {}, t('kit.markTitle')), h('div', { class: 'p-stack' }, control(t('kit.markAs'), markStatus), control(t('admin.col.reason'), markReason, t('kit.reasonHint')), h('div', { class: 'p-actions' }, markBtn))),
     h('details', { class: 'p-details' }, h('summary', {}, t('kit.unallocateTitle')), h('div', { class: 'p-filter-grid' }, control(t('admin.col.reason'), unReason), h('div', { class: 'p-actions' }, unBtn))),
     h('div', { class: 'p-actions' }, labelsBtn)));
@@ -134,7 +148,7 @@ export default async function render({ app }) {
             r.items.map((k) => {
               const box = h('input', { type: 'checkbox', checked: selected.has(k.id) || undefined, 'aria-label': k.kitId });
               box.addEventListener('change', () => { box.checked ? selected.add(k.id) : selected.delete(k.id); drawCount(); });
-              return [box, h('a', { href: pageUrl('admin-kit', { id: k.id }), class: 'p-ltr', dir: 'ltr' }, k.kitId), kitBadge(k.status), k.partner || '–', branchName(k.branch), when(k.createdAt), String(k.labelPrints)];
+              return [box, h('a', { href: pageUrl('admin-kit', { id: k.id }), class: 'p-ltr', dir: 'ltr' }, k.kitId), kitBadge(k.status), k.partner || '–', k.branch ? branchName(k.branch) : (k.partner && k.status === 'allocated' ? orgLabel(k.partner) : '–'), when(k.createdAt), String(k.labelPrints)];
             }), { caption: t('kit.listTitle') }),
           h('div', { class: 'p-row p-row--between' }, h('p', { class: 'p-small p-muted' }, t('kit.page', { page: r.page, pages: Math.max(1, Math.ceil(r.total / r.pageSize)), total: r.total })),
             h('div', { class: 'p-actions' },
@@ -162,10 +176,16 @@ export default async function render({ app }) {
     actions,
     list));
   try {
-    branches = (await api('GET', '/admin/kits/branches')).items;
-    const opts = branches.map((b) => [b.id, `${b.partner} · ${lang === 'ar' ? b.nameAr : b.nameEn} (${b.code})`]);
-    mount(allocBranch, [['', t('kit.chooseBranch')], ...opts].map(([v, l]) => h('option', { value: v }, l)));
-    mount(fBranch, [['', t('admin.filter.any')], ...opts].map(([v, l]) => h('option', { value: v }, l)));
+    const res = await api('GET', '/admin/kits/branches');
+    branches = res.items;
+    orgs = res.organizations || [];
+    const opts = branches.map((b) => [b.id, `${lang === 'ar' ? b.nameAr : b.nameEn} (${b.code})${b.cityEn ? ` · ${lang === 'ar' ? b.cityAr : b.cityEn}` : ''}`]);
+    const opt = ([v, l]) => h('option', { value: v }, l);
+    mount(allocBranch, [opt(['', t('kit.chooseTarget')]), ...orgs.map((o) => opt([`org:${o.code}`, orgLabel(o.code)])),
+      h('optgroup', { label: t('kit.oneBranch') }, opts.map(opt))]);
+    mount(shipDest, [['', t('kit.destinationKeep')], ...opts].map(opt));
+    mount(moveTo, [['', t('kit.chooseBranch')], ...opts].map(opt));
+    mount(fBranch, [['', t('admin.filter.any')], ...opts].map(opt));
   } catch { /* the allocation list stays empty; the server refuses unauthorised branches anyway */ }
   await Promise.all([loadStats(), loadBatches(), loadList()]);
 }
