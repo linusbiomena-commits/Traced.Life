@@ -29,6 +29,7 @@ docker exec traced-postgres psql -U postgres -Atc "select 1 from pg_database whe
 docker image inspect "traced-api:$REF" >/dev/null || { echo "image traced-api:$REF missing: run vm_02_migrate.sh first"; exit 1; }
 install -d -m 700 /etc/traced
 install -d -m 750 -o 1000 -g 1000 /var/lib/traced/checkpoints   # uid 1000 = "node" in the image
+install -d -m 750 -o 1000 -g 1000 /var/lib/traced/checkpoints/production   # production checkpoints, apart from the pilot's
 install -d -m 700 /var/lib/traced/caddy
 install -d -m 750 -o 1000 -g 1000 /var/lib/traced/devmail   # preview-only captured synthetic mail
 install -d -m 700 -o 1000 -g 1000 /var/lib/traced/reports   # preview-only encrypted synthetic PDF reports (Phase 9)
@@ -58,6 +59,9 @@ sec() { oci secrets secret-bundle get-secret-bundle-by-name --vault-id "$VAULT" 
           --query 'data."secret-bundle-content".content' --raw-output | base64 -d; }
 raw() { oci secrets secret-bundle get-secret-bundle-by-name --vault-id "$VAULT" --secret-name "$1" --query 'data."secret-bundle-content".content' --raw-output; }
 install -d -m 700 /run/traced
+# 7 Dec 2026: production uses its own keys (deploy/oci/create-prod-secrets.sh), never the pilot's, and its own
+# checkpoint folder; the pilot keeps its keys, so its archive and backups stay readable.
+if [ "$MODE" = production ]; then KP=traced-prod-; CPD=/var/lib/traced/checkpoints/production; else KP=traced-; CPD=/var/lib/traced/checkpoints; fi
 umask 077
 {
   echo "NODE_ENV=$NODE_ENV"
@@ -67,10 +71,10 @@ umask 077
   echo "DB_POOL_MAX=10"
   echo "APP_ORIGIN=$APP_ORIGIN"
   echo "COOKIE_SECURE=true"
-  echo "TOKEN_HMAC_KEY=$(sec traced-token-hmac-key)"
-  echo "DATA_ENCRYPTION_KEY=$(sec traced-data-encryption-key)"
-  echo "AUDIT_CHECKPOINT_KEY=$(sec traced-audit-checkpoint-key)"
-  echo "AUDIT_CHECKPOINT_DIR=/var/lib/traced/checkpoints"
+  echo "TOKEN_HMAC_KEY=$(sec ${KP}token-hmac-key)"
+  echo "DATA_ENCRYPTION_KEY=$(sec ${KP}data-encryption-key)"
+  echo "AUDIT_CHECKPOINT_KEY=$(sec ${KP}audit-checkpoint-key)"
+  echo "AUDIT_CHECKPOINT_DIR=$CPD"
   echo "INTERNAL_CRON_SECRET=$(sec traced-internal-cron-secret)"
   echo "MAIL_TRANSPORT=resend"
   echo "MAIL_FROM=$MAIL_FROM"
@@ -184,14 +188,16 @@ cat > /usr/local/sbin/traced-checkpoint-upload <<'EOF'
 set -euo pipefail
 . /etc/traced/api.conf
 export OCI_CLI_AUTH=instance_principal
-for f in /var/lib/traced/checkpoints/checkpoint-*.json; do
+D=/var/lib/traced/checkpoints; P=""
+[ "$MODE" = production ] && { D=$D/production; P=production/; }   # 7 Dec 2026: production objects under production/
+for f in "$D"/checkpoint-*.json; do
   [ -e "$f" ] || exit 0
-  b=$(basename "$f"); m=/var/lib/traced/checkpoints/.uploaded-$b
+  b=$(basename "$f"); m=$D/.uploaded-$b
   [ -e "$m" ] && continue
-  if oci os object put --namespace "$NS" --bucket-name traced-audit-checkpoints --name "$b" --file "$f" --no-overwrite >/dev/null 2>&1 \
-     || oci os object head --namespace "$NS" --bucket-name traced-audit-checkpoints --name "$b" >/dev/null 2>&1; then
-    touch "$m"; logger -t traced-checkpoint "uploaded $b"
-  else logger -t traced-checkpoint "upload FAILED $b"; exit 1; fi
+  if oci os object put --namespace "$NS" --bucket-name traced-audit-checkpoints --name "$P$b" --file "$f" --no-overwrite >/dev/null 2>&1 \
+     || oci os object head --namespace "$NS" --bucket-name traced-audit-checkpoints --name "$P$b" >/dev/null 2>&1; then
+    touch "$m"; logger -t traced-checkpoint "uploaded $P$b"
+  else logger -t traced-checkpoint "upload FAILED $P$b"; exit 1; fi
 done
 EOF
 chmod 700 /usr/local/sbin/traced-checkpoint-upload

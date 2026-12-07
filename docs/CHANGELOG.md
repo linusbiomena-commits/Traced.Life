@@ -1,5 +1,13 @@
 # TRACED: Changelog
 
+## 2026-12-07: Production backend staging prepared (internal only; nothing activated)
+- `deploy/oci/create-prod-secrets.sh`: production-only `TOKEN_HMAC_KEY`, `DATA_ENCRYPTION_KEY` and `AUDIT_CHECKPOINT_KEY` (`traced-prod-*` in the existing Vault; never printed; an existing secret is never replaced). The pilot keeps its own keys, so its archive and backups stay readable and nothing it signed or encrypted is valid in production.
+- `deploy/oci/vm/vm_71_prod_backend_stage.sh`: runs `traced-api-prod` with `NODE_ENV=production` on `traced`, on the internal database network only (no host port, not reachable by Caddy, no timers), and verifies it read-only (production refusals, keys differ from the pilot, counters 0 so the first IDs stay TRC-SA-00001 / CUS-SA-00001 / TRC-SA-MM/YY-00001). `invite` creates an account for an owner-named person only (no defaults, synthetic addresses refused).
+- `vm_07_api_install.sh` production mode: uses the `traced-prod-*` keys and keeps production audit checkpoints apart (`checkpoints/production`, bucket prefix `production/`). Preview mode unchanged.
+- `vm_72_pilot_label_inventory.sh` (read-only): every pilot kit that may exist physically, with print history, for the retrieval and destruction record before production reuses TRC-SA-00001.
+- `deploy/oci/vmrun.sh`: refuses a second concurrent run (lock), so two sessions can no longer overwrite each other's Run Command.
+- `docs/deploy/production-go-live-runbook.md`: the current preparation, go-live and rollback procedure. No server code changed.
+
 ## 2026-12-07: Admin ERP: every kit QR size and label layout for physical testing (45 × 25 mm; default unchanged)
 - Owner's request: test all sizes physically from the Admin ERP before choosing one. Admin Portal → Kits → Print labels (selected kits, a batch, or one kit's "Print label") → Label size **45 × 25 mm** → **QR size and layout**: 22.6 mm — Original (default), 18 mm, 15 mm, 12 mm, Flag A — 15 mm (13 mm tube panel), Flag B — 17 mm (9 mm tube panel); **Printer resolution**: Exact physical dimensions (default), 203 DPI, 300 DPI.
 - The page shows the actual QR size including the quiet zone and, when printer alignment changes it, says so (e.g. "Printer-aligned QR: 16.9 mm instead of 18 mm (3 printer dots per module at 203 DPI)"). Alignment never enlarges the QR. The flag layouts show folding instructions.

@@ -1,5 +1,9 @@
 # TRACED: production release readiness (Phase 8D)
 
+> **7 Dec 2026:** the go-live procedure (§10, §12.1) is superseded by `production-go-live-runbook.md` (production-only
+> keys, internal production staging backend, pilot/production separation, pilot label retrieval). The rest of this
+> document is the 28–29 Nov record.
+
 **Prepared:** 28 Nov 2026 (Riyadh); **updated for Phase 8E** the same evening (`phase-8e-launch-blockers.md`) · **Target commercial launch:** 1 Dec 2026 · **Branch:** `feature/traced-portal` (nothing merged into `main`)
 
 **Status:**

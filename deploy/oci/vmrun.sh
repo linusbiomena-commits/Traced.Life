@@ -6,6 +6,16 @@
 source "$(dirname "$0")/lib.sh"
 SCRIPT="$1"; shift; NAME=$(basename "$SCRIPT"); ARGS="$*"
 case "$ARGS" in *[\'\"\`\$\;\&\|]*) echo "refusing unsafe characters in arguments"; exit 2;; esac
+# 7 Dec 2026: one Run Command at a time from this PC. Runs share .work/content.json and .work/out.txt, and a second start
+# two seconds after the first once replaced the first command. A second run now refuses while the first is alive.
+LOCK="$WORK/vmrun.lock"
+if ! mkdir "$LOCK" 2>/dev/null; then
+  other=$(cat "$LOCK/info" 2>/dev/null || echo unknown); pid=${other%% *}
+  if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then echo "refusing: another vmrun.sh is running ($other); run this again when it has finished"; exit 3; fi
+  echo "removing a stale vmrun lock ($other)"; rm -rf "$LOCK"; mkdir "$LOCK" || { echo "refusing: could not take the vmrun lock"; exit 3; }
+fi
+echo "$$ $NAME $(date -u +%H:%MZ)" > "$LOCK/info"
+trap 'rm -rf "$LOCK"' EXIT
 INST=$(oci_ compute instance list --compartment-id "$CMP" --display-name traced-app-1 --lifecycle-state RUNNING --query 'data[0].id' --raw-output)
 [ -n "$INST" ] && [ "$INST" != null ] || { echo "traced-app-1 is not running"; exit 1; }
 NS=$(os_ns); STAMP=$(date -u +%Y%m%dT%H%M%SZ)
