@@ -239,6 +239,9 @@ describe('public website navigation', () => {
       expect(section, rel).not.toMatch(/SAR|ريال|VAT|ضريبة|\d,\d{3}|price|السعر|سعر|tpk-card__price|tpk__lead|partner doctor|confirmatory|أطباء الشريك|تأكيدية/i);
       // Comparison table: five rows (tests, frequency, doctor reviews, blood panels, care coordinator).
       expect(section.split('<th scope="row">').length - 1, rel).toBe(5);
+      // The copied US store data carries no price either (Open Graph, schema.org offers, inline store data).
+      expect(html, rel).not.toMatch(/og:price|product:price|"offers"|priceCurrency|29900|23900|299\.0|239\.0|\$299|\$239/);
+      for (const m of html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) expect(() => JSON.parse(m[1]!), rel).not.toThrow();
     }
     const en = readFileSync(path.join(ROOT, 'dist/traced/products/test/index.html'), 'utf8');
     expect(en).toContain('<li>Two doctor reviews</li><li>One blood panel</li>');

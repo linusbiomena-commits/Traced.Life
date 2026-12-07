@@ -1,5 +1,9 @@
 # TRACED: Changelog
 
+## 2026-12-07: Store page: the copied US store price removed from metadata (website only)
+- Owner's decision after the pricing removal. The Store page (EN/AR), copied from the US store, still carried the US product's price (USD 299, subscription USD 239) where only search engines and scripts see it: the `og:price` tags, `offers` in its two schema.org Product blocks, and the inline store and analytics data. `scripts/patch-public-update-2026-12.mjs` step 10 (`noStorePrice`, Store page only, idempotent) removes the tags and the `offers`, and sets the inline values to null / "" so the scripts stay valid (script parse results unchanged; JSON-LD still valid). Visible content unchanged.
+- Test: `server/test/frontend.test.ts` "packages show no pricing…" now also asserts no price data in either Store page and valid JSON-LD.
+
 ## 2026-12-07: Public website: packages without pricing, Duo wording, US address labelled "Lab" (EN/AR; website only)
 - Owner's request. Store page (`/traced/products/test/`, `/ar/traced/products/test/`), `scripts/packages-content.mjs`: the three packages (Traced Single (Essential), Traced Duo, Traced Care Membership) no longer show any price — total, annual and per-test prices, SAR amounts, the price labels and the VAT sentence ("All prices are in Saudi riyals (SAR) and include VAT." / "جميع الأسعار بالريال السعودي…") are removed from the cards and the comparison table, with no "contact for pricing" placeholder. The "Enquire about this package" buttons are unchanged.
 - Traced Duo: "Two doctor reviews" / "مراجعتان طبيتان", "One blood panel" / "مجموعة واحدة من فحوصات الدم"; comparison "2" and "1" (no "partner doctors" / "confirmatory"). The comparison table keeps five rows: tests, frequency, doctor reviews, blood panels, care coordinator.

@@ -151,6 +151,26 @@ function anchorScroll(html) {
   return html.replace(/(<script src="\/traced-enquiry\.js[^"]*" defer><\/script>)/, (m) => `${m}\n${ANCHOR_TAG}`);
 }
 
+// 10. No public pricing (owner, 7 Dec 2026): the Store page copied from the US store still carried the US product's
+//     USD price (USD 299, subscription USD 239) in its Open Graph tags, its two schema.org Product blocks and the
+//     inline store/analytics data. The og:price tags and every schema.org "offers" are removed; the inline values become
+//     null / "" (scripts stay valid). Store page only; the page text itself never showed this price.
+function noStorePrice(html) {
+  if (!currentFile.split(path.sep).join('/').includes('/products/test/')) return html;
+  html = html.replace(/<meta property="(?:og|product):price:(?:amount|currency)" content="[^"]*">\s*/g, '');
+  html = html.replace(/(<script type="application\/ld\+json">)([\s\S]*?)(<\/script>)/g, (m, open, body, close) => {
+    let data; try { data = JSON.parse(body); } catch { return m; }
+    let removed = false;
+    const strip = (v) => { if (Array.isArray(v)) v.forEach(strip); else if (v && typeof v === 'object') { if ('offers' in v) { delete v.offers; removed = true; } Object.values(v).forEach(strip); } };
+    strip(data);
+    return removed ? `${open}\n${JSON.stringify(data, null, 2)}\n${close}` : m;
+  });
+  html = html.replace(/((?:\\?")(?:[a-z_]*price[a-z_]*|amount|value)(?:\\?")\s*:\s*)(?:29900|23900|299\.0|239\.0)(?![\d.])/g, '$1null');
+  html = html.replace(/("price"\s*:\s*)"(?:299|239)\.00"/g, '$1""');
+  html = html.replace(/((?:Price|Value|CompareAtPrice): )"\$?\d+\.\d\d"/g, '$1""');
+  return html;
+}
+
 function walk(dir, out = []) {
   for (const n of readdirSync(dir)) {
     const p = path.join(dir, n);
@@ -177,6 +197,7 @@ for (const f of files) {
   currentFile = rel;
   s = scienceSlide(s);
   s = packages(s, lang);
+  s = noStorePrice(s);
   s = storeNav(s, lang);
   s = homeLogo(s, lang);
   s = anchorScroll(s);
