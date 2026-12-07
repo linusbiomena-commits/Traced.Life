@@ -19,10 +19,14 @@
 #               vm_74_production_cutover.sh <git-commit> verify     read-only checks after the switch
 #               vm_74_production_cutover.sh <git-commit> ref        AFTER the switch: move the production API to another image
 #                                                                   (vm_02 <vault> <commit> traced builds it); previous REF restored if unhealthy
+#               vm_74_production_cutover.sh <git-commit> invite <email> <role> [en|ar] [branch-code]
+#                   production account for a REAL person the owner has named (never test/shared/synthetic addresses); a
+#                   one-time setup link is e-mailed (Resend) and the person sets their own password. super_admin only with
+#                   the owner's separate authorisation; the role is never defaulted.
 set -uo pipefail
 NEW="$1"; ACT="${2:-check}"
 [[ "$NEW" =~ ^[0-9a-f]{7,40}$ ]] || { echo "refusing: bad commit"; exit 2; }
-case "$ACT" in check|switch|verify|ref) ;; *) echo "refusing: action must be check, switch, verify or ref"; exit 2;; esac
+case "$ACT" in check|switch|verify|ref|invite) ;; *) echo "refusing: action must be check, switch, verify, ref or invite"; exit 2;; esac
 CONF=/etc/traced/api.conf; LIVEGEN=/usr/local/sbin/traced-api-env
 # The server's installed env generator can predate the production key branch (found 7 Dec 2026: it would have given
 # production the PILOT's keys). The switch therefore re-installs through the CURRENT vm_07_api_install.sh (fetched from
@@ -102,6 +106,23 @@ if [ "$ACT" = check ] || [ "$ACT" = switch ]; then
   fi
   echo "production API healthy on traced-api:$NEW"
   pg "REVOKE CONNECT ON DATABASE traced_preview FROM PUBLIC, traced_app, traced_readonly" >/dev/null && echo "pilot database traced_preview isolated (CONNECT revoked; data and backups kept)"
+fi
+
+if [ "$ACT" = invite ]; then
+  EMAIL="${3:-}"; ROLE="${4:-}"; LOCALE="${5:-en}"; BRANCH="${6:-}"
+  [ "$MODE" = production ] && [ "$DB" = traced ] || { echo "refusing: the API is not in production mode"; exit 1; }
+  [[ "$EMAIL" =~ ^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$ ]] || { echo "refusing: give a lower-case e-mail address"; exit 2; }
+  case "$EMAIL" in *@preview.tracedmena.test|*@example.com|*@example.org|*@example.net|*.test|*.invalid|uat-*|*+uat*) echo "refusing: synthetic or test address"; exit 2;; esac
+  [[ "$ROLE" =~ ^[a-z_]{3,40}$ ]] || { echo "refusing: give the role explicitly"; exit 2; }
+  [[ "$LOCALE" =~ ^(en|ar)$ ]] || { echo "refusing: locale en or ar"; exit 2; }
+  [ -z "$BRANCH" ] || [[ "$BRANCH" =~ ^[A-Z0-9-]{2,30}$ ]] || { echo "refusing: bad branch code"; exit 2; }
+  [ "$(pg "select count(*) from users where email = '$EMAIL'")" = 0 ] || { echo "refusing: an account with this address already exists in production"; exit 1; }
+  [ "$(docker exec traced-api node -e "console.log(new URL(process.env.DATABASE_URL).pathname)")" = /traced ] || { echo "refusing: API not on traced"; exit 1; }
+  args=(--email "$EMAIL" --role "$ROLE" --locale "$LOCALE"); [ -n "$BRANCH" ] && args+=(--branch "$BRANCH")
+  cid=$(docker create --network traced-db --env-file /run/traced/api.env "traced-api:$REF" node --import tsx server/src/cli/create-user.ts "${args[@]}")
+  docker network connect traced-edge "$cid"
+  rc=0; docker start -a "$cid" || rc=$?; docker rm "$cid" >/dev/null
+  echo "production accounts now: $(pg "select count(*) from users")"; exit $rc
 fi
 
 if [ "$ACT" = ref ]; then

@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-12-07 ~19:50 Riyadh (Claude Account 2). Pilot `traced-api:72a7881` on `traced_preview` (gate on); production backend staged internal-only on `traced` as `traced-api:1666517` (not connected, counters 0); both DBs 0001–0036; website `dpl_HjTyqGEExJyeaqBELxs93QoRSdj1`. Live 72a7881: vm_13 254/254, vm_28 21/21, vm_64 22/22. Readiness NO-GO.
+**Last updated:** 2026-12-07 ~20:50 Riyadh (Claude Account 2). **PRODUCTION LIVE BEHIND THE ACCESS PASSWORD:** public API `traced-api:fd9e0f3`, NODE_ENV=production, database `traced` (empty, counters 0); pilot `traced_preview` kept as archive, application roles cannot connect; website `dpl_3AJCWzPoNqyAvvNiXUBFH96vdr4d` (gate on). 0 production accounts. Remaining: owner inputs (`production/owner-inputs-required-2026-12-07.md`), then go-live approval → gate off.
 
 | Item | State |
 |---|---|
@@ -56,6 +56,15 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**7 Dec ~20:50 Riyadh (Account 2): PRODUCTION TRANSITION DONE (owner instruction). www.tracedmena.life and every portal now use the production API on the clean database `traced`; the access password stays on until the owner's go-live approval.**
+
+- Backups first: `vm_22` (`traced_preview-20261207T171717Z`), `vm_05` (`traced-20261207T172057Z`, restore PASS).
+- `vm_74 1666517 check` caught that the server's installed env generator was older than the production-key branch (production would have used the PILOT keys); `vm_74` now re-installs through the current `vm_07` (uploaded to `ops/` first). `switch`: pilot server files saved in `/etc/traced/pilot-config-20261207T173319Z`, `traced-api-prod` removed, `vm_07 … production`, `REVOKE CONNECT ON DATABASE traced_preview FROM PUBLIC, traced_app, traced_readonly`.
+- The pilot ended at TRC-SA-00197 (not 00187: 10 unprinted kits after the 18:10 inventory; printed list unchanged at 12) → `fd9e0f3` (pilot range 197) → `vm_02 … fd9e0f3 traced` → `vm_74 fd9e0f3 ref`: **0 failures** (production on `traced`, 0 rows in all operational tables, counters 0, pilot cookies 401, pilot DB not connectable by app roles).
+- Website `dpl_3AJCWzPoNqyAvvNiXUBFH96vdr4d` (gate on).
+- **The pilot no longer runs.** `vm_71` and the pilot scripts (vm_13/23/28/62…) refuse or must not be used; production accounts: `vm_74 fd9e0f3 invite <email> <role> [en|ar] [branch]` (owner-named people only; super_admin only with the owner's explicit authorisation and exact address — still missing). Production updates: `vm_02 <vault> <commit> traced` then `vm_74 <commit> ref`.
+- Private: `production/production-transition-and-portal-directory-2026-12-07.md` (portal directory, verification table, onboarding).
+
 **7 Dec ~19:50 Riyadh (Claude Account 2 takes over from Account 1): outstanding live checks done; production Kit ID safeguards staged on the production backend.**
 
 - Verified at takeover: `feature/traced-portal` = origin (`ae4c264`); website `dpl_HjTyqGEExJyeaqBELxs93QoRSdj1` (18:47, gate on: staff 303, `/api/v1` and portal JS 401, Store page without prices); pilot `traced-api:72a7881` preview on `traced_preview`; both databases 0001–0036.

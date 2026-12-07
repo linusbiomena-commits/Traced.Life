@@ -5,6 +5,10 @@ that the prepared database `traced` is the production database and asked for the
 verified **without exposing it**. The website is connected to production and the pilot password removed **only after
 the owner's final go-live approval**.
 
+> **7 Dec 2026 ~20:50 Riyadh — steps 0–4 and the website redeploy (gate kept on) are DONE** with `vm_74_production_cutover.sh`
+> (owner instruction: permanent transition, access password kept). Remaining: §3 conditions, then §4 step 5 (gate off) and 6–7.
+> Production updates from now on: `vm_02 <vault> <commit> traced` → `vm_74 <commit> ref`. Accounts: `vm_74 <commit> invite …`.
+
 ## 1. Separation (what makes pilot and production impossible to confuse)
 
 | Layer | Pilot | Production |
