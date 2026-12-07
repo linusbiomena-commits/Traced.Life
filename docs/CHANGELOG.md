@@ -5,6 +5,7 @@
 - International shipments: shipping form and dispatch / cancel actions shown only with the shipping permission; **Prepare shipment** disabled with no ready kit; a duplicate tracking number warns once; in-page confirmation for dispatch and cancellation (no browser dialogs).
 - Central inventory: accepting a kit from hold requires how the hold was resolved (`HOLD_RESOLUTION_REQUIRED`, enforced by the server); the hold stays visible as "Earlier hold"; separate messages for "no action at this stage" and "no permission".
 - Branch filters list active branches, plus inactive branches that still hold records (grouped separately); branches page filters by status and search with pages; staff list pages.
+- Admin customer page shows the Customer ID (also in its API); shipment dates use the standard date format; home-kit requests say what happens next instead of showing a bare timestamp.
 - Identity check form: visible labels and a month list; laboratory questionnaire: restricted district shows the correct wording; audit log details no longer wrap one character per line and the area filter includes kits, central inventory, shipments and laboratories.
 
 ## 2026-12-07: Operational portal shell and design tokens (website `dpl_2wsJnA2WcL2wU1wKv9jKYgGjLNT2`)

@@ -453,7 +453,7 @@ export function adminRegistrationRoutes(deps: Deps) {
   const customerView = async (userId: string) => {
     const { rows } = await db.query(
       `SELECT id, email, full_name, phone, locale, status, status_reason, status_changed_at, email_verified_at, locked_until, failed_login_count,
-              last_login_at, created_at, adult_confirmed_at,
+              last_login_at, created_at, adult_confirmed_at, customer_code,
               (SELECT count(*) FROM sessions s WHERE s.user_id = u.id AND s.revoked_at IS NULL AND s.expires_at > now()) AS active_sessions
          FROM users u WHERE id = $1`, [userId]);
     const u = rows[0]!;
@@ -462,7 +462,7 @@ export function adminRegistrationRoutes(deps: Deps) {
          FROM registrations r JOIN patients p ON p.id = r.patient_id JOIN collection_branches b ON b.id = r.branch_id
         WHERE r.account_user_id = $1 ORDER BY r.created_at DESC LIMIT 200`, [userId]);
     return {
-      id: u.id, email: u.email, fullName: u.full_name, phone: u.phone, locale: u.locale, status: u.status, statusReason: u.status_reason,
+      id: u.id, customerId: u.customer_code ?? null, email: u.email, fullName: u.full_name, phone: u.phone, locale: u.locale, status: u.status, statusReason: u.status_reason,
       statusChangedAt: iso(u.status_changed_at), emailVerified: u.email_verified_at !== null, lockedUntil: iso(u.locked_until),
       temporarilyLocked: u.locked_until !== null && u.locked_until > new Date(), failedSignIns: u.failed_login_count,
       lastLoginAt: iso(u.last_login_at), createdAt: iso(u.created_at), adultConfirmedAt: iso(u.adult_confirmed_at), activeSessions: Number(u.active_sessions),

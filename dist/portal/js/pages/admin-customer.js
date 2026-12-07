@@ -48,6 +48,7 @@ function draw(app, { customer: c, permissions }) {
     h('p', {}, h('a', { href: pageUrl('admin-registrations') }, t('admin.regd.back'))),
     h('div', { id: 'action-result', 'aria-live': 'polite' }),
     card(t('admin.cust.account'), dl([
+      [t('dash.customerId'), c.customerId ? ltr(c.customerId) : '–'],
       [t('field.fullName'), c.fullName],
       [t('field.email'), ltr(c.email)],
       [t('field.phone'), ltr(c.phone)],

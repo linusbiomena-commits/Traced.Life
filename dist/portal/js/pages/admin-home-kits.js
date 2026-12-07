@@ -50,7 +50,8 @@ export default async function render({ app }) {
       b.addEventListener('click', () => run(b, 'events', { status: 'kit_dispatched', courier: courier.value, trackingNumber: tn.value.trim() }));
       return h('div', { class: 'p-actions' }, courier, tn, b);
     }
-    return h('span', { class: 'p-muted p-small' }, when(x.kit?.changedAt));
+    // No action here: say what happens next (and since when), instead of a bare timestamp.
+    return h('span', { class: 'p-small' }, t(`hk.next.${st}`), x.kit?.changedAt ? h('span', { class: 'p-muted' }, ` · ${t('hk.since', { at: when(x.kit.changedAt) })}`) : null);
   }
   mount(app, adminPage(t('hk.title'), t('hk.lead'), alertBox('info', null, t('hk.declaredNote')), note, card(null, list)));
   await load();

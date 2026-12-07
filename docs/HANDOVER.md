@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-12-07 ~02:00 Riyadh. Pilot backend `traced-api:763c1af` (revised report workflow, migration 0032), `traced_preview` 0001–0032, production 0001–0011 untouched. Two-step optional for every role. Website `dpl_2wsJnA2WcL2wU1wKv9jKYgGjLNT2` adds the Phase 4 operational shell (`a1368c2`). Live journey 248/248.
+**Last updated:** 2026-12-07 ~02:00 Riyadh. Pilot backend `traced-api:763c1af` (revised report workflow, migration 0032), `traced_preview` 0001–0032, production 0001–0011 untouched. Two-step optional for every role. Website `dpl_2wsJnA2WcL2wU1wKv9jKYgGjLNT2` adds the Phase 4 operational shell (`a1368c2`). Live checks 248/248, 22/22, 21/21. Newer commits (operational corrections) are pushed but **not deployed** — Oracle sign-in needed.
 
 | Item | State |
 |---|---|
@@ -56,6 +56,18 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**7 Dec ~03:40 Riyadh: live checks complete on `763c1af`; operational corrections committed, NOT deployed (Oracle session ended).**
+
+- **Live (before the Oracle session reached its hard maximum, 23:34:53 UTC):** `vm_13` 248/248, `vm_64` 22/22, `vm_28` 21/21. Each run retired its own accounts and deleted its captured mail. Rate limits unchanged. `oci session refresh` cannot extend past the original session lifetime, so the next Oracle step needs the owner's browser sign-in.
+- **Committed and pushed, waiting for deployment:** `ae98245` + the follow-up commit after it (see `docs/CHANGELOG.md`, "Operational corrections"). Backend changes, **no migration**: new read-only `POST /staff/kits/receipt-lookup`; accepting a kit from hold needs a resolution (`HOLD_RESOLUTION_REQUIRED`); Customer ID in the admin customer API. Regression on the final commit: vitest 530/530, Playwright 39/39.
+- **To deploy (in order, after `oci session authenticate --region me-riyadh-1 --profile-name TRACED`):**
+  1. `vm_22` backup → `vm_41 <backup> traced_preview_r_<date>_pre<ref>` (audit chain must be NULL = intact).
+  2. `vm_02_migrate.sh <vault> <ref> traced_preview` (builds the image; no new migration, `traced_preview` stays 0001–0032). Never run it without `traced_preview`.
+  3. `vm_23 <ref>`, then `vercel deploy --prod --scope linus-bio-mena --yes` from the clean checkout.
+  4. Live checks in separate hourly windows: `vm_13` (expect 248/248), then `vm_28` + `vm_64`.
+  Rollback: `vm_23 763c1af` + Vercel `dpl_2wsJnA2WcL2wU1wKv9jKYgGjLNT2`.
+- **Not changed:** website colours (new palette awaits owner approval), two-step optional, pilot gate on, production not activated, no deletions, no identifier resets.
+
 **7 Dec ~02:00 Riyadh: revised report workflow DEPLOYED; Phase 4 shell built locally; Oracle session expired.**
 
 - **Deployed `763c1af`:** backup `traced_preview-20261206T220054Z` → isolated restore `traced_preview_r_20261207_pre763c1af` (audit chain intact) → `vm_02` (0032) → `vm_23` (healthy) → `vm_67 synthetic_single_reviewer` → Vercel `dpl_FwWCyPRvWDnV6RjUSxniJMmoxnW3`. Rollback: `vm_23 4966762` + Vercel `dpl_EETxaYWNXeTqcmr33SkLua9bQ3LC` (0032 additive; set `vm_67 two_person` first).

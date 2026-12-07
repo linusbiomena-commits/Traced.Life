@@ -1,6 +1,6 @@
 import { api } from '../core/api.js';
 import { h, mount, nextId } from '../core/dom.js';
-import { formatDateTime, t } from '../core/i18n.js';
+import { formatDate, formatDateTime, t } from '../core/i18n.js';
 import { pageUrl } from '../core/paths.js';
 import { alertBox, errorMessage, focusTitle, loading, setBusy } from '../core/ui.js';
 import { can } from '../core/app.js';
@@ -106,8 +106,8 @@ export default async function render({ app, session }) {
       h('div', { class: 'p-row p-row--between' },
         h('p', { class: 'p-item__title' }, `${s.courier} · `, ltr(s.trackingNumber), ` → ${s.laboratory.code}`),
         h('span', { class: `p-badge${s.status === 'cancelled' ? ' p-badge--muted' : ''}` }, t(`mena.shipStatus.${s.status}`))),
-      h('p', { class: 'p-item__meta' }, h('span', {}, t('mena.kitsCount', { n: s.kits })), h('span', {}, `${t('mena.shipmentDate')}: ${s.shipmentDate}`),
-        s.expectedDelivery ? h('span', {}, `${t('mena.expectedDelivery')}: ${s.expectedDelivery}`) : null,
+      h('p', { class: 'p-item__meta' }, h('span', {}, t('mena.kitsCount', { n: s.kits })), h('span', {}, `${t('mena.shipmentDate')}: ${formatDate(s.shipmentDate)}`),
+        s.expectedDelivery ? h('span', {}, `${t('mena.expectedDelivery')}: ${formatDate(s.expectedDelivery)}`) : null,
         s.dispatchedAt ? h('span', {}, `${t('mena.dispatchedAt')}: ${formatDateTime(s.dispatchedAt)} · ${s.dispatchedBy || ''}`) : h('span', {}, `${t('mena.preparedAt')}: ${formatDateTime(s.preparedAt)} · ${s.preparedBy || ''}`)),
       s.notes ? h('p', { class: 'p-small p-muted' }, s.notes) : null,
       h('div', { class: 'p-actions' }, dispatch, cancel, more), panel, msg, detail);

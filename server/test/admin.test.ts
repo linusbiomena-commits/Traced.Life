@@ -325,6 +325,9 @@ describe('customer accounts', () => {
     const { userId, registration } = await registrationWithQr();
     const res = await admin.c.get(`/admin/customers/${userId}`);
     expect(res.body.customer.registrations.map((r: { id: string }) => r.id)).toEqual([registration.id]);
+    // Five-identifier model: the Customer ID is shown to administrators (null only before one is issued).
+    const code = (await t.db.query<{ customer_code: string | null }>('SELECT customer_code FROM users WHERE id = $1', [userId])).rows[0]!.customer_code;
+    expect(res.body.customer.customerId).toBe(code);
     expect((await lastAudit('customer.viewed_full')).target_id).toBe(userId);
   });
 });
