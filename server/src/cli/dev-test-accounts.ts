@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
 import { loadConfig, type Config } from '../config.ts';
 import { createPool, withTx, type Pool } from '../db/pool.ts';
+import { refuseProductionDatabase } from '../lib/environment.ts';
 import { createStaffAccount } from '../modules/accounts/accounts.service.ts';
 import { audit } from '../modules/audit/audit.service.ts';
 import { buildLink } from '../modules/auth/links.ts';
@@ -112,6 +113,7 @@ async function main() {
   const config = loadConfig();
   assertLocalDevelopment(config);
   const db = createPool(config.databaseUrl, 2);
+  await refuseProductionDatabase(db, 'dev:test-accounts');
   const mailer = createMailer({ transport: config.mailTransport, devDir: config.mailDevDir, resendApiKey: config.resendApiKey, mailFrom: config.mailFrom, replyTo: config.mailReplyTo });
   try {
     console.log('TRACED local test accounts (synthetic, local development only)\n');

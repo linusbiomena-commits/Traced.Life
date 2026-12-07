@@ -2,6 +2,7 @@ import { pathToFileURL } from 'node:url';
 import type pg from 'pg';
 import { loadConfig } from '../config.ts';
 import { createPool, withTx } from '../db/pool.ts';
+import { databaseEnvironment } from '../lib/environment.ts';
 import { audit } from '../modules/audit/audit.service.ts';
 import { revokeAllSessions } from '../modules/auth/sessions.ts';
 import { hashPassword, passwordProblem } from '../lib/password.ts';
@@ -24,6 +25,7 @@ export class UatPasswordRefused extends Error {}
 
 export async function setUatSharedPassword(db: pg.Pool, env: string, password: string): Promise<{ local: string; result: string }[]> {
   if (env === 'production') throw new UatPasswordRefused('refused: production');
+  if ((await databaseEnvironment(db)) === 'production') throw new UatPasswordRefused('refused: database marked production');
   const weak = passwordProblem(password);
   if (weak) throw new UatPasswordRefused(`refused: password ${weak} (12–128 characters, not one repeated character)`);
   if (UAT_SHARED_PASSWORD_ACCOUNTS.some((l) => password.toLowerCase().includes(l))) throw new UatPasswordRefused('refused: password contains an account name');

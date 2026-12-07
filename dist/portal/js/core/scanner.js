@@ -2,7 +2,7 @@
 // leave it: no images or video are uploaded anywhere. Uses the browser's native BarcodeDetector
 // when it supports QR codes, otherwise the open-source ZXing library served from this site.
 
-const CUSTOMER_TOKEN_RE = /^c1_[A-Za-z0-9_-]{43}$/;
+const CUSTOMER_TOKEN_RE = /^c[12]_[A-Za-z0-9_-]{43}$/;
 const TRACKING_ID_RE = /^TRC-SA-(0[1-9]|1[0-2])\/\d{2}-\d{5}$/;
 const SCAN_INTERVAL_MS = 180;
 

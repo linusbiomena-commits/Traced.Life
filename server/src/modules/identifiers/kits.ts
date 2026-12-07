@@ -11,7 +11,13 @@ import { audit } from '../audit/audit.service.ts';
 // nothing (every scan endpoint authenticates and authorises).
 
 export const KIT_TOKEN_PREFIX = 'k1_';
-const KIT_TOKEN_RE = /^k1_[A-Za-z0-9_-]{43}$/;
+// 7 Dec 2026 (production preparation): QR generations. The restricted pilot, development and tests issue "k1_";
+// production issues "k2_". A production server refuses every "k1_" label explicitly (PILOT_QR_NOT_VALID), so a
+// printed pilot label is never taken for a production kit, even where its Kit ID text equals a production Kit ID.
+export const PRODUCTION_KIT_TOKEN_PREFIX = 'k2_';
+export const kitTokenPrefix = (config: { env: string }) => (config.env === 'production' ? PRODUCTION_KIT_TOKEN_PREFIX : KIT_TOKEN_PREFIX);
+const KIT_TOKEN_RE = /^k[12]_[A-Za-z0-9_-]{43}$/;
+export const pilotQrRefusal = () => new AppError(409, 'PILOT_QR_NOT_VALID', 'This QR code is from the closed TRACED pilot and is not valid. Do not use this kit or order and do not type its ID; set it aside and contact LinusBio MENA.');
 /** Typed Kit ID (fallback when a label can't be scanned). Distinct from Order IDs (which contain "/"). */
 export const KIT_CODE_RE = /^TRC-SA-\d{5,}$/;
 export const kitCode = (seq: number | bigint) => `TRC-SA-${BigInt(seq) < 100000n ? String(seq).padStart(5, '0') : String(seq)}`;
@@ -45,7 +51,7 @@ export async function generateKits(deps: Deps, actorUserId: string, quantity: nu
     const ids: string[] = []; const seqs: number[] = []; const codes: string[] = []; const hmacs: Buffer[] = []; const encs: string[] = [];
     for (let seq = first; seq <= last; seq++) {
       const id = randomUUID();
-      const token = `${KIT_TOKEN_PREFIX}${randomToken(32)}`;
+      const token = `${kitTokenPrefix(deps.config)}${randomToken(32)}`;
       ids.push(id); seqs.push(seq); codes.push(kitCode(seq)); hmacs.push(kitTokenHmac(deps, token)); encs.push(encrypt(deps.config.dataEncryptionKey, token, encContext(id)));
     }
     await tx.query(
@@ -64,6 +70,7 @@ export async function generateKits(deps: Deps, actorUserId: string, quantity: nu
 export async function resolveKit(db: Queryable, deps: Deps, code: string) {
   const parsed = parseKitCode(code);
   if (!parsed) return null;
+  if (parsed.kind === 'token' && deps.config.env === 'production' && parsed.value.startsWith(KIT_TOKEN_PREFIX)) throw pilotQrRefusal();
   const { rows } = parsed.kind === 'token'
     ? await db.query<{ id: string; kit_code: string; status: string }>('SELECT id, kit_code, status FROM kits WHERE token_hmac = $1', [kitTokenHmac(deps, parsed.value)])
     : await db.query<{ id: string; kit_code: string; status: string }>('SELECT id, kit_code, status FROM kits WHERE kit_code = $1', [parsed.value]);

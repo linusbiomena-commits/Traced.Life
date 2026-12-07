@@ -1601,6 +1601,7 @@ export default {
   "hv.assignBranchHint": "Review the location and contact details, then choose the Wareed branch that will carry out this visit. Nothing is assigned automatically. Schedule the visit and assign staff after the branch.",
   "hv.noOwnBranches": "You have no branch that offers home visits. Ask an administrator.",
   "error.BRANCH_NOT_ASSIGNED": "No Wareed branch is assigned to this order yet. It must be assigned before this step.",
+  "error.PILOT_QR_NOT_VALID": "This QR code is from the closed TRACED pilot and is not valid. Do not use this kit or order and do not type its ID. Set it aside and contact LinusBio MENA.",
   "error.BRANCH_ALREADY_ASSIGNED": "A Wareed branch is already assigned to this home visit. An administrator can transfer it.",
   "orders.method.home_kitNote": "Restricted pilot: home kits are recorded but not shipped yet. A home-kit sample is declared by you, not checked by staff.",
   "orders.handover": "How will you hand over the kit?",

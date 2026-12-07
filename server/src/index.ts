@@ -2,6 +2,7 @@ import { serve } from '@hono/node-server';
 import { loadConfig } from './config.ts';
 import { migrate } from './db/migrate.ts';
 import { createPool } from './db/pool.ts';
+import { assertDatabaseEnvironment } from './lib/environment.ts';
 import { log } from './lib/logger.ts';
 import { createMailer } from './modules/mail/mailer.ts';
 import { startOutboxWorker } from './modules/mail/outbox.ts';
@@ -15,6 +16,9 @@ if (config.env === 'development' && config.autoMigrate) {
   const result = await migrate(db);
   if (result.applied.length) log.info('migrations applied', { applied: result.applied });
 }
+
+// Migration 0036: a production server only runs on the database marked 'production'; any other server never does.
+await assertDatabaseEnvironment(db, config.env);
 
 const deps = { config, db, mailer };
 const app = createHttpApp(deps);

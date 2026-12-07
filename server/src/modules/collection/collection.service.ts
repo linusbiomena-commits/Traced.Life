@@ -4,7 +4,7 @@ import { AppError } from '../../lib/errors.ts';
 import { isReservedTestEmail } from '../../lib/synthetic.ts';
 import type { AuditMeta } from '../accounts/accounts.service.ts';
 import { audit, auditSafe } from '../audit/audit.service.ts';
-import { customerTokenHmac, extractCustomerToken } from '../qr/qr.service.ts';
+import { CUSTOMER_TOKEN_PREFIX, customerTokenHmac, extractCustomerToken } from '../qr/qr.service.ts';
 import { ageParts, riyadhToday } from '../registrations/rules.ts';
 import { currentInstructions, type CollectionInstructions } from './instructions.ts';
 import { recordInitialCustody } from '../custody/custody.service.ts';
@@ -138,6 +138,11 @@ export async function scanCustomerQr(deps: Deps, staff: SessionInfo, scanned: st
 
   const token = extractCustomerToken(scanned);
   if (!token) return invalid('UNRECOGNISED');
+  // 7 Dec 2026: a pilot order QR ("c1_") is never valid on a production server.
+  if (deps.config.env === 'production' && token.startsWith(CUSTOMER_TOKEN_PREFIX)) {
+    await auditSafe(db, { ...meta, action: 'qr.validated', outcome: 'denied', targetType: null, targetId: null, metadata: { reason: 'pilot_qr' } });
+    throw new AppError(409, 'PILOT_QR_NOT_VALID', 'This QR code is from the closed TRACED pilot and is not valid. Do not use this kit or order and do not type its ID; set it aside and contact LinusBio MENA.');
+  }
   const { rows } = await db.query<ScanRow>(
     `SELECT q.id AS qr_id, q.status AS qr_status, r.id AS registration_id, r.patient_id, r.tracking_id, r.status, r.sample_type, r.branch_id,
             patient_birth_text(p.date_of_birth, p.birth_year, p.birth_month, p.dob_precision) AS date_of_birth, p.gender,

@@ -11,10 +11,13 @@ import { AppError } from '../../lib/errors.ts';
 // future physical-sample tokens ("s1_", Phase 6), which will have their own table and keys.
 
 export const CUSTOMER_TOKEN_PREFIX = 'c1_';
-const CUSTOMER_TOKEN_RE = /^c1_[A-Za-z0-9_-]{43}$/;
+// 7 Dec 2026 (production preparation): production issues "c2_"; a production server refuses pilot "c1_" codes.
+export const PRODUCTION_CUSTOMER_TOKEN_PREFIX = 'c2_';
+const CUSTOMER_TOKEN_RE = /^c[12]_[A-Za-z0-9_-]{43}$/;
 
-export function newCustomerToken(): string {
-  return `${CUSTOMER_TOKEN_PREFIX}${randomToken(32)}`; // 32 random bytes = 256 bits
+export function newCustomerToken(config?: { env: string }): string {
+  const prefix = config?.env === 'production' ? PRODUCTION_CUSTOMER_TOKEN_PREFIX : CUSTOMER_TOKEN_PREFIX;
+  return `${prefix}${randomToken(32)}`; // 32 random bytes = 256 bits
 }
 
 export function customerTokenHmac(deps: Deps, token: string): Buffer {
@@ -37,7 +40,7 @@ export function extractCustomerToken(scanned: string): string | null {
 
 /** Creates the registration's active QR token. Returns the raw token (never logged or audited). */
 export async function issueCustomerQr(tx: Queryable, deps: Deps, registrationId: string, actorUserId: string | null): Promise<string> {
-  const token = newCustomerToken();
+  const token = newCustomerToken(deps.config);
   await tx.query(
     `INSERT INTO customer_qr_tokens (registration_id, token_hmac, token_enc, created_by) VALUES ($1, $2, $3, $4)`,
     [registrationId, customerTokenHmac(deps, token), encrypt(deps.config.dataEncryptionKey, token, encContext(registrationId)), actorUserId],

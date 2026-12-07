@@ -1,4 +1,5 @@
 import type { Queryable } from '../../db/pool.ts';
+import { refuseProductionDatabase } from '../../lib/environment.ts';
 import { publishConsentDocument } from '../consents/consents.service.ts';
 import { PROVISIONAL_CONSENTS, PROVISIONAL_VERSION } from '../consents/provisional-content.ts';
 import type { ConsentType } from '../registrations/rules.ts';
@@ -15,6 +16,7 @@ export const DEV_BRANCHES = [
 
 export async function seedDevData(db: Queryable, env: string): Promise<{ branches: number; consents: number }> {
   if (env === 'production') throw new Error('Refusing to seed development data in production.');
+  await refuseProductionDatabase(db, 'to seed development data'); // migration 0036: whatever NODE_ENV says
   let branches = 0;
   for (const b of DEV_BRANCHES) {
     const r = await db.query(

@@ -3,7 +3,7 @@ import { formatDateTime, lang, t } from '../core/i18n.js';
 
 // Phase 9 Package 2B: shared pieces for permanent kits. The kit QR holds only an opaque token
 // ("k1_…"); the typed fallback is the Kit ID TRC-SA-00001 (never an Order ID, which contains "/").
-export const KIT_TOKEN_RE = /(?:^|#)(k1_[A-Za-z0-9_-]{43})$/;
+export const KIT_TOKEN_RE = /(?:^|#)(k[12]_[A-Za-z0-9_-]{43})$/;
 export const KIT_ID_RE = /^TRC-SA-\d{5,}$/i;
 
 export function kitCodeFrom(text) {

@@ -217,7 +217,7 @@ export default async function render({ app }) {
     const accept = async (text) => {
       const code = kitCodeFrom(text);
       if (!code) { mount(feedback, alertBox('error', t('kit.notALabel'))); return; }
-      if (!code.startsWith('k1_')) { input.value = code; mount(feedback); return; }
+      if (!/^k[12]_/.test(code)) { input.value = code; mount(feedback); return; }
       input.value = code; // stays a valid code while the Kit ID is looked up (Link kit accepts either)
       try {
         const res = await api('POST', '/staff/kits/lookup', { code });
@@ -238,7 +238,7 @@ export default async function render({ app }) {
     document.addEventListener('visibilitychange', () => { if (document.hidden) stopCam(); });
     // USB scanners type the QR content and press Enter: resolve it in place (Enter never submits the link).
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (input.value.trim()) accept(input.value); } });
-    input.addEventListener('change', () => { if (/k1_/.test(input.value)) accept(input.value); });
+    input.addEventListener('change', () => { if (/k[12]_/.test(input.value)) accept(input.value); });
     const el = h('div', { class: 'p-field' },
       h('label', { class: 'p-label', for: id }, t('staffkit.code')), h('p', { class: 'p-hint', id: `${id}-hint` }, t('staffkit.kitHint')),
       input, h('div', { class: 'p-actions' }, camBtn, stopBtn), frame, feedback);

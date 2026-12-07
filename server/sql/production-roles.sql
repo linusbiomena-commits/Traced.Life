@@ -68,6 +68,8 @@ GRANT SELECT, INSERT, UPDATE ON report_files TO traced_app;
 -- allocate_kit_range(); kits, external references and kit assignments are guarded by triggers (no
 -- deletes, permanent identifiers, corrections by superseding).
 GRANT SELECT, UPDATE ON customer_sequence, kit_sequence TO traced_app;
+-- Migration 0036: the server reads the database's environment marker at start-up (never writes it).
+GRANT SELECT ON deployment_environment TO traced_app;
 GRANT SELECT, INSERT, UPDATE ON partners, laboratories, staff_lab_assignments, kits, order_partner_refs, lab_accessions, kit_assignments TO traced_app;
 GRANT SELECT, INSERT ON kit_batches, kit_events TO traced_app;
 -- Phase 9 Package 2B (0016): dispatches and label prints are append-only.

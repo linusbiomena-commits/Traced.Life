@@ -119,7 +119,7 @@ export async function createUpload(deps: Deps, actor: SessionInfo, input: Upload
   }
   // K4 + D10: the operator confirms the PHYSICAL permanent kit: its scanned QR (resolved here to its Kit ID) or the Kit ID
   // typed from the label. Only this sample's own Kit ID matches; nothing else (no sample ID) is accepted.
-  const scannedKit = /k1_/.test(input.confirmKitId) ? await resolveKit(deps.db, deps, input.confirmKitId) : null;
+  const scannedKit = /k[12]_/.test(input.confirmKitId) ? await resolveKit(deps.db, deps, input.confirmKitId) : null;
   const typed = scannedKit ? scannedKit.kit_code : input.confirmKitId.trim().toUpperCase();
   if (typed !== s.kit_code) {
     await audit(deps.db, { ...meta, action: 'report.kit_mismatch', outcome: 'failure', targetType: 'sample', targetId: s.id });

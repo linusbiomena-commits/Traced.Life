@@ -160,7 +160,7 @@ export default async function render({ app }) {
       h('p', { class: 'p-small p-muted' }, t('lab.noPatientData')),
       questionnaireView(sample.questionnaire),
       forms.length ? forms : alertBox('info', null, t('lab.noAction')),
-      reportUpload && ['analysis_completed', 'report_available'].includes(sample.status) ? reportUploadSection(sample, reportUpload, (message) => api('POST', '/lab/samples/scan', { code }).then((r) => show(r.sample, message)), /(^|#)k1_/.test(code || '') ? code : null) : null,
+      reportUpload && ['analysis_completed', 'report_available'].includes(sample.status) ? reportUploadSection(sample, reportUpload, (message) => api('POST', '/lab/samples/scan', { code }).then((r) => show(r.sample, message)), /(^|#)k[12]_/.test(code || '') ? code : null) : null,
       h('details', { class: 'p-details' }, h('summary', {}, t('sample.history')), stepsList(sample.steps))));
   }
 
