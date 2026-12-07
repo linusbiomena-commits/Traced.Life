@@ -1,0 +1,22 @@
+#!/bin/bash
+# TRACED VM (7 Dec 2026): READ-ONLY view of customer registration in PRODUCTION: the Customer Registration setting
+# (migration 0037), its audit trail, and what still blocks customers (approved consent texts EN/AR, active branches,
+# approved collection instructions). Changes nothing. Never touches traced_preview.
+set -uo pipefail
+. /etc/traced/api.conf
+[ "$MODE" = production ] && [ "$DB" = traced ] || { echo "refusing: the API is not in production mode (MODE=$MODE DB=$DB)"; exit 1; }
+pg() { docker exec traced-postgres psql -U postgres -d traced -v ON_ERROR_STOP=1 -At -F ' | ' -c "$1"; }
+
+echo "== API: traced-api image $(docker inspect -f '{{.Config.Image}}' traced-api), database $(docker exec traced-api node -e "console.log(new URL(process.env.DATABASE_URL).pathname)")"
+echo "== migration 0037 applied: $(pg "select count(*) from schema_migrations where version like '0037_%'" 2>/dev/null || echo '?')"
+echo "== setting (key | value | updated UTC | changed by account):"
+pg "select key, value, to_char(updated_at, 'YYYY-MM-DD HH24:MI'), coalesce(updated_by::text, '-') from platform_settings order by key" | sed 's/^/  /'
+echo "== permission registration.control held by roles: $(pg "select coalesce(string_agg(role_key, ','), '-') from role_permissions where permission_key = 'registration.control'")"
+echo "== setting changes audited: $(pg "select count(*) from audit_logs where action = 'settings.customer_registration_changed'")"
+echo "== consent documents (status | locale | types): "
+pg "select status, locale, count(distinct doc_type) from consent_documents where effective_from <= now() group by 1, 2 order by 1, 2" | sed 's/^/  /'
+echo "   approved types per language (production needs 4 EN + 4 AR): EN $(pg "select count(distinct doc_type) from consent_documents where status = 'approved' and locale = 'en' and effective_from <= now()"), AR $(pg "select count(distinct doc_type) from consent_documents where status = 'approved' and locale = 'ar' and effective_from <= now()")"
+echo "== active collection branches: $(pg "select count(*) from collection_branches where active")"
+echo "== approved collection instructions: $(pg "select count(*) from collection_instructions where status = 'approved'" 2>/dev/null || echo '?')"
+echo "== registrations in production: $(pg "select count(*) from registrations")"
+exit 0

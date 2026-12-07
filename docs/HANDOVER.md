@@ -2,6 +2,8 @@
 
 **Last updated:** 2026-12-07 ~20:50 Riyadh (Claude Account 2). **PRODUCTION LIVE BEHIND THE ACCESS PASSWORD:** public API `traced-api:fd9e0f3`, NODE_ENV=production, database `traced` (empty, counters 0); pilot `traced_preview` kept as archive, application roles cannot connect; website `dpl_3AJCWzPoNqyAvvNiXUBFH96vdr4d` (gate on). 0 production accounts. Remaining: owner inputs (`production/owner-inputs-required-2026-12-07.md`), then go-live approval → gate off.
 
+> **2026-12-07 ~23:50 Riyadh — Customer Registration setting DEPLOYED (owner approved "Deploy it").** Commit `4cda59e`: migration 0037 (`platform_settings`, `customer_registration` = open; permission `registration.control`, super_admin), `GET/PUT /api/v1/admin/settings/customer-registration` (reason + step-up, audited `settings.customer_registration_changed`), enforced on `/me/registration-form` + `POST /me/registrations` (503 `REGISTRATION_CLOSED`; existing orders/QR/staff unaffected). Production: `vm_05` backup `traced-20261207T191635Z` restore PASS 69 tables → `vm_02 … 4cda59e traced` (applied 0037 only) → `vm_74 4cda59e ref` (API `fd9e0f3` → `4cda59e`, healthy; its "FAIL" lines are only the empty-database checks: real accounts/kits now exist) → website `dpl_9ct4mrXiUDJb9BMPggTTAyEiSfJ4` (access password still on). Rollback: `vm_74 fd9e0f3 ref` (0037 is additive), website previous deployment. Root cause of "Registration is not open yet": production accepts APPROVED consent texts only and `traced` has none (draft pack refused) — by design; also 0 active branches. Pending: owner Oracle sign-in, then read-only `vm_76_registration_status.sh`. Wareed branch work uses 0038+.
+
 | Item | State |
 |---|---|
 | Branch | `feature/traced-portal` (GitHub default branch) |
