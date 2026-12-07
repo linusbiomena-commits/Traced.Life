@@ -112,7 +112,7 @@ export default async function render({ app, session }) {
         h('div', {},
           h('p', { class: 'p-muted p-small' }, t('detail.trackingId')),
           h('p', { class: 'p-tracking-id', dir: 'ltr' }, r.trackingId),
-          h('p', { class: 'p-mt-s' }, t('detail.qrHelp')),
+          h('p', { class: 'p-mt-s' }, t(r.collectionMethod === 'wareed_home' ? 'detail.qrHelpHome' : 'detail.qrHelp')),
           h('div', { class: 'p-actions' },
             h('a', { class: 'p-btn p-btn--dark', href: `${r.qrCode.pngUrl}?download=1`, download: '' }, t('detail.downloadPng')),
             h('a', { class: 'p-btn p-btn--ghost', href: `${r.qrCode.svgUrl}?download=1`, download: '' }, t('detail.downloadSvg'))),
@@ -190,7 +190,14 @@ export default async function render({ app, session }) {
   }
 
   function view(notice) {
-    const addr = lang === 'ar' ? r.branch.addressAr : r.branch.addressEn;
+    const addr = r.branch ? (lang === 'ar' ? r.branch.addressAr : r.branch.addressEn) : null;
+    // 7 Dec 2026: a home visit shows no branch (Wareed contacts the customer); a courier-returned home kit may have none.
+    const branchRow = (withMap) => (r.branch
+      ? [t('reg.branch'), r.branch.pilotPreview
+        ? h('span', {}, h('span', { dir: 'rtl', lang: 'ar' }, r.branch.nameAr), ' · ', t('reg.dir.previewBadge'),
+          withMap && r.branch.mapUrl ? [' · ', h('a', { href: r.branch.mapUrl, target: '_blank', rel: 'noopener noreferrer' }, t('reg.dir.map'))] : null)
+        : branchName(r.branch)]
+      : r.collectionMethod === 'wareed_home' && !r.collection ? [t('orders.homeVisitNext'), t('orders.method.wareed_homeNote')] : null);
     return h('div', { class: 'p-medium' },
       pageHeading(created ? t('detail.successTitle') : t('detail.title'), created ? t('detail.successBody') : null),
       notice || null,
@@ -201,12 +208,9 @@ export default async function render({ app, session }) {
           dl([
             [t('detail.trackingId'), r.trackingId ? h('span', { class: 'p-ltr' }, r.trackingId) : h('span', { class: 'p-muted' }, t('common.notIssuedYet'))],
             [t('detail.registeredOn'), formatDate(r.createdAt)],
-            [t('reg.branch'), r.branch.pilotPreview
-              ? h('span', {}, h('span', { dir: 'rtl', lang: 'ar' }, r.branch.nameAr), ' · ', t('reg.dir.previewBadge'),
-                r.branch.mapUrl ? [' · ', h('a', { href: r.branch.mapUrl, target: '_blank', rel: 'noopener noreferrer' }, t('reg.dir.map'))] : null)
-              : branchName(r.branch)],
+            branchRow(true),
           ]),
-          r.branch.pilotPreview ? alertBox('info', null, t('reg.dir.notice')) : null,
+          r.branch?.pilotPreview ? alertBox('info', null, t('reg.dir.notice')) : null,
           h('h3', { class: 'p-h3 p-mt-m' }, t('detail.history')),
           // Phase 6: simplified sample journey (dates only), falling back to status history.
           r.timeline && r.timeline.length
@@ -215,7 +219,7 @@ export default async function render({ app, session }) {
           r.timeline?.some((s) => s.step === 'sample_issue') && !r.timeline.some((s) => s.step === 'recollection_required') ? alertBox('info', null, t('timeline.issueNote')) : null,
           r.timeline?.at(-1)?.step === 'recollection_required' ? alertBox('info', null, t('timeline.recollectNote')) : null),
         section('instructions-title', t('detail.instructions'),
-          h('ol', { class: 'p-steps-list' }, [1, 2, 3].map((n) => h('li', {}, t(`instr.${n}`))))),
+          h('ol', { class: 'p-steps-list' }, [1, 2, 3].map((n) => h('li', {}, t(n === 1 && r.collectionMethod === 'wareed_home' ? 'instr.1home' : `instr.${n}`))))),
         patientCard(),
         section('contact-title', t('detail.contact'), dl([
           [t('field.fullName'), r.contact.fullName],
@@ -226,7 +230,7 @@ export default async function render({ app, session }) {
           [t('reg.product'), t('reg.productValue')],
           [t('reg.sampleType'), t('reg.sampleValue')],
           [t('reg.country'), t('reg.countryValue')],
-          [t('reg.branch'), r.branch.pilotPreview ? h('span', {}, h('span', { dir: 'rtl', lang: 'ar' }, r.branch.nameAr), ' · ', t('reg.dir.previewBadge')) : branchName(r.branch)],
+          branchRow(false),
           addr ? ['', addr] : null,
         ]), r.branchChangedAt && !r.collection ? alertBox('info', null, t('detail.branchChanged', { date: formatDateTime(r.branchChangedAt) })) : null),
         progressCardEl,

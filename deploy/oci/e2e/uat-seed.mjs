@@ -264,6 +264,8 @@ async function main() {
   log('== Scenario C1 (Wareed home visit)');
   const regC1 = await order({ relationship: 'child', first: 'Reem', last: 'UAT-HomeVisit', dobMonths: 12 * 12, guardian: true, lifestyle: false, method: 'wareed_home' });
   const when = new Date(Date.now() + 2 * 86_400_000).toISOString();
+  // 7 Dec 2026: a home visit is registered without a branch; the coordinator assigns the Wareed branch first.
+  step('  coordinator assigned the Wareed branch', (await A.coordinator.c.post(`/staff/home-visits/${regC1.id}/branch`, { branchId: ruh.id })).status === 200);
   step('  coordinator scheduled the visit', (await A.coordinator.c.post(`/staff/home-visits/${regC1.id}/events`, { status: 'scheduled', appointmentAt: when })).status === 200);
   step('  coordinator assigned collection staff', (await A.coordinator.c.post(`/staff/home-visits/${regC1.id}/events`, { status: 'staff_assigned', assignedUserId: userId('collector') })).status === 200);
   summary.push({ scenario: 'C1 Wareed home visit (staff assigned)', ...(await ids(regC1.id)) });
@@ -272,6 +274,8 @@ async function main() {
   log('== Scenario C2 (adult home kit, customer-declared, Aramex return)');
   const regC2 = await order({ relationship: 'authorized_dependent', first: 'Sara', last: 'UAT-HomeKit', dobMonths: 41 * 12, guardian: true, lifestyle: true, method: 'home_kit', handover: 'aramex' });
   const kq5 = await kitQr(kitIds[3]);
+  // 7 Dec 2026: a courier-returned home kit is registered without a branch; the receiving branch is assigned first.
+  step('  admin assigned the receiving branch', (await sa.post(`/admin/registrations/${regC2.id}/transfer`, { branchId: ruh.id, reason: 'UAT: receiving branch for the courier return', notifyCustomer: false })).status === 200);
   step('  admin assigned a permanent kit', (await sa.post(`/admin/home-kits/${regC2.id}/assign`, { code: kq5 })).status === 200);
   step('  admin prepared the kit', (await sa.post(`/admin/home-kits/${regC2.id}/events`, { status: 'kit_prepared' })).status === 200);
   step('  admin dispatched it (manual DHL tracking)', (await sa.post(`/admin/home-kits/${regC2.id}/events`, { status: 'kit_dispatched', courier: 'dhl', trackingNumber: 'UAT-DHL-0001' })).status === 200);

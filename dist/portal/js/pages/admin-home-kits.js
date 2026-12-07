@@ -17,7 +17,7 @@ export default async function render({ app }) {
       if (!items.length) return mount(list, alertBox('info', null, t('hk.none')));
       mount(list, table([t('admin.ids.orderId'), t('admin.ids.customerId'), t('admin.col.branch'), t('hk.status'), t('admin.ids.kit'), t('hk.outbound'), t('hk.return'), t('hk.actions')],
         items.map((x) => [
-          h('a', { href: pageUrl('admin-registration', { id: x.registrationId }) }, ltr(x.orderId)), ltr(x.customerId), x.branchCode,
+          h('a', { href: pageUrl('admin-registration', { id: x.registrationId }) }, ltr(x.orderId)), ltr(x.customerId), x.branchCode || t('admin.regd.noBranch'),
           t(`hk.s.${x.kit?.status || 'requested'}`), ltr(x.kit?.kitId),
           x.kit?.outbound ? [t(`hk.courier.${x.kit.outbound.courier}`), ' ', ltr(x.kit.outbound.trackingNumber)] : '–',
           x.kit?.return ? [t(`hk.courier.${x.kit.return.courier}`), ' ', ltr(x.kit.return.trackingNumber)] : '–',

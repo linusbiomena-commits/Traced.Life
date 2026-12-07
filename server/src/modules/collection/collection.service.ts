@@ -149,6 +149,11 @@ export async function scanCustomerQr(deps: Deps, staff: SessionInfo, scanned: st
   const row = rows[0];
   if (!row) return invalid('NOT_FOUND');
 
+  // 7 Dec 2026: a home visit without an assigned Wareed branch cannot be collected yet (the coordinator assigns it first).
+  if (!row.branch_id) {
+    await auditSafe(db, { ...meta, action: 'qr.validated', outcome: 'denied', targetType: 'registration', targetId: row.registration_id, metadata: { reason: 'branch_not_assigned' } });
+    throw new AppError(409, 'BRANCH_NOT_ASSIGNED', 'No Wareed branch is assigned to this order yet. The home-visit coordinator assigns it first.');
+  }
   // Branch authorisation before revealing anything else about the registration.
   const branches = await assignedBranches(db, staff.userId);
   const regBranch = branches.find((b) => b.id === row.branch_id);

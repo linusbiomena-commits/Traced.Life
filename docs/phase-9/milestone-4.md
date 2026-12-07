@@ -27,6 +27,11 @@ Fields produced during collection (area, collection date) are validated at colle
 **2. Wareed home visit** (mobile number required). Statuses (append-only `home_visit_events`): requested → awaiting contact /
 contact attempted / contacted → scheduled (appointment) → staff assigned → completed (set automatically at collection) or
 cancelled / rescheduling required. Collection itself uses the same QR + kit + identity flow at the home.
+*7 Dec 2026 correction (migration 0035):* a home visit is registered **without a branch** (home location + mobile
+required; Tracking ID and QR issued at once). Home-visit coordinators see such requests and **assign one of their own
+Wareed home-visit branches** explicitly (never automatic or by proximity); scheduling, staff assignment and QR use need
+that branch first. A home kit returned by DHL/Aramex is also registered without a branch; an administrator assigns the
+receiving branch before the kit. (Since `1234e99` there is no identity step at collection.)
 
 **3. Home self-collection kit** (adults only, B3). `home_kit_events`: requested → kit assigned (admin scans a kit from
 inventory) → kit prepared → kit dispatched (courier + tracking, manual) → kit received by customer → collection DECLARED by

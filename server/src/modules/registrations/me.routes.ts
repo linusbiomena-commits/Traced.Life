@@ -43,7 +43,9 @@ export const registrationBody = z.strictObject({
     gender: z.enum(['male', 'female']),
   }),
   contact: z.strictObject({ fullName: name(200), phone: phone.nullable().optional().transform((v) => v ?? null) }),
-  branchId: z.uuid(),
+  // 7 Dec 2026: required only for a Wareed branch collection or a home kit handed in at a Wareed branch (checked in the
+  // service). A Wareed home visit or a courier-returned home kit has no customer-chosen branch (null or omitted).
+  branchId: z.uuid().nullable().optional(),
   // Legacy consent documents (at least one is required by the service unless the pilot consent pack is on).
   consentDocumentIds: z.array(z.uuid()).max(10).default([]),
   // Phase 9 Milestone 2 (PILOT_CONSENT_PACK): every optional choice must be answered Yes or No (no preselection).

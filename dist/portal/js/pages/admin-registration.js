@@ -27,7 +27,18 @@ function draw(app, { registration: r, permissions, activeBranches }) {
   };
   const p = r.patient;
   const actions = [];
-  if (permissions.manage && r.allowed.transfer) {
+  if (permissions.manage && r.allowed.transfer && !r.branch) {
+    // 7 Dec 2026: home visit / courier home kit registered without a branch: the first assignment (no customer e-mail).
+    const target = select([['', t('hv.chooseBranch')], ...activeBranches.map((b) => [b.id, branchText(b)])], '');
+    actions.push(actionForm({
+      summary: t('admin.regd.assignBranch'), intro: t('admin.regd.assignIntro'), submitLabel: t('admin.regd.assignSubmit'),
+      fields: [control(t('admin.regd.newBranch'), target)],
+      run: async (reason) => {
+        await api('POST', `/admin/registrations/${r.id}/transfer`, { branchId: target.value, reason, notifyCustomer: false });
+        return refresh(t('admin.regd.assigned'));
+      },
+    }));
+  } else if (permissions.manage && r.allowed.transfer) {
     const target = select(activeBranches.filter((b) => b.id !== r.branch.id).map((b) => [b.id, branchText(b)]), '');
     const notify = checkbox(t('admin.regd.notifyCustomer'), true);
     actions.push(actionForm({
@@ -93,7 +104,7 @@ function draw(app, { registration: r, permissions, activeBranches }) {
     card(null,
       h('div', { class: 'p-row p-row--between' }, h('p', { class: 'p-tracking-id', dir: 'ltr' }, r.trackingId || '–'), statusBadge(r.status)),
       h('div', { class: 'p-mt-m' }, dl([
-        [t('admin.col.branch'), `${branchText(r.branch)}${r.branch.active ? '' : ` · ${t('admin.branch.inactive')}`}`],
+        [t('admin.col.branch'), r.branch ? `${branchText(r.branch)}${r.branch.active ? '' : ` · ${t('admin.branch.inactive')}`}` : t('admin.regd.noBranch')],
         [t('admin.col.qr'), t(`admin.qr.${r.qr.status}`)],
         [t('admin.col.registered'), when(r.createdAt)],
         r.cancelledAt ? [t('status.cancelled'), when(r.cancelledAt)] : null,

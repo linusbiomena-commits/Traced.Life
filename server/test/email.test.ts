@@ -175,6 +175,20 @@ describe('templates', () => {
     }
   });
 
+  it('7 Dec 2026: a home-visit confirmation names no branch and says Wareed will contact the customer (no scheduled visit implied)', () => {
+    const data = { trackingId: 'TRC-SA-12/26-00001', method: 'wareed_home', link: 'https://x.test/r?id=1' };
+    const en = renderTemplate('registration_confirmation', 'en', data);
+    expect(en.text).toContain('Wareed will contact you to arrange your home visit based on the location you provided.');
+    expect(en.text).not.toMatch(/collection branch|scheduled|appointment/i);
+    expect(en.text).toContain('their staff will scan it at your home');
+    const ar = renderTemplate('registration_confirmation', 'ar', data);
+    expect(ar.text).toContain('ستتواصل معك وريد لترتيب زيارتك المنزلية بناءً على الموقع الذي قدّمته.');
+    expect(ar.text).not.toContain('فرع جمع العينة');
+    // A branch order still shows its branch.
+    expect(renderTemplate('registration_confirmation', 'en', { trackingId: 'TRC-SA-12/26-00002', method: 'wareed_branch', branchName: 'Branch X', branchCity: 'Riyadh', link: 'https://x.test' }).text)
+      .toMatch(/Collection branch[\s\S]*Branch X/);
+  });
+
   it('Phase 9: every email carries the TRACED MENA logo from the official domain, with alt text and a plain-text version', () => {
     const data = { link: 'https://www.tracedmena.life/traced/account/verify-email/#token=x', trackingId: 'TRC-SA-11/26-00001', branchName: 'B', branchCity: 'C', branchAddress: '' };
     for (const name of ['verify_email', 'account_exists', 'reset_password', 'password_changed', 'account_setup', 'registration_confirmation'] as const) {

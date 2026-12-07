@@ -298,6 +298,72 @@ test('Arabic: right-to-left interface, Arabic messages, register myself with an 
   await expect(page.getByRole('heading', { name: 'Registration details' })).toBeVisible();
 });
 
+// 7 Dec 2026 (owner correction): a Wareed home visit has no branch field and no hidden branch validation; switching back
+// to a branch collection restores the requirement; the order is registered without a branch.
+test('home visit: no branch field or branch error; switching back restores it; registered without a branch', async ({ page }) => {
+  const email = uniqueEmail('en.homevisit');
+  await signUpAndSignIn(page, 'en', email);
+  await page.getByRole('link', { name: 'New TRACED registration' }).first().click();
+  await page.getByLabel(/Myself/).check();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByLabel('First name').fill('Huda');
+  await page.getByLabel('Last name').fill('Al-Otaibi');
+  await fillDob(page, dobFor(31, 2));
+  await page.getByLabel('Female').check();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByLabel(/full name/i).first().fill('Huda Al-Otaibi');
+  await page.getByLabel('Mobile number', { exact: true }).fill('055 765 4321');
+  await page.getByRole('button', { name: 'Continue' }).click();
+
+  const branchSection = page.locator('[data-branch-section]');
+  // A branch picked first, then a home visit: the branch section disappears and never blocks.
+  await page.getByLabel(/\[DEV\] Riyadh sample branch/).check();
+  await page.getByLabel(/Wareed home visit/).check();
+  await expect(branchSection).toBeHidden();
+  await expect(page.getByText('Wareed will contact you to arrange your home visit based on the location you provided.')).toBeVisible();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.locator('.p-error-summary')).not.toContainText('Choose a collection branch.');
+  await expect(page.locator('.p-error-summary')).toBeVisible(); // the home location is still required
+  await page.getByLabel('Or paste a map link (Google Maps or Apple Maps)').fill('https://maps.app.goo.gl/AbCdEf123');
+  // Switching back to a branch collection shows and requires the branch again.
+  await page.getByLabel(/At a Wareed branch/).check();
+  await expect(branchSection).toBeVisible();
+  await page.getByLabel(/Wareed home visit/).check();
+  await expect(branchSection).toBeHidden();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  for (const box of await page.locator('.p-consent input[type=checkbox]').all()) await box.check();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('heading', { name: 'Review and submit' })).toBeVisible();
+  await expect(page.locator('main')).toContainText('Wareed will contact you to arrange your home visit based on the location you provided.');
+  await expect(page.locator('main')).not.toContainText('Collection branch');
+  await page.getByRole('button', { name: 'Submit registration' }).click();
+  await page.waitForURL(/\/traced\/account\/registration\/\?id=[0-9a-f-]{36}$/);
+  await expect(page.locator('.p-tracking-id')).toHaveText(/^TRC-SA-/);
+  await expect(page.locator('img.p-qr')).toBeVisible();
+  await expect(page.locator('main')).toContainText('Wareed will contact you to arrange your home visit based on the location you provided.');
+  await expect(page.locator('main')).not.toContainText('[DEV] Riyadh sample branch');
+  await noHorizontalScroll(page);
+});
+
+test('switching from a home visit back to a branch collection requires the branch again', async ({ page }) => {
+  await signUpAndSignIn(page, 'en', uniqueEmail('en.switchback'));
+  await page.getByRole('link', { name: 'New TRACED registration' }).first().click();
+  await page.getByLabel(/Myself/).check();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByLabel('First name').fill('Sami');
+  await page.getByLabel('Last name').fill('Al-Dosari');
+  await fillDob(page, dobFor(40));
+  await page.getByLabel('Male', { exact: true }).check();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByLabel(/full name/i).first().fill('Sami Al-Dosari');
+  await page.getByLabel('Mobile number', { exact: true }).fill('055 111 2222');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByLabel(/Wareed home visit/).check();
+  await page.getByLabel(/At a Wareed branch/).check();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.locator('.p-error-summary')).toContainText('Choose a collection branch.');
+});
+
 test('password visibility toggle and keyboard-only form use', async ({ page }) => {
   await page.goto('/traced/account/sign-in/');
   const password = page.getByLabel('Password', { exact: true });

@@ -12,7 +12,7 @@ import { patientInitials } from '../identifiers/identifiers.service.ts';
 import { PART_D } from '../../content/consent-pack/lbm-trc-con-001-v1.0-r1.ts';
 import { readHomeLocation } from '../registrations/home-location.ts';
 import {
-  assignHomeKit, customerOrderProgress, reassessHairProducts, homeKitState, homeVisitState, paymentStatus, receiveReturnedHomeKit, recordHomeKitAdmin, recordHomeKitCustomer,
+  assignHomeKit, assignHomeVisitBranch, coordinatorBranches, customerOrderProgress, reassessHairProducts, homeKitState, homeVisitState, paymentStatus, receiveReturnedHomeKit, recordHomeKitAdmin, recordHomeKitCustomer,
   recordHomeVisit, recordPayment, staffHomeVisits, staffIdentityCheck,
 } from './operations.service.ts';
 import { adminRequest, adminRequests, ownRequests, REQUEST_KINDS, resolveRequest, submitRequest } from './data-rights.ts';
@@ -88,13 +88,22 @@ export function staffOperationRoutes(deps: Deps) {
     await enforceRateLimit(db, { key: `payment:user:${c.get('session')!.userId}`, limit: 120, windowSeconds: 3600 });
     return c.json({ payment: await recordPayment(deps, c.get('session')!, idParam(c), body, actorFrom(c)) });
   });
-  // Active collection staff of the staff member's branches (to assign a home visit).
+  // Active collection staff of the staff member's branches (to assign a home visit), with their branches (the visit's
+  // branch decides who can be assigned).
   r.get('/home-visits/staff', visits, async (c) => {
-    const { rows } = await db.query<{ id: string; full_name: string | null; email: string }>(
-      `SELECT DISTINCT u.id, u.full_name, u.email FROM users u JOIN user_roles ur ON ur.user_id = u.id AND ur.role_key = 'collection_staff'
+    const { rows } = await db.query<{ id: string; full_name: string | null; email: string; branch_ids: string[] }>(
+      `SELECT u.id, u.full_name, u.email, array_agg(DISTINCT a.branch_id)::text[] AS branch_ids FROM users u JOIN user_roles ur ON ur.user_id = u.id AND ur.role_key = 'collection_staff'
          JOIN staff_branch_assignments a ON a.user_id = u.id AND a.revoked_at IS NULL
-        WHERE u.status = 'active' AND a.branch_id IN (SELECT branch_id FROM staff_branch_assignments WHERE user_id = $1 AND revoked_at IS NULL) ORDER BY u.full_name`, [c.get('session')!.userId]);
-    return c.json({ items: rows.map((u) => ({ id: u.id, name: u.full_name ?? u.email })) });
+        WHERE u.status = 'active' AND a.branch_id IN (SELECT branch_id FROM staff_branch_assignments WHERE user_id = $1 AND revoked_at IS NULL)
+        GROUP BY u.id, u.full_name, u.email ORDER BY u.full_name`, [c.get('session')!.userId]);
+    return c.json({ items: rows.map((u) => ({ id: u.id, name: u.full_name ?? u.email, branchIds: u.branch_ids })) });
+  });
+  // 7 Dec 2026: the coordinator's own branches that offer home visits, and the explicit branch assignment.
+  r.get('/home-visits/branches', visits, async (c) => c.json({ items: await coordinatorBranches(db, c.get('session')!.userId) }));
+  r.post('/home-visits/:id/branch', visits, async (c) => {
+    const body = await parseBody(c, z.strictObject({ branchId: uuid, note: z.string().trim().min(5).max(500).nullable().optional() }));
+    await enforceRateLimit(db, { key: `home_visit:user:${c.get('session')!.userId}`, limit: 240, windowSeconds: 3600 });
+    return c.json(await assignHomeVisitBranch(deps, c.get('session')!, idParam(c), body, actorFrom(c)));
   });
 
   // Collection staff: the home visits assigned to them (appointment, order, initials; NO customer contact data).
@@ -133,8 +142,8 @@ export function adminOperationRoutes(deps: Deps) {
   const kits = requirePermission(deps, 'home_kit.manage');
 
   r.get('/home-kits', kits, async (c) => {
-    const { rows } = await db.query<{ id: string; tracking_id: string; customer_code: string | null; created_at: Date; status: string; code: string }>(
-      `SELECT r.id, r.tracking_id, u.customer_code, r.created_at, r.status, b.code FROM registrations r JOIN users u ON u.id = r.account_user_id JOIN collection_branches b ON b.id = r.branch_id
+    const { rows } = await db.query<{ id: string; tracking_id: string; customer_code: string | null; created_at: Date; status: string; code: string | null }>(
+      `SELECT r.id, r.tracking_id, u.customer_code, r.created_at, r.status, b.code FROM registrations r JOIN users u ON u.id = r.account_user_id LEFT JOIN collection_branches b ON b.id = r.branch_id
         WHERE r.collection_method = 'home_kit' ORDER BY r.created_at DESC LIMIT 200`);
     const items = [];
     for (const x of rows) items.push({ registrationId: x.id, orderId: x.tracking_id, customerId: x.customer_code, branchCode: x.code, orderStatus: x.status, createdAt: x.created_at.toISOString(), kit: await homeKitState(db, x.id) });

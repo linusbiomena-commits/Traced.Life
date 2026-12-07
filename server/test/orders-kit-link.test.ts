@@ -85,6 +85,40 @@ describe('customer orders', () => {
     expect(list.every((o: { orderId: string; customerId: string }) => /^TRC-SA-/.test(o.orderId) && o.customerId === def.body.registration.customerId)).toBe(true);
   });
 
+  it('branch only where the customer goes to one (7 Dec 2026): home visit and courier home kit need none; switching restores the requirement', async () => {
+    t.config.consentPack = false;
+    const cu = await t.customer();
+    const regBranch = async (id: string) => (await t.db.query<{ branch_id: string | null }>('SELECT branch_id FROM registrations WHERE id = $1', [id])).rows[0]!.branch_id;
+    // Wareed home visit: no branch needed (omitted, null, or a stale one ignored), location and mobile still required.
+    const h1 = await register(cu.c, { collectionMethod: 'wareed_home', branchId: undefined });
+    expect(h1.status, JSON.stringify(h1.body)).toBe(201);
+    expect(await regBranch(h1.body.registration.id)).toBeNull();
+    expect(h1.body.registration.trackingId).toMatch(/^TRC-SA-/);
+    const h2 = await register(cu.c, { collectionMethod: 'wareed_home', branchId: null });
+    expect(h2.status).toBe(201);
+    expect((await register(cu.c, { collectionMethod: 'wareed_home', branchId: null, homeLocation: null })).body.error.code).toBe('HOME_LOCATION_REQUIRED');
+    // Switching back to a branch collection restores the requirement.
+    const noBranch = await register(cu.c, { ...ADULT, collectionMethod: 'wareed_branch', branchId: null });
+    expect(noBranch.body.error).toMatchObject({ code: 'VALIDATION_FAILED', details: { fields: [{ path: 'branchId', code: 'required' }] } });
+    expect((await register(cu.c, { ...ADULT, branchId: undefined })).body.error.code).toBe('VALIDATION_FAILED'); // default method = branch
+    expect((await register(cu.c, { ...ADULT, branchId: '00000000-0000-4000-8000-000000000000' })).body.error.code).toBe('INVALID_BRANCH');
+    // Home kit: a branch only for the Wareed drop-off hand-over; none for DHL/Aramex (courier from home).
+    expect((await register(cu.c, { ...ADULT, collectionMethod: 'home_kit', homeKitHandover: 'wareed_dropoff', branchId: null })).body.error.code).toBe('VALIDATION_FAILED');
+    const drop = await register(cu.c, { ...ADULT, collectionMethod: 'home_kit', homeKitHandover: 'wareed_dropoff' });
+    expect(drop.status).toBe(201);
+    expect(await regBranch(drop.body.registration.id)).not.toBeNull();
+    const courier = await register(cu.c, { ...ADULT, collectionMethod: 'home_kit', homeKitHandover: 'dhl', branchId: null });
+    expect(courier.status).toBe(201);
+    expect(await regBranch(courier.body.registration.id)).toBeNull();
+    // The database enforces the same rule: only a home visit or a courier home kit may lack a branch.
+    await expect(t.db.query(`UPDATE registrations SET branch_id = NULL WHERE id = $1`, [drop.body.registration.id])).rejects.toThrow(/registrations_branch_required/);
+    // Customer views: no branch for the home visit; the location stays private (never in the customer's order view).
+    const view = (await cu.c.get(`/me/registrations/${h1.body.registration.id}`)).body.registration;
+    expect(view.branch).toBeNull();
+    expect(JSON.stringify(view)).not.toMatch(/24\.71|46\.67|Synthetic test location|latitude/);
+    expect((await cu.c.get('/me/registrations')).body.items.find((x: { id: string }) => x.id === h1.body.registration.id).branch).toBeNull();
+  });
+
   it('lists the people registered on this account (own only) for picking the patient', async () => {
     t.config.consentPack = false;
     const a = await t.customer();

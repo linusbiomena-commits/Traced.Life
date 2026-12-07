@@ -37,6 +37,13 @@ const T = {
   },
 };
 
+/** 7 Dec 2026: a home visit replaces the first step (no branch to go to; nothing is scheduled at order time). */
+const HOME_FIRST = {
+  en: 'Keep this QR code ready, on your phone or printed. Wareed will contact you to arrange the visit, and their staff will scan it at your home.',
+  ar: 'احتفظ برمز QR هذا جاهزًا، على هاتفك أو مطبوعًا. ستتواصل معك وريد لترتيب الزيارة، وسيمسحه موظفوها في منزلك.',
+};
+const stepsFor = (locale: Locale, home: boolean) => (home ? [HOME_FIRST[locale], ...INSTRUCTIONS[locale].slice(1)] : INSTRUCTIONS[locale]);
+
 const INSTRUCTIONS = {
   en: [
     'Bring this QR code to the collection branch, on your phone or printed.',
@@ -70,35 +77,43 @@ function orderLines(locale: Locale, d: Record<string, string>): string[] {
 
 function registrationCopy(locale: Locale, d: Record<string, string>, resend: boolean): Copy {
   const branchLines = [d.branchName, d.branchCity, d.branchAddress].filter((x): x is string => Boolean(x));
+  // 7 Dec 2026: a Wareed home visit has no branch for the customer; Wareed contacts them (nothing is scheduled yet).
+  const home = d.method === 'wareed_home';
   if (locale === 'ar') {
+    const where = home
+      ? { kind: 'info' as const, title: 'الزيارة المنزلية', lines: ['ستتواصل معك وريد لترتيب زيارتك المنزلية بناءً على الموقع الذي قدّمته.'] }
+      : branchLines.length ? { kind: 'info' as const, title: 'فرع جمع العينة', lines: branchLines } : null;
     return {
       subject: resend ? `رمز QR الخاص بطلبك في TRACED – ${d.trackingId}` : `تم تأكيد طلبك في TRACED – ${d.trackingId}`,
-      preheader: `رقم الطلب ${d.trackingId}. أحضر رمز QR إلى فرع جمع العينة.`,
+      preheader: home ? `رقم الطلب ${d.trackingId}. ستتواصل معك وريد لترتيب زيارتك المنزلية.` : `رقم الطلب ${d.trackingId}. أحضر رمز QR إلى فرع جمع العينة.`,
       heading: resend ? 'رمز QR الخاص بك' : 'تم تأكيد طلبك',
       blocks: [
         { kind: 'p', text: T.ar.hello(d.name) },
         { kind: 'p', text: resend ? 'كما طلبت، هذا رمز QR الخاص بطلبك في TRACED.' : 'شكرًا لك. تم تأكيد طلبك لاختبار TRACED للشعر بنجاح.' },
         { kind: 'tracking', label: 'رقم الطلب', value: d.trackingId! },
         { kind: 'info', title: 'تفاصيل الطلب', lines: orderLines(locale, d) },
-        { kind: 'qr', alt: `رمز QR لرقم الطلب ${d.trackingId}`, caption: 'اعرض هذا الرمز في فرع جمع العينة. لا تشاركه مع الآخرين.' },
-        { kind: 'info', title: 'فرع جمع العينة', lines: branchLines },
-        { kind: 'steps', title: 'تعليمات جمع العينة', items: INSTRUCTIONS.ar },
+        { kind: 'qr', alt: `رمز QR لرقم الطلب ${d.trackingId}`, caption: home ? 'اعرض هذا الرمز على موظفي وريد عند جمع العينة. لا تشاركه مع الآخرين.' : 'اعرض هذا الرمز في فرع جمع العينة. لا تشاركه مع الآخرين.' },
+        ...(where ? [where] : []),
+        { kind: 'steps', title: 'تعليمات جمع العينة', items: stepsFor('ar', home) },
       ],
       action: 'تتبّع طلبي',
     };
   }
+  const where = home
+    ? { kind: 'info' as const, title: 'Home visit', lines: ['Wareed will contact you to arrange your home visit based on the location you provided.'] }
+    : branchLines.length ? { kind: 'info' as const, title: 'Collection branch', lines: branchLines } : null;
   return {
     subject: resend ? `Your TRACED QR code – ${d.trackingId}` : `Your TRACED order is confirmed – ${d.trackingId}`,
-    preheader: `Order ID ${d.trackingId}. Bring your QR code to the collection branch.`,
+    preheader: home ? `Order ID ${d.trackingId}. Wareed will contact you to arrange your home visit.` : `Order ID ${d.trackingId}. Bring your QR code to the collection branch.`,
     heading: resend ? 'Your QR code' : 'Order confirmed',
     blocks: [
       { kind: 'p', text: T.en.hello(d.name) },
       { kind: 'p', text: resend ? 'As requested, here is the QR code for your TRACED order.' : 'Thank you. Your TRACED hair test order is confirmed.' },
       { kind: 'tracking', label: 'Order ID', value: d.trackingId! },
       { kind: 'info', title: 'Order details', lines: orderLines(locale, d) },
-      { kind: 'qr', alt: `QR code for order ID ${d.trackingId}`, caption: 'Show this code at the collection branch. Please don’t share it.' },
-      { kind: 'info', title: 'Collection branch', lines: branchLines },
-      { kind: 'steps', title: 'Collection instructions', items: INSTRUCTIONS.en },
+      { kind: 'qr', alt: `QR code for order ID ${d.trackingId}`, caption: home ? 'Show this code to the Wareed staff who collect your sample. Please don’t share it.' : 'Show this code at the collection branch. Please don’t share it.' },
+      ...(where ? [where] : []),
+      { kind: 'steps', title: 'Collection instructions', items: stepsFor('en', home) },
     ],
     action: 'Track my order',
   };

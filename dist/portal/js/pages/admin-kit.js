@@ -42,7 +42,7 @@ function kitDetailsView(d, k) {
     h('h3', { class: 'p-h3' }, t('kd.order')),
     dl([
       [t('kd.product'), 'TRACED'], [t('admin.col.status'), t(`status.${o.orderStatus}`)], [t('kd.orderedAt'), when(o.orderedAt)],
-      [t('orders.method'), t(`orders.method.${o.collectionMethod}`)], [t('kit.partner'), o.partner ? `${o.partner.code} · ${o.partner.name}` : '–'], [t('admin.col.branch'), `${o.branch.code} · ${o.branch.name}`],
+      [t('orders.method'), t(`orders.method.${o.collectionMethod}`)], [t('kit.partner'), o.partner ? `${o.partner.code} · ${o.partner.name}` : '–'], [t('admin.col.branch'), o.branch ? `${o.branch.code} · ${o.branch.name}` : t('admin.regd.noBranch')],
       o.link ? [t('kit.linkedAt'), `${when(o.link.assignedAt)} · ${o.link.assignedBy || ''}${o.link.replacesEarlierLink ? ` · ${t('kd.replacement')}` : ''}`] : null,
     ]),
     h('h3', { class: 'p-h3' }, t('kd.customer')),

@@ -17,7 +17,8 @@ export type NewRegistration = {
   relationship: Relationship;
   patient: { firstName: string; lastName: string; dateOfBirth: string; gender: Gender };
   contact: { fullName: string; phone: string | null };
-  branchId: string;
+  /** Only for a Wareed branch collection or a home kit handed in at a branch (see branchRequired); ignored otherwise. */
+  branchId?: string | null;
   consentDocumentIds: string[];
   /** Phase 9 Milestone 2 (PILOT_CONSENT_PACK): the signed consent pack replaces the legacy consent documents. */
   consentPack?: ConsentPackInput;
@@ -37,6 +38,15 @@ export type PatientDetails = NewRegistration['patient'];
 export const PRE_COLLECTION_STATUSES = ['registration_completed', 'awaiting_sample_collection', 'cancelled'] as const;
 
 const invalid = (code: string, message: string, details?: Record<string, unknown>) => new AppError(422, code, message, details);
+
+/**
+ * 7 Dec 2026 (owner correction): the customer chooses a branch only where they go to one: a Wareed branch collection,
+ * or a home kit handed in at a Wareed branch. A Wareed home visit (and a home kit returned by DHL or Aramex) is
+ * registered without a branch; the branch is assigned internally after registration (never by proximity alone).
+ */
+export function branchRequired(method: string, handover: string | null | undefined): boolean {
+  return method === 'wareed_branch' || (method === 'home_kit' && handover === 'wareed_dropoff');
+}
 
 /**
  * The order's operational branch. Normally the active branch the customer chose. In the restricted pilot with
@@ -100,6 +110,8 @@ export async function createRegistration(
   checkCollectionMethod(method, input.homeKitHandover ?? null, age.years, input.contact.phone);
   if (method !== 'wareed_home' && input.homeLocation) throw invalid('VALIDATION_FAILED', 'A home location applies only to a Wareed home visit.', { fields: [{ path: 'homeLocation', code: 'invalid' }] });
   const homeLocation = method === 'wareed_home' ? normaliseHomeLocation(input.homeLocation) : null;
+  const needsBranch = branchRequired(method, input.homeKitHandover);
+  if (needsBranch && !input.branchId) throw invalid('VALIDATION_FAILED', 'Choose a collection branch.', { fields: [{ path: 'branchId', code: 'required' }] });
   // The required questionnaire is validated BEFORE anything is stored: a direct API call cannot bypass it.
   let answers: { sample: SampleAnswers; residence: ReturnType<typeof normaliseResidence>; lifestyle: { answers: LifestyleAnswers; complete: boolean } | null } | null = null;
   if (deps.config.consentPack) {
@@ -125,7 +137,9 @@ export async function createRegistration(
       return { id: prior.rows[0].id, replayed: true };
     }
 
-    const branch = await resolveOrderBranch(tx, deps, input.branchId);
+    // A branch sent for a home visit (e.g. chosen earlier and then hidden in the form) is ignored: it never decides the
+    // assignment. Such orders start without a branch.
+    const branch = needsBranch ? await resolveOrderBranch(tx, deps, input.branchId!) : null;
 
     // Consent pack mode (pilot): C1-C4 + O1-O3 + declaration + e-signature replace the legacy documents (incl. the
     // retired accuracy declaration). Otherwise the legacy approved/provisional documents apply unchanged.
@@ -149,8 +163,8 @@ export async function createRegistration(
                                   patient_age_months_at_registration, idempotency_key, request_fingerprint,
                                   tracking_id, tracking_period, tracking_seq, status, preferred_branch_id, collection_method, home_kit_handover)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'awaiting_sample_collection', $13, $14, $15) RETURNING id`,
-      [owner.userId, patientId, branch.rows[0]!.id, input.contact.fullName, owner.email, input.contact.phone, age.totalMonths,
-        idempotencyKey, print, tracking.trackingId, tracking.period, tracking.seq, branch.preferredId, method, method === 'home_kit' ? input.homeKitHandover : null],
+      [owner.userId, patientId, branch?.rows[0]!.id ?? null, input.contact.fullName, owner.email, input.contact.phone, age.totalMonths,
+        idempotencyKey, print, tracking.trackingId, tracking.period, tracking.seq, branch?.preferredId ?? null, method, method === 'home_kit' ? input.homeKitHandover : null],
     );
     const id = rows[0]!.id;
 
@@ -200,7 +214,7 @@ export async function createRegistration(
       outcome: 'success',
       targetType: 'registration',
       targetId: id,
-      metadata: { relationship: input.relationship, branch: branch.rows[0]!.code, consents: pack ? `pack:${pack.version}` : input.consentDocumentIds.length, trackingId: tracking.trackingId },
+      metadata: { relationship: input.relationship, branch: branch?.rows[0]!.code ?? null, collectionMethod: method, consents: pack ? `pack:${pack.version}` : input.consentDocumentIds.length, trackingId: tracking.trackingId },
     });
     await audit(tx, { ...meta, action: 'qr.issued', outcome: 'success', targetType: 'registration', targetId: id, metadata: { tokenType: 'customer' } });
     return { id, replayed: false };

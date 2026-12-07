@@ -31,13 +31,30 @@ async function assignedBranch(db: Queryable, userId: string, branchId: string): 
   return Boolean((await db.query('SELECT 1 FROM staff_branch_assignments WHERE user_id = $1 AND branch_id = $2 AND revoked_at IS NULL', [userId, branchId])).rowCount);
 }
 
+/**
+ * 7 Dec 2026: who may see and arrange Wareed home visits that have NO branch yet: home-visit coordinators with an active
+ * assignment to an active partner branch that offers TRACED home visits. Ordinary collection staff never see them.
+ */
+export async function coordinatesUnassignedVisits(db: Queryable, userId: string): Promise<boolean> {
+  return Boolean((await db.query(
+    `SELECT 1 FROM user_roles ur JOIN users u ON u.id = ur.user_id AND u.status = 'active'
+       JOIN staff_branch_assignments a ON a.user_id = ur.user_id AND a.revoked_at IS NULL
+       JOIN collection_branches b ON b.id = a.branch_id AND b.active AND b.traced_home AND b.partner_id IS NOT NULL
+      WHERE ur.user_id = $1 AND ur.role_key = 'home_visit_coordinator' LIMIT 1`, [userId])).rowCount);
+}
+
 /** Loads an order for a branch-side actor: staff must be assigned to the order's branch; admins with the permission may act anywhere. */
 async function orderForActor(tx: Queryable, actor: SessionInfo, registrationId: string, lock = false) {
-  const r = (await tx.query<{ id: string; branch_id: string; status: string; collection_method: string; patient_id: string; tracking_id: string }>(
+  const r = (await tx.query<{ id: string; branch_id: string | null; status: string; collection_method: string; patient_id: string; tracking_id: string }>(
     `SELECT id, branch_id, status, collection_method, patient_id, tracking_id FROM registrations WHERE id = $1 ${lock ? 'FOR UPDATE' : ''}`, [registrationId])).rows[0];
   if (!r) throw Errors.notFound();
   const isAdmin = actor.roles.includes('admin') || actor.roles.includes('super_admin');
-  if (!isAdmin && !(await assignedBranch(tx, actor.userId, r.branch_id))) throw Errors.notFound(); // another branch's order looks unknown
+  if (isAdmin) return r;
+  // A home visit without a branch: only its coordinators (see above). Otherwise staff of the order's branch.
+  const allowed = r.branch_id === null
+    ? r.collection_method === 'wareed_home' && (await coordinatesUnassignedVisits(tx, actor.userId))
+    : await assignedBranch(tx, actor.userId, r.branch_id);
+  if (!allowed) throw Errors.notFound(); // another branch's order looks unknown
   return r;
 }
 
@@ -179,6 +196,10 @@ export async function recordHomeVisit(deps: Deps, actor: SessionInfo, registrati
     if (reg.collection_method !== 'wareed_home') throw conflict('NOT_A_HOME_VISIT', 'This order is not a Wareed home visit.');
     const cur = await homeVisitState(tx, reg.id);
     if (cur && (cur.status === 'completed' || cur.status === 'cancelled')) throw conflict('HOME_VISIT_CLOSED', 'This home visit is already closed.');
+    // 7 Dec 2026: the visit is arranged with the staff of ONE Wareed branch: assign the branch before scheduling or staff.
+    if ((input.status === 'scheduled' || input.status === 'staff_assigned') && !reg.branch_id) {
+      throw conflict('BRANCH_NOT_ASSIGNED', 'Assign the Wareed branch for this home visit first.');
+    }
     let appointment: Date | null = null;
     if (input.status === 'scheduled') {
       appointment = input.appointmentAt ? new Date(input.appointmentAt) : null;
@@ -199,18 +220,23 @@ export async function recordHomeVisit(deps: Deps, actor: SessionInfo, registrati
   });
 }
 
-/** Home visits of the staff member's branches, with the MINIMUM contact data needed to arrange the visit. */
+/**
+ * Home visits of the staff member's branches, with the MINIMUM contact data needed to arrange the visit. Since 7 Dec 2026
+ * also the requests that have no branch yet (for coordinators who may assign one, listed first).
+ */
 export async function staffHomeVisits(deps: Deps, actor: SessionInfo, meta: AuditMeta) {
-  const { rows } = await deps.db.query<{ id: string; tracking_id: string; customer_code: string | null; first_name: string; last_name: string; contact_full_name: string; contact_phone: string | null; code: string; status: string }>(
-    `SELECT r.id, r.tracking_id, u.customer_code, p.first_name, p.last_name, r.contact_full_name, r.contact_phone, b.code, r.status
-       FROM registrations r JOIN users u ON u.id = r.account_user_id JOIN patients p ON p.id = r.patient_id JOIN collection_branches b ON b.id = r.branch_id
-       JOIN staff_branch_assignments a ON a.branch_id = r.branch_id AND a.user_id = $1 AND a.revoked_at IS NULL
+  const unassigned = await coordinatesUnassignedVisits(deps.db, actor.userId);
+  const { rows } = await deps.db.query<{ id: string; tracking_id: string; customer_code: string | null; first_name: string; last_name: string; contact_full_name: string; contact_phone: string | null; branch_id: string | null; code: string | null; status: string }>(
+    `SELECT r.id, r.tracking_id, u.customer_code, p.first_name, p.last_name, r.contact_full_name, r.contact_phone, r.branch_id, b.code, r.status
+       FROM registrations r JOIN users u ON u.id = r.account_user_id JOIN patients p ON p.id = r.patient_id LEFT JOIN collection_branches b ON b.id = r.branch_id
       WHERE r.collection_method = 'wareed_home' AND r.status IN ('registration_completed', 'awaiting_sample_collection', 'sample_collected')
-      ORDER BY r.created_at LIMIT 200`, [actor.userId]);
+        AND ((r.branch_id IS NULL AND $2::boolean)
+             OR EXISTS (SELECT 1 FROM staff_branch_assignments a WHERE a.branch_id = r.branch_id AND a.user_id = $1 AND a.revoked_at IS NULL))
+      ORDER BY (r.branch_id IS NULL) DESC, r.created_at LIMIT 200`, [actor.userId, unassigned]);
   const items = [];
   for (const r of rows) {
     items.push({
-      registrationId: r.id, orderId: r.tracking_id, customerId: r.customer_code, branchCode: r.code, orderStatus: r.status,
+      registrationId: r.id, orderId: r.tracking_id, customerId: r.customer_code, branchId: r.branch_id, branchCode: r.code, orderStatus: r.status,
       patientInitials: patientInitials(r.first_name, r.last_name),
       contact: { name: r.contact_full_name, mobile: r.contact_phone }, // minimum contact for arranging the visit
       homeLocation: await readHomeLocation(deps.db, deps, r.id), // where the visit takes place (encrypted at rest)
@@ -219,6 +245,44 @@ export async function staffHomeVisits(deps: Deps, actor: SessionInfo, meta: Audi
   }
   await audit(deps.db, { ...meta, action: 'home_visit.list_viewed', outcome: 'success', fieldsAccessed: ['registration.contact_full_name', 'registration.contact_phone', 'home_visit.location'], metadata: { count: items.length } });
   return items;
+}
+
+/** Branches a coordinator may assign a home visit to: their own active assignments at partner branches offering home visits. */
+export async function coordinatorBranches(db: Queryable, userId: string) {
+  const { rows } = await db.query<{ id: string; code: string; name_en: string; name_ar: string; city_en: string; city_ar: string }>(
+    `SELECT b.id, b.code, b.name_en, b.name_ar, b.city_en, b.city_ar FROM staff_branch_assignments a
+       JOIN collection_branches b ON b.id = a.branch_id AND b.active AND b.traced_home AND b.partner_id IS NOT NULL
+      WHERE a.user_id = $1 AND a.revoked_at IS NULL ORDER BY b.sort_order, b.code`, [userId]);
+  return rows.map((b) => ({ id: b.id, code: b.code, nameEn: b.name_en, nameAr: b.name_ar, cityEn: b.city_en, cityAr: b.city_ar }));
+}
+
+/**
+ * 7 Dec 2026 (owner correction): the home-visit coordinator assigns the Wareed branch of a home visit registered without
+ * one, after reviewing the request, location and contact. Always an explicit choice by a person (never automatic, never
+ * by proximity alone); only one of the coordinator's own branches; recorded as a first assignment (from no branch) with
+ * an audit entry. Changing it afterwards is an administrator's branch transfer.
+ */
+export async function assignHomeVisitBranch(deps: Deps, actor: SessionInfo, registrationId: string, input: { branchId: string; note?: string | null }, meta: AuditMeta) {
+  return withTx(deps.db, async (tx) => {
+    const reg = await orderForActor(tx, actor, registrationId, true);
+    if (reg.collection_method !== 'wareed_home') throw conflict('NOT_A_HOME_VISIT', 'This order is not a Wareed home visit.');
+    if (reg.branch_id) throw conflict('BRANCH_ALREADY_ASSIGNED', 'A Wareed branch is already assigned to this home visit. An administrator can transfer it.');
+    if (reg.status !== 'awaiting_sample_collection') throw conflict('REGISTRATION_INACTIVE', 'This order is no longer awaiting collection.');
+    const cur = await homeVisitState(tx, reg.id);
+    if (cur && (cur.status === 'completed' || cur.status === 'cancelled')) throw conflict('HOME_VISIT_CLOSED', 'This home visit is already closed.');
+    const branch = (await tx.query<{ id: string; code: string }>(
+      `SELECT id, code FROM collection_branches WHERE id = $1 AND active AND traced_home AND partner_id IS NOT NULL FOR SHARE`, [input.branchId])).rows[0];
+    if (!branch) throw invalid('BRANCH_INACTIVE', 'Choose an active Wareed branch that offers home visits.');
+    const isAdmin = actor.roles.includes('admin') || actor.roles.includes('super_admin');
+    if (!isAdmin && !(await assignedBranch(tx, actor.userId, branch.id))) throw new AppError(403, 'BRANCH_NOT_AUTHORIZED', 'You can only assign one of your own branches.');
+    await tx.query('UPDATE registrations SET branch_id = $2 WHERE id = $1', [reg.id, branch.id]);
+    await tx.query(
+      `INSERT INTO registration_branch_transfers (registration_id, from_branch_id, to_branch_id, reason, transferred_by, actor_role) VALUES ($1, NULL, $2, $3, $4, $5)`,
+      [reg.id, branch.id, input.note?.trim() || 'Home visit: Wareed branch assigned by the coordinator', actor.userId, primaryRole(actor.roles)]);
+    await audit(tx, { ...meta, action: 'home_visit.branch_assigned', outcome: 'success', targetType: 'registration', targetId: reg.id,
+      metadata: { branch: branch.code, orderId: reg.tracking_id } });
+    return { branchId: branch.id, branchCode: branch.code, visit: await homeVisitState(tx, reg.id) };
+  });
 }
 
 // ---- Home self-collection kits (adults only; customer-declared) ----------------------------------------------
@@ -254,10 +318,13 @@ async function homeKitEvent(tx: Queryable, registrationId: string, status: strin
 /** LinusBio MENA assigns a kit from inventory to a home-kit order (not consumed, not linked elsewhere). */
 export async function assignHomeKit(deps: Deps, actor: SessionInfo, registrationId: string, code: string, meta: AuditMeta) {
   return withTx(deps.db, async (tx) => {
-    const reg = (await tx.query<{ id: string; collection_method: string; status: string; patient_id: string; branch_id: string; partner_id: string | null; tracking_id: string }>(
-      `SELECT r.id, r.collection_method, r.status, r.patient_id, r.branch_id, b.partner_id, r.tracking_id FROM registrations r JOIN collection_branches b ON b.id = r.branch_id WHERE r.id = $1 FOR UPDATE OF r`, [registrationId])).rows[0];
+    const reg = (await tx.query<{ id: string; collection_method: string; status: string; patient_id: string; branch_id: string | null; partner_id: string | null; tracking_id: string }>(
+      `SELECT r.id, r.collection_method, r.status, r.patient_id, r.branch_id, b.partner_id, r.tracking_id FROM registrations r LEFT JOIN collection_branches b ON b.id = r.branch_id WHERE r.id = $1 FOR UPDATE OF r`, [registrationId])).rows[0];
     if (!reg) throw Errors.notFound();
     if (reg.collection_method !== 'home_kit') throw conflict('NOT_A_HOME_KIT', 'This order is not a home self-collection kit.');
+    // 7 Dec 2026: a courier-returned home kit is registered without a branch; the receiving branch is assigned first
+    // (Registrations → order → Assign branch), because that branch's staff receive the returned kit.
+    if (!reg.branch_id) throw conflict('BRANCH_NOT_ASSIGNED', 'Assign the receiving Wareed branch to this order first.');
     if (reg.status !== 'awaiting_sample_collection') throw conflict('REGISTRATION_INACTIVE', 'A kit can only be assigned before the sample is returned.');
     if (!reg.partner_id) throw conflict('BRANCH_HAS_NO_PARTNER', 'The order’s branch is not linked to a partner organisation.');
     if (await activeKit(tx, reg.id)) throw conflict('ORDER_HAS_KIT', 'This order already has a kit.');
@@ -402,11 +469,11 @@ export const partnerRefRequired = (consentPack: boolean, collectionMethod: strin
 
 export async function staffOrderIndicators(db: Queryable, registrationId: string, sessionId: string | null) {
   const r = (await db.query<{ tracking_id: string; status: string; collection_method: string; customer_code: string | null; first_name: string; last_name: string; dob: string; gender: string;
-    partner_ref: string | null; branch_code: string; branch_partner: string | null }>(
+    partner_ref: string | null; branch_code: string | null; branch_partner: string | null }>(
     `SELECT r.tracking_id, r.status, r.collection_method, u.customer_code, p.first_name, p.last_name, p.gender, b.code AS branch_code, b.partner_id AS branch_partner,
             patient_birth_text(p.date_of_birth, p.birth_year, p.birth_month, p.dob_precision) AS dob,
             (SELECT o.external_ref FROM order_partner_refs o WHERE o.registration_id = r.id AND o.superseded_at IS NULL LIMIT 1) AS partner_ref
-       FROM registrations r JOIN users u ON u.id = r.account_user_id JOIN patients p ON p.id = r.patient_id JOIN collection_branches b ON b.id = r.branch_id WHERE r.id = $1`,
+       FROM registrations r JOIN users u ON u.id = r.account_user_id JOIN patients p ON p.id = r.patient_id LEFT JOIN collection_branches b ON b.id = r.branch_id WHERE r.id = $1`,
     [registrationId])).rows[0]!;
   const consent = await consentState(db, registrationId);
   const checks = await orderChecks(db, registrationId);

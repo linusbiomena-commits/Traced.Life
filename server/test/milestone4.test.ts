@@ -135,25 +135,55 @@ describe('Wareed branch collection: identity, guardian, area, payment', () => {
 });
 
 describe('Wareed home visit', () => {
-  it('requested at order; only the coordinator sees minimum contact data; assigned staff see no contact; collection completes the visit', async () => {
-    const o = await order({ ...ADULT, collectionMethod: 'wareed_home' });
+  it('registered WITHOUT a branch; the coordinator assigns the Wareed branch explicitly, then staff; assigned staff see no contact; collection completes the visit', async () => {
+    // 7 Dec 2026 (owner correction): a branch sent with a home visit (picked earlier, then hidden in the form) is ignored.
+    const o = await order({ ...ADULT, collectionMethod: 'wareed_home', branchId: branch['DEV-JED-01'] });
+    expect((await t.db.query('SELECT branch_id, preferred_branch_id FROM registrations WHERE id = $1', [o.reg.id])).rows[0]).toEqual({ branch_id: null, preferred_branch_id: null });
+    expect(o.reg.trackingId).toMatch(/^TRC-SA-\d{2}\/\d{2}-\d{5}$/); // Tracking ID (and QR) issued without a branch
+    const custView = async () => (await o.c.get(`/me/registrations/${o.reg.id}`)).body.registration;
+    expect(await custView()).toMatchObject({ branch: null, branchChangedAt: null, qrCode: { available: true } });
     const coord = await t.staff(['home_visit_coordinator']);
     await assignBranch(t, coord.userId, branch['DEV-RUH-01']!);
     expect((await staff.c.get('/staff/home-visits')).status).toBe(403); // ordinary collection staff: no contact list
+    expect((await staff.c.post(`/staff/home-visits/${o.reg.id}/branch`, { branchId: branch['DEV-RUH-01'] })).status).toBe(403); // nor branch assignment
+    // The QR cannot be used before a branch is assigned (clear reason, audited).
+    const png0 = await getBinary(t, o.c, `/me/registrations/${o.reg.id}/qr.png`);
+    expect((await staff.c.post('/staff/qr/validate', { code: decodeQrPng(png0.body)!, branchId: branch['DEV-RUH-01'] })).body.error.code).toBe('BRANCH_NOT_ASSIGNED');
+    expect((await t.db.query(`SELECT 1 FROM audit_logs WHERE action = 'qr.validated' AND outcome = 'denied' AND target_id = $1 AND metadata->>'reason' = 'branch_not_assigned'`, [o.reg.id])).rowCount).toBe(1);
     const list = (await coord.c.get('/staff/home-visits')).body.items;
     const mine = list.find((x: { orderId: string }) => x.orderId === o.reg.trackingId);
-    expect(mine).toMatchObject({ patientInitials: 'N. A.', customerId: o.reg.customerId, contact: { name: 'Noura Al-Qahtani', mobile: '+966551234567' }, visit: { status: 'requested' },
+    expect(mine).toMatchObject({ branchId: null, branchCode: null, patientInitials: 'N. A.', customerId: o.reg.customerId, contact: { name: 'Noura Al-Qahtani', mobile: '+966551234567' }, visit: { status: 'requested' },
       homeLocation: { source: 'device', latitude: 24.711667, longitude: 46.674167, directions: 'Synthetic test location', openUrl: 'https://www.google.com/maps/search/?api=1&query=24.711667,46.674167' } });
     expect((await t.db.query(`SELECT 1 FROM audit_logs WHERE action = 'home_visit.list_viewed' AND actor_user_id = $1`, [coord.userId])).rowCount).toBeGreaterThan(0);
     expect(JSON.stringify(mine)).not.toMatch(/12286|"O1"|signature|@example\.com/);
+    // Requests without a branch: every home-visit coordinator of a Wareed home-visit branch sees them (to assign one).
     const coordJed = await t.staff(['home_visit_coordinator']);
     await assignBranch(t, coordJed.userId, branch['DEV-JED-01']!);
-    expect((await coordJed.c.get('/staff/home-visits')).body.items.some((x: { orderId: string }) => x.orderId === o.reg.trackingId)).toBe(false);
-    expect((await coordJed.c.post(`/staff/home-visits/${o.reg.id}/events`, { status: 'contacted' })).status).toBe(404);
+    const jedSees = async () => (await coordJed.c.get('/staff/home-visits')).body.items.some((x: { orderId: string }) => x.orderId === o.reg.trackingId);
+    expect(await jedSees()).toBe(true);
     const ev = (body: Record<string, unknown>) => coord.c.post(`/staff/home-visits/${o.reg.id}/events`, body);
-    expect((await ev({ status: 'contact_attempted', note: 'No answer' })).body.visit.contactAttempts).toBe(1);
-    expect((await ev({ status: 'scheduled' })).status).toBe(422);
+    expect((await ev({ status: 'contact_attempted', note: 'No answer' })).body.visit.contactAttempts).toBe(1); // contact before the branch: allowed
     const when = new Date(Date.now() + 86_400_000).toISOString();
+    expect((await ev({ status: 'scheduled', appointmentAt: when })).body.error.code).toBe('BRANCH_NOT_ASSIGNED');
+    expect((await ev({ status: 'staff_assigned', assignedUserId: staff.userId })).body.error.code).toBe('BRANCH_NOT_ASSIGNED');
+    // Assignment: an explicit choice among the coordinator's OWN active home-visit branches; never automatic.
+    expect((await coord.c.get('/staff/home-visits/branches')).body.items.map((b: { code: string }) => b.code)).toEqual(['DEV-RUH-01']);
+    const assignTo = (who: TestClient, id: string | undefined) => who.post(`/staff/home-visits/${o.reg.id}/branch`, id ? { branchId: id } : {});
+    expect((await assignTo(coord.c, undefined)).status).toBe(422);
+    expect((await assignTo(coord.c, branch['DEV-JED-01'])).body.error.code).toBe('BRANCH_NOT_AUTHORIZED');
+    expect((await t.db.query('SELECT branch_id FROM registrations WHERE id = $1', [o.reg.id])).rows[0].branch_id).toBeNull();
+    expect((await assignTo(coord.c, branch['DEV-RUH-01'])).body).toMatchObject({ branchCode: 'DEV-RUH-01', branchId: branch['DEV-RUH-01'] });
+    expect((await assignTo(coord.c, branch['DEV-RUH-01'])).body.error.code).toBe('BRANCH_ALREADY_ASSIGNED');
+    expect((await assignTo(coordJed.c, branch['DEV-JED-01'])).status).toBe(404); // now another branch's order
+    expect((await t.db.query('SELECT from_branch_id, to_branch_id, transferred_by FROM registration_branch_transfers WHERE registration_id = $1', [o.reg.id])).rows)
+      .toEqual([{ from_branch_id: null, to_branch_id: branch['DEV-RUH-01'], transferred_by: coord.userId }]);
+    expect((await t.db.query(`SELECT actor_user_id FROM audit_logs WHERE action = 'home_visit.branch_assigned' AND target_id = $1`, [o.reg.id])).rows).toEqual([{ actor_user_id: coord.userId }]);
+    expect(await custView()).toMatchObject({ branch: null, branchChangedAt: null }); // the customer still sees no branch and no "changed" notice
+    expect((await t.db.query(`SELECT 1 FROM email_outbox WHERE registration_id = $1 AND kind = 'registration_branch_changed'`, [o.reg.id])).rowCount).toBe(0);
+    // From now on only that branch's coordinators see and arrange it.
+    expect(await jedSees()).toBe(false);
+    expect((await coordJed.c.post(`/staff/home-visits/${o.reg.id}/events`, { status: 'contacted' })).status).toBe(404);
+    expect((await ev({ status: 'scheduled' })).status).toBe(422);
     expect((await ev({ status: 'scheduled', appointmentAt: when })).body.visit.appointmentAt).toBe(when);
     expect((await ev({ status: 'staff_assigned', assignedUserId: staffJed.userId })).body.error.code).toBe('STAFF_NOT_AUTHORIZED');
     expect((await ev({ status: 'staff_assigned', assignedUserId: staff.userId })).body.visit.assignedTo.userId).toBe(staff.userId);
@@ -182,6 +212,13 @@ describe('home self-collection kit (adults only, customer-declared)', () => {
     const kits = await receivedKits(t, admin.c, staff.c, branch['DEV-RUH-01']!, 1);
     const ev = (body: Record<string, unknown>) => admin.c.post(`/admin/home-kits/${o.reg.id}/events`, body);
     expect((await ev({ status: 'kit_prepared' })).body.error.code).toBe('HOME_KIT_TRANSITION_NOT_ALLOWED'); // no kit yet
+    // 7 Dec 2026: a courier-returned home kit is registered without a branch; the receiving branch is assigned first.
+    expect((await t.db.query('SELECT branch_id FROM registrations WHERE id = $1', [o.reg.id])).rows[0].branch_id).toBeNull();
+    expect((await admin.c.post(`/admin/home-kits/${o.reg.id}/assign`, { code: kits[0]!.qr })).body.error.code).toBe('BRANCH_NOT_ASSIGNED');
+    const asg = await admin.c.post(`/admin/registrations/${o.reg.id}/transfer`, { branchId: branch['DEV-RUH-01'], reason: 'Receiving branch for the courier return (synthetic)', notifyCustomer: true });
+    expect(asg.body).toMatchObject({ status: 'assigned', registration: { branch: { code: 'DEV-RUH-01' } } });
+    expect((await t.db.query(`SELECT 1 FROM email_outbox WHERE registration_id = $1 AND kind = 'registration_branch_changed'`, [o.reg.id])).rowCount).toBe(0); // first assignment: no e-mail
+    expect((await t.db.query(`SELECT 1 FROM audit_logs WHERE action = 'registration.branch_assigned' AND target_id = $1`, [o.reg.id])).rowCount).toBe(1);
     expect((await admin.c.post(`/admin/home-kits/${o.reg.id}/assign`, { code: kits[0]!.qr })).body.kit).toMatchObject({ status: 'kit_assigned', kitId: kits[0]!.kitId });
     expect((await ev({ status: 'kit_prepared' })).body.kit.status).toBe('kit_prepared');
     expect((await ev({ status: 'kit_dispatched', courier: 'aramex' })).body.error.code).toBe('DISPATCH_DETAILS_REQUIRED');

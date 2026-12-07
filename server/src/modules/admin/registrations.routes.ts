@@ -67,8 +67,8 @@ const branchOut = (b: Record<string, any>, prefix = '') => ({
 
 /** Locks an open registration (registration row first: the project-wide lock order). */
 async function lockRegistration(tx: Queryable, id: string) {
-  const { rows } = await tx.query<{ id: string; status: string; branch_id: string; tracking_id: string; patient_id: string; account_user_id: string; email: string; locale: 'en' | 'ar' }>(
-    `SELECT r.id, r.status, r.branch_id, r.tracking_id, r.patient_id, r.account_user_id, u.email, u.locale
+  const { rows } = await tx.query<{ id: string; status: string; branch_id: string | null; collection_method: string; tracking_id: string; patient_id: string; account_user_id: string; email: string; locale: 'en' | 'ar' }>(
+    `SELECT r.id, r.status, r.branch_id, r.collection_method, r.tracking_id, r.patient_id, r.account_user_id, u.email, u.locale
        FROM registrations r JOIN users u ON u.id = r.account_user_id WHERE r.id = $1 FOR UPDATE OF r`, [id]);
   if (!rows[0]) throw Errors.notFound();
   return rows[0];
@@ -91,9 +91,9 @@ export async function adminRegistrationDetail(deps: Deps, id: string) {
             u.id AS user_id, u.full_name AS user_name, u.email AS user_email, u.phone AS user_phone, u.email_verified_at, u.status AS user_status,
             u.status_reason, u.locked_until, u.last_login_at, u.created_at AS user_created_at, u.adult_confirmed_at,
             b.id, b.code, b.name_en, b.name_ar, b.city_en, b.city_ar, b.address_en, b.address_ar, b.active AS branch_active,
-            r.id AS reg_id
+            r.id AS reg_id, r.collection_method
        FROM registrations r JOIN patients p ON p.id = r.patient_id JOIN users u ON u.id = r.account_user_id
-       JOIN collection_branches b ON b.id = r.branch_id
+       LEFT JOIN collection_branches b ON b.id = r.branch_id -- 7 Dec 2026: home visits may have no branch yet
       WHERE r.id = $1`, [id]);
   const r = rows[0];
   if (!r) return null;
@@ -105,7 +105,7 @@ export async function adminRegistrationDetail(deps: Deps, id: string) {
     db.query(`SELECT t.reason, t.created_at, t.actor_role, u.email AS actor_email, fb.code AS from_code, fb.name_en AS from_en, fb.name_ar AS from_ar,
                      tb.code AS to_code, tb.name_en AS to_en, tb.name_ar AS to_ar
                 FROM registration_branch_transfers t JOIN users u ON u.id = t.transferred_by
-                JOIN collection_branches fb ON fb.id = t.from_branch_id JOIN collection_branches tb ON tb.id = t.to_branch_id
+                LEFT JOIN collection_branches fb ON fb.id = t.from_branch_id JOIN collection_branches tb ON tb.id = t.to_branch_id
                WHERE t.registration_id = $1 ORDER BY t.id`, [id]),
     db.query(`SELECT q.status, q.created_at, q.revoked_at, q.revoke_reason, q.used_at, q.last_validated_at, cu.email AS created_by_email, ru.email AS revoked_by_email
                 FROM customer_qr_tokens q LEFT JOIN users cu ON cu.id = q.created_by LEFT JOIN users ru ON ru.id = q.revoked_by
@@ -131,7 +131,9 @@ export async function adminRegistrationDetail(deps: Deps, id: string) {
     createdAt: iso(r.created_at), updatedAt: iso(r.updated_at), cancelledAt: iso(r.cancelled_at),
     product: r.product, sampleType: r.sample_type, collectionCountry: r.collection_country,
     patientAgeMonthsAtRegistration: r.patient_age_months_at_registration,
-    branch: { ...branchOut(r), addressEn: r.address_en, addressAr: r.address_ar, active: r.branch_active },
+    // 7 Dec 2026: null until the home visit (or courier home kit) gets its branch assigned internally.
+    branch: r.code ? { ...branchOut(r), addressEn: r.address_en, addressAr: r.address_ar, active: r.branch_active } : null,
+    collectionMethod: r.collection_method,
     patient: { id: r.patient_id, firstName: r.first_name, lastName: r.last_name, dateOfBirth: r.dob, age: age(r.dob), gender: r.gender, relationship: r.relationship },
     guardian: r.relationship === 'self' ? null : { relationship: r.relationship, name: r.contact_full_name, accountUserId: r.user_id },
     contact: { fullName: r.contact_full_name, email: r.contact_email, phone: r.contact_phone },
@@ -143,7 +145,7 @@ export async function adminRegistrationDetail(deps: Deps, id: string) {
     consents: consents.rows.map((x) => ({ type: x.doc_type, version: x.version, title: x.title, locale: x.locale, provisional: x.status !== 'approved', acceptedAt: iso(x.accepted_at) })),
     statusHistory: history.rows.map((x) => ({ from: x.from_status, to: x.to_status, actorRole: x.actor_role, reason: x.reason, at: iso(x.created_at) })),
     branchTransfers: transfers.rows.map((x) => ({
-      from: { code: x.from_code, nameEn: x.from_en, nameAr: x.from_ar }, to: { code: x.to_code, nameEn: x.to_en, nameAr: x.to_ar },
+      from: x.from_code ? { code: x.from_code, nameEn: x.from_en, nameAr: x.from_ar } : null, to: { code: x.to_code, nameEn: x.to_en, nameAr: x.to_ar },
       reason: x.reason, actorRole: x.actor_role, actorEmail: x.actor_email, at: iso(x.created_at),
     })),
     qr: {
@@ -235,7 +237,7 @@ export function adminRegistrationRoutes(deps: Deps) {
               patient_birth_text(p.date_of_birth, p.birth_year, p.birth_month, p.dob_precision) AS dob, b.id AS b_id, b.code AS b_code, b.name_en AS b_name_en, b.name_ar AS b_name_ar,
               b.city_en AS b_city_en, b.city_ar AS b_city_ar,
               (SELECT q.status FROM customer_qr_tokens q WHERE q.registration_id = r.id ORDER BY (q.status = 'active') DESC, q.created_at DESC LIMIT 1) AS qr_status
-         FROM registrations r JOIN patients p ON p.id = r.patient_id JOIN users u ON u.id = r.account_user_id JOIN collection_branches b ON b.id = r.branch_id
+         FROM registrations r JOIN patients p ON p.id = r.patient_id JOIN users u ON u.id = r.account_user_id LEFT JOIN collection_branches b ON b.id = r.branch_id
         ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
         ORDER BY r.created_at DESC, r.id DESC LIMIT $${params.length}`,
       params,
@@ -253,7 +255,7 @@ export function adminRegistrationRoutes(deps: Deps) {
       items: page.map((x) => ({
         id: x.id, trackingId: x.tracking_id, status: x.status, createdAt: iso(x.created_at), qrStatus: x.qr_status ?? 'none',
         patient: { firstName: x.first_name, lastName: x.last_name, gender: x.gender, relationship: x.relationship, age: age(x.dob) },
-        contactName: x.contact_full_name, branch: branchOut(x, 'b_'),
+        contactName: x.contact_full_name, branch: x.b_id ? branchOut(x, 'b_') : null,
       })),
       nextCursor: rows.length > q.limit ? encodeCursor(page.at(-1)!.created_at, page.at(-1)!.id) : null,
     });
@@ -338,6 +340,9 @@ export function adminRegistrationRoutes(deps: Deps) {
       const target = (await tx.query<{ id: string; name_en: string; name_ar: string; city_en: string; city_ar: string; address_en: string; address_ar: string }>(
         'SELECT id, name_en, name_ar, city_en, city_ar, address_en, address_ar FROM collection_branches WHERE id = $1 AND active FOR SHARE', [body.branchId])).rows[0];
       if (!target) throw new AppError(422, 'BRANCH_INACTIVE', 'Choose an active collection branch.');
+      // 7 Dec 2026: an order without a branch (home visit, courier home kit) gets its FIRST branch here: an internal
+      // assignment, not a change for the customer, so no e-mail.
+      const firstAssignment = reg.branch_id === null;
       await tx.query('UPDATE registrations SET branch_id = $2 WHERE id = $1', [id, body.branchId]);
       // K2: a kit linked at the old branch stays there (back in its stock); the new branch links its own kit.
       await releaseOrderKit(tx, id, s.userId, meta.actorRole, `branch transfer: ${body.reason}`);
@@ -345,7 +350,8 @@ export function adminRegistrationRoutes(deps: Deps) {
         `INSERT INTO registration_branch_transfers (registration_id, from_branch_id, to_branch_id, reason, transferred_by, actor_role) VALUES ($1, $2, $3, $4, $5, $6)`,
         [id, reg.branch_id, body.branchId, body.reason, s.userId, meta.actorRole]);
       const sessionsClosed = await closeOpenSessions(tx, id);
-      if (body.notifyCustomer) {
+      const notify = body.notifyCustomer && !firstAssignment;
+      if (notify) {
         const ar = reg.locale === 'ar';
         await enqueueEmail(tx, deps, {
           kind: 'registration_branch_changed', locale: reg.locale, to: reg.email, userId: reg.account_user_id, registrationId: id,
@@ -357,13 +363,13 @@ export function adminRegistrationRoutes(deps: Deps) {
         });
       }
       await audit(tx, {
-        ...meta, action: 'registration.branch_transferred', outcome: 'success', targetType: 'registration', targetId: id,
-        metadata: { fromBranchId: reg.branch_id, toBranchId: body.branchId, reason: body.reason, sessionsClosed, notified: body.notifyCustomer },
+        ...meta, action: firstAssignment ? 'registration.branch_assigned' : 'registration.branch_transferred', outcome: 'success', targetType: 'registration', targetId: id,
+        metadata: { fromBranchId: reg.branch_id, toBranchId: body.branchId, reason: body.reason, sessionsClosed, notified: notify, collectionMethod: reg.collection_method },
       });
-      return { trackingId: reg.tracking_id, sessionsClosed };
+      return { trackingId: reg.tracking_id, sessionsClosed, firstAssignment };
     });
     void kickOutbox(deps);
-    return c.json({ status: 'transferred', ...result, registration: await adminRegistrationDetail(deps, id) });
+    return c.json({ status: result.firstAssignment ? 'assigned' : 'transferred', trackingId: result.trackingId, sessionsClosed: result.sessionsClosed, registration: await adminRegistrationDetail(deps, id) });
   });
 
   // ---- Cancellation (before collection; tracking ID is never reused) -----------------------
@@ -459,7 +465,7 @@ export function adminRegistrationRoutes(deps: Deps) {
     const u = rows[0]!;
     const regs = await db.query(
       `SELECT r.id, r.tracking_id, r.status, r.created_at, p.first_name, p.last_name, p.relationship, b.code, b.name_en, b.name_ar
-         FROM registrations r JOIN patients p ON p.id = r.patient_id JOIN collection_branches b ON b.id = r.branch_id
+         FROM registrations r JOIN patients p ON p.id = r.patient_id LEFT JOIN collection_branches b ON b.id = r.branch_id
         WHERE r.account_user_id = $1 ORDER BY r.created_at DESC LIMIT 200`, [userId]);
     return {
       id: u.id, customerId: u.customer_code ?? null, email: u.email, fullName: u.full_name, phone: u.phone, locale: u.locale, status: u.status, statusReason: u.status_reason,
@@ -468,7 +474,7 @@ export function adminRegistrationRoutes(deps: Deps) {
       lastLoginAt: iso(u.last_login_at), createdAt: iso(u.created_at), adultConfirmedAt: iso(u.adult_confirmed_at), activeSessions: Number(u.active_sessions),
       registrations: regs.rows.map((x) => ({
         id: x.id, trackingId: x.tracking_id, status: x.status, createdAt: iso(x.created_at),
-        patient: { firstName: x.first_name, lastName: x.last_name, relationship: x.relationship }, branch: { code: x.code, nameEn: x.name_en, nameAr: x.name_ar },
+        patient: { firstName: x.first_name, lastName: x.last_name, relationship: x.relationship }, branch: x.code ? { code: x.code, nameEn: x.name_en, nameAr: x.name_ar } : null,
       })),
     };
   };

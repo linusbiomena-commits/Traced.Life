@@ -512,7 +512,16 @@ async function main() {
     ok('M4 home visit requested; coordinator sees minimum contact data', mine?.visit?.status === 'requested' && mine?.contact?.mobile === '+966551234567' && !/12286|"O1"/.test(JSON.stringify(mine)));
     ok('M4 coordinator sees the home location (7 Dec 2026)', mine?.homeLocation?.source === 'device' && mine?.homeLocation?.latitude === 24.711667);
     ok('M4 ordinary collection staff cannot list home-visit contacts', (await staff.c.get('/staff/home-visits')).status === 403);
+    // 7 Dec 2026: registered WITHOUT a branch; the coordinator assigns one of their Wareed branches explicitly.
+    const hvId = hv.body?.registration?.id;
+    ok('HV home visit registered without a branch (Tracking ID issued)', hv.status === 201 && mine?.branchId === null && /^TRC-SA-/.test(hv.body?.registration?.trackingId ?? ''), `${hv.status} ${mine?.branchId}`);
     const when = new Date(Date.now() + 86_400_000).toISOString();
+    ok('HV scheduling refused until a branch is assigned', (await coordinator.c.post(`/staff/home-visits/${hvId}/events`, { status: 'scheduled', appointmentAt: when })).body?.error?.code === 'BRANCH_NOT_ASSIGNED');
+    ok('HV collection staff cannot assign a branch', (await staff.c.post(`/staff/home-visits/${hvId}/branch`, { branchId: '00000000-0000-4000-8000-000000000000' })).status === 403);
+    const myBranches = (await coordinator.c.get('/staff/home-visits/branches')).body?.items ?? [];
+    const asg = myBranches[0] ? await coordinator.c.post(`/staff/home-visits/${hvId}/branch`, { branchId: myBranches[0].id }) : null;
+    ok('HV coordinator assigns one of their Wareed branches', asg?.status === 200 && asg.body?.branchCode === myBranches[0]?.code, `${asg?.status} ${asg?.body?.error?.code ?? ''}`);
+    ok('HV the customer still sees no branch for the home visit', (await cust.get(`/me/registrations/${hvId}`)).body?.registration?.branch === null);
     ok('M4 coordinator schedules the visit', (await coordinator.c.post(`/staff/home-visits/${hv.body?.registration?.id}/events`, { status: 'scheduled', appointmentAt: when })).body?.visit?.appointmentAt === when);
     // Digital Part D: an optional choice is withdrawn at once; the request is queued for the DPO.
     const dr = await cust.post('/me/data-rights', { registrationId: hv.body?.registration?.id, requesterRole: 'guardian', requests: ['stop_news_offers', 'copy'], replyChannel: 'account_email', signatureName: 'Preview Parent', confirm: true });

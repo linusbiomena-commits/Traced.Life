@@ -38,11 +38,11 @@ export async function kitDetails(db: Queryable, session: SessionInfo, kitId: str
   for (const regId of regIds) {
     const r = (await db.query<{ tracking_id: string; status: string; product: string; created_at: Date; collection_method: string; customer_code: string | null; relationship: string;
       first_name: string; last_name: string; dob: string; gender: string; contact_full_name: string; contact_phone: string | null; contact_email: string | null; partner_code: string | null; partner_en: string | null;
-      branch_code: string; branch_en: string }>(
+      branch_code: string | null; branch_en: string | null }>(
       `SELECT r.tracking_id, r.status, r.product, r.created_at, r.collection_method, u.customer_code, p.relationship, p.first_name, p.last_name, p.gender,
               patient_birth_text(p.date_of_birth, p.birth_year, p.birth_month, p.dob_precision) AS dob,
               r.contact_full_name, r.contact_phone, r.contact_email, pt.code AS partner_code, pt.name_en AS partner_en, b.code AS branch_code, b.name_en AS branch_en
-         FROM registrations r JOIN users u ON u.id = r.account_user_id JOIN patients p ON p.id = r.patient_id JOIN collection_branches b ON b.id = r.branch_id
+         FROM registrations r JOIN users u ON u.id = r.account_user_id JOIN patients p ON p.id = r.patient_id LEFT JOIN collection_branches b ON b.id = r.branch_id
          LEFT JOIN partners pt ON pt.id = b.partner_id WHERE r.id = $1`, [regId])).rows[0];
     if (!r) continue;
     const ind = await staffOrderIndicators(db, regId, null); // identifiers + completion indicators only (no choices or answers)
@@ -55,7 +55,7 @@ export async function kitDetails(db: Queryable, session: SessionInfo, kitId: str
       registrationId: regId,
       identifiers: { kitId: kitCode, customerId: r.customer_code, orderId: r.tracking_id, partnerId: ind.identifiers.partnerRef, lisId: ind.identifiers.lisId },
       product: r.product, orderStatus: r.status, orderedAt: iso(r.created_at), collectionMethod: r.collection_method,
-      partner: r.partner_code ? { code: r.partner_code, name: r.partner_en } : null, branch: { code: r.branch_code, name: r.branch_en },
+      partner: r.partner_code ? { code: r.partner_code, name: r.partner_en } : null, branch: r.branch_code ? { code: r.branch_code, name: r.branch_en } : null,
       link: link ? { assignedAt: iso(link.assigned_at), assignedBy: link.assigned_by, releasedAt: iso(link.released_at), releaseReason: link.release_reason, replacesEarlierLink: Boolean(link.replaces_assignment_id) } : null,
       patient: {
         relationship: r.relationship, initials: patientInitials(r.first_name, r.last_name), gender: r.gender, age: a ? { years: a.years, ...(a.approximate ? { approximate: true } : {}) } : null,

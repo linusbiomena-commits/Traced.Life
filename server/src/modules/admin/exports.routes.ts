@@ -83,7 +83,7 @@ export function adminExportRoutes(deps: Deps) {
       `SELECT r.tracking_id, to_char(r.created_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD') AS registered, r.status, b.code AS branch,
               (SELECT k.kit_code FROM samples s JOIN kits k ON k.id = s.kit_ref WHERE s.registration_id = r.id ORDER BY s.collected_at DESC, s.id DESC LIMIT 1) AS kit_id
               ${piiSql.map((x, i) => `, ${x} AS f${i}`).join('')}
-         FROM registrations r JOIN patients p ON p.id = r.patient_id JOIN collection_branches b ON b.id = r.branch_id
+         FROM registrations r JOIN patients p ON p.id = r.patient_id LEFT JOIN collection_branches b ON b.id = r.branch_id
         WHERE ${where}
         ORDER BY r.created_at, r.id`, params);
     const header = ['tracking_id', 'registered_date_riyadh', 'status', 'branch_code', 'current_kit_id', ...fields.flatMap((f) => PII_FIELDS[f].header)];

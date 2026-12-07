@@ -79,6 +79,8 @@ describe('K2: kits are released when an order can no longer use them', () => {
     const res = await register(cust.c, { ...ADULT, collectionMethod: 'home_kit', homeKitHandover: 'aramex' });
     const reg = res.body.registration as { id: string };
     const [kit] = await receivedKits(t, admin.c, staffRuh.c, branch['DEV-RUH-01']!, 1);
+    // 7 Dec 2026: a courier-returned home kit gets its receiving branch from an administrator first.
+    expect((await admin.c.post(`/admin/registrations/${reg.id}/transfer`, { branchId: branch['DEV-RUH-01'], reason: 'Receiving branch (synthetic)', notifyCustomer: false })).status).toBe(200);
     expect((await admin.c.post(`/admin/home-kits/${reg.id}/assign`, { code: kit!.qr })).status).toBe(200);
     expect((await admin.c.post(`/admin/home-kits/${reg.id}/events`, { status: 'kit_prepared' })).status).toBe(200);
     expect((await admin.c.post(`/admin/home-kits/${reg.id}/events`, { status: 'kit_dispatched', courier: 'dhl', trackingNumber: 'K2-DHL-1' })).status).toBe(200);

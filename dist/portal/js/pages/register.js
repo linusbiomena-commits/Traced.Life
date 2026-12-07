@@ -254,6 +254,16 @@ export default async function render({ app, session }) {
     shell(title('contact'), f);
   }
 
+  /**
+   * 7 Dec 2026 (owner correction): a branch is chosen only where the customer goes to one: a Wareed branch collection or
+   * a home kit handed in at a branch. A Wareed home visit (and a home kit returned by DHL/Aramex) has no branch field and
+   * no branch validation; Wareed assigns the branch internally after registration. The server applies the same rule.
+   */
+  const branchRequired = (m, handover) => m === 'wareed_branch' || (m === 'home_kit' && handover === 'wareed_dropoff');
+  const collectionDone = () => Boolean(state.collectionMethod)
+    && (!branchRequired(state.collectionMethod, state.homeKitHandover) || Boolean(state.branchId))
+    && (state.collectionMethod !== 'wareed_home' || Boolean(state.homeLocation));
+
   // ---- Step 4: collection ------------------------------------------------------------------
   function step4() {
     const summary = h('div');
@@ -281,12 +291,18 @@ export default async function render({ app, session }) {
     const loc = homeLocationBox(state.homeLocation);
     const locationBox = h('div', { class: 'p-mt-m', hidden: method.value !== 'wareed_home' }, loc.wrap);
     const methodNote = h('div', { class: 'p-mt-s' });
+    const branchHint = h('p', { class: 'p-hint' }, t('reg.branchHint'));
+    const branchBox = h('div', { class: 'p-mt-m', 'data-branch-section': '' }, branchHint, h('div', { class: 'p-mt-s' }, branch.wrap));
     const drawNote = (v) => {
       handoverBox.hidden = v !== 'home_kit';
       locationBox.hidden = v !== 'wareed_home';
+      // The branch section is shown (and required) only where the customer goes to a branch; hidden fields never block.
+      branchBox.hidden = !branchRequired(v, handover.value);
+      mount(branchHint, t(v === 'home_kit' ? 'reg.branchHintDropoff' : 'reg.branchHint'));
       mount(methodNote, v && v !== 'wareed_branch' ? alertBox('info', null, t(`orders.method.${v}Note`)) : null);
     };
     method.onChange((v) => { method.clearError(); drawNote(v); });
+    handover.onChange(() => { handover.clearError(); drawNote(method.value); });
     drawNote(method.value);
     const { row } = nav();
     const f = form([
@@ -297,7 +313,7 @@ export default async function render({ app, session }) {
         h('dt', {}, t('reg.country')), h('dd', {}, t('reg.countryValue'))),
       h('div', { class: 'p-mt-m' }, method.wrap), methodNote, handoverBox, locationBox,
       minor ? h('p', { class: 'p-hint p-mt-s' }, t('orders.noHomeKitMinor')) : null,
-      h('div', { class: 'p-mt-m' }, h('p', { class: 'p-hint' }, t('reg.branchHint')), h('div', { class: 'p-mt-s' }, branch.wrap)),
+      branchBox,
       row,
     ], () => {
       const m = method.value;
@@ -305,12 +321,13 @@ export default async function render({ app, session }) {
         [method, m ? (m === 'wareed_home' && !state.contact.phone ? t('orders.v.homeMobile') : null) : t('v.requiredChoice')],
         ...(m === 'home_kit' ? [[handover, handover.value ? null : t('v.requiredChoice')]] : []),
         ...(m === 'wareed_home' ? [[loc, loc.problem()]] : []),
-        [branch, branch.value ? null : t('v.branch')],
+        ...(branchRequired(m, handover.value) ? [[branch, branch.value ? null : t('v.branch')]] : []),
       ])) return;
       state.collectionMethod = m;
       state.homeKitHandover = m === 'home_kit' ? handover.value : null;
       state.homeLocation = m === 'wareed_home' ? loc.value() : null;
-      state.branchId = branch.value;
+      // A branch picked before switching to a home visit is dropped: it never decides the assignment.
+      state.branchId = branchRequired(m, state.homeKitHandover) ? branch.value : null;
       show('consent');
     });
     shell(title('collection'), f);
@@ -610,7 +627,9 @@ export default async function render({ app, session }) {
         [t('orders.method'), t(`orders.method.${state.collectionMethod}`) + (state.homeKitHandover ? ` · ${t(`orders.handover.${state.homeKitHandover}`)}` : '')],
         ...(state.collectionMethod === 'wareed_home' && state.homeLocation ? [[t('loc.title'),
           [state.homeLocation.latitude != null ? t('loc.summaryDevice') : t('loc.summaryLink'), state.homeLocation.directions].filter(Boolean).join(' · ')]] : []),
-        [t('reg.branch'), dirBranch ? h('span', {}, h('span', { dir: 'rtl', lang: 'ar' }, dirBranch.nameAr), ' · ', t('reg.dir.previewBadge')) : branch ? branchName(branch) : ''],
+        ...(branchRequired(state.collectionMethod, state.homeKitHandover)
+          ? [[t('reg.branch'), dirBranch ? h('span', {}, h('span', { dir: 'rtl', lang: 'ar' }, dirBranch.nameAr), ' · ', t('reg.dir.previewBadge')) : branch ? branchName(branch) : '']]
+          : state.collectionMethod === 'wareed_home' ? [[t('orders.homeVisitNext'), t('orders.method.wareed_homeNote')]] : []),
       ]),
       block(title('consent'), 'consent', pack && state.pack ? [[t('pack.statusLabel'), t('pack.status.signed')], ...packReviewRows(config.consentPack, state.pack)]
         : pack ? [[t('pack.statusLabel'), t('pack.status.notSigned')]] : neededDocs().map((d) => [d.title, t('reg.accepted')])),
@@ -638,7 +657,7 @@ export default async function render({ app, session }) {
         relationship: state.relationship,
         patient: state.patient,
         contact: { fullName: state.contact.fullName, phone: state.contact.phone || null },
-        branchId: state.branchId,
+        branchId: branchRequired(state.collectionMethod, state.homeKitHandover) ? state.branchId : null,
         ...(packMode() ? { consentDocumentIds: [], consentPack: state.pack } : { consentDocumentIds: [...state.accepted] }),
         collectionMethod: state.collectionMethod,
         homeKitHandover: state.collectionMethod === 'home_kit' ? state.homeKitHandover : null,
@@ -710,7 +729,7 @@ export default async function render({ app, session }) {
     const order = PACK_STEPS.indexOf(d.step) >= 0 ? d.step : 'notice';
     // Resume at the saved step, but never past the first incomplete one.
     const firstGap = !state.noticeRead ? 'notice' : !state.relationship ? 'who' : !state.patient.firstName ? 'patient' : !state.contact.fullName ? 'contact'
-      : !state.branchId ? 'collection' : !state.pack ? 'consent' : !(state.q.sample && state.q.residence) ? 'questionnaire' : null;
+      : !collectionDone() ? 'collection' : !state.pack ? 'consent' : !(state.q.sample && state.q.residence) ? 'questionnaire' : null;
     show(firstGap && PACK_STEPS.indexOf(firstGap) < PACK_STEPS.indexOf(order) ? firstGap : order);
   }
 

@@ -51,7 +51,8 @@ const SELECT = `
     JOIN users u ON u.id = r.account_user_id
     JOIN patients p ON p.id = r.patient_id
     -- Phase 9 pilot: customers see the Wareed branch they chose (directory preview), not the synthetic test branch.
-    JOIN collection_branches b ON b.id = coalesce(r.preferred_branch_id, r.branch_id)`;
+    -- 7 Dec 2026: a home visit / courier-returned home kit may have no branch yet (assigned internally): LEFT JOIN.
+    LEFT JOIN collection_branches b ON b.id = coalesce(r.preferred_branch_id, r.branch_id)`;
 
 function age(dob: string) {
   const a = ageParts(dob, riyadhToday());
@@ -71,7 +72,10 @@ function summary(r: Row) {
     homeKitHandover: r.home_kit_handover,
     kitId: r.kit_code,
     patient: { firstName: r.first_name, lastName: r.last_name, relationship: r.relationship, gender: r.gender, age: age(r.date_of_birth) },
-    branch: { id: r.branch_id, nameEn: r.name_en, nameAr: r.name_ar, cityEn: r.city_en, cityAr: r.city_ar, ...(r.pilot_preview ? { pilotPreview: true, mapUrl: r.map_url } : {}) },
+    // A home visit never shows a branch to the customer (Wareed contacts them; the branch is internal). Null = none yet.
+    branch: r.branch_id && r.collection_method !== 'wareed_home'
+      ? { id: r.branch_id, nameEn: r.name_en, nameAr: r.name_ar, cityEn: r.city_en, cityAr: r.city_ar, ...(r.pilot_preview ? { pilotPreview: true, mapUrl: r.map_url } : {}) }
+      : null,
     qrCode: r.tracking_id && (r.status === 'awaiting_sample_collection' || r.status === 'registration_completed')
       ? { available: true, svgUrl: `/api/v1/me/registrations/${r.id}/qr.svg`, pngUrl: `/api/v1/me/registrations/${r.id}/qr.png` }
       : { available: false },
@@ -117,9 +121,10 @@ export async function getOwnRegistration(db: Queryable, userId: string, id: stri
        -- Phase 9 pilot: the customer sees the Wareed branch they chose, never the synthetic test branch.
        JOIN collection_branches b ON b.id = coalesce(rr.preferred_branch_id, s.branch_id)
       WHERE s.registration_id = $1 AND s.status <> 'rejected'`, [id]);
-  // Phase 5: an administrator may move the registration to another branch before collection.
+  // Phase 5: an administrator may move the registration to another branch before collection. The first internal
+  // assignment of a branch (home visit / courier home kit, from no branch) is not a change for the customer.
   const transfer = await db.query<{ created_at: Date }>(
-    'SELECT created_at FROM registration_branch_transfers WHERE registration_id = $1 ORDER BY id DESC LIMIT 1', [id]);
+    'SELECT created_at FROM registration_branch_transfers WHERE registration_id = $1 AND from_branch_id IS NOT NULL ORDER BY id DESC LIMIT 1', [id]);
   const base = summary(r);
   return {
     ...base,
@@ -128,7 +133,7 @@ export async function getOwnRegistration(db: Queryable, userId: string, id: stri
     collectionCountry: r.collection_country,
     patient: { ...base.patient, dateOfBirth: r.date_of_birth },
     contact: { fullName: r.contact_full_name, email: r.contact_email, phone: r.contact_phone },
-    branch: { ...base.branch, code: r.branch_code, addressEn: r.address_en, addressAr: r.address_ar },
+    branch: base.branch ? { ...base.branch, code: r.branch_code, addressEn: r.address_en, addressAr: r.address_ar } : null,
     consents: consents.rows.map((c) => ({ type: c.type, version: c.version, title: c.title, locale: c.locale, provisional: c.status !== 'approved', acceptedAt: c.accepted_at.toISOString() })),
     consentPack: pack.rows[0] ? { version: pack.rows[0].version } : null,
     statusHistory: history.rows.map((h) => ({ status: h.to_status, at: h.created_at.toISOString() })),
@@ -142,7 +147,7 @@ export async function getOwnRegistration(db: Queryable, userId: string, id: stri
       ? { collectedAt: sample.rows[0].collected_at.toISOString(), branch: { nameEn: sample.rows[0].name_en, nameAr: sample.rows[0].name_ar, cityEn: sample.rows[0].city_en, cityAr: sample.rows[0].city_ar } }
       : null,
     canResendEmail: active && Boolean(qr.rows[0]),
-    branchChangedAt: transfer.rows[0]?.created_at.toISOString() ?? null,
+    branchChangedAt: base.branch ? transfer.rows[0]?.created_at.toISOString() ?? null : null,
     // Phase 6: simplified custody timeline (dates only; no staff, courier, remarks or internal codes).
     timeline: await customerTimeline(db, id, r.created_at),
   };
