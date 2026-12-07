@@ -56,6 +56,8 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**7 Dec ~21:15 Riyadh: owner's production Super Administrator invited** (owner authorisation in chat, exact address given; only this account): `vm_74 fd9e0f3 invite <owner address> super_admin en` → account created in `traced`, setup e-mail sent (link valid 72 h, `/traced/admin/accept-invite/`). The owner will create all other staff accounts in the Admin Console. Also found (read-only `vm_75 accounts`): one fresh customer sign-up through the website at 20:59 (Gmail address; legitimate, left untouched; no IDs consumed: counters still 0). `vm_75 clamav-stop` (owner-authorised): pilot virus scanner `traced-clamav` stopped and disabled after checks (production has no scanner/report settings; reports off); image and signature DB kept. Containers now: traced-api, traced-caddy, traced-postgres.
+
 **7 Dec ~20:50 Riyadh (Account 2): PRODUCTION TRANSITION DONE (owner instruction). www.tracedmena.life and every portal now use the production API on the clean database `traced`; the access password stays on until the owner's go-live approval.**
 
 - Backups first: `vm_22` (`traced_preview-20261207T171717Z`), `vm_05` (`traced-20261207T172057Z`, restore PASS).
