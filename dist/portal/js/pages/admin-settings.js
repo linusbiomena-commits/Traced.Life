@@ -7,10 +7,13 @@ import { rememberLanguage, signOut } from '../core/app.js';
 import { alertBox, errorMessage, field, newPasswordProblem, pageHeading, passwordField, setBusy, validate } from '../core/ui.js';
 import { roleLabel } from './admin-common.js';
 import { securityCard } from './security-card.js';
+import { registrationSettingCard } from './registration-setting-card.js';
 
 // Administrator account settings: name, language, password, two-step status, sign out.
 export default async function render({ app, session }) {
   const profile = await api('GET', '/me/profile');
+  // Super Administrators: the Customer Registration setting (migration 0037).
+  const regCard = session.permissions?.includes('registration.control') ? await registrationSettingCard(session) : null;
   const name = field({ label: t('field.fullName'), name: 'name', autocomplete: 'name', value: profile.profile?.fullName || '', required: false, maxlength: 200 });
   const langId = nextId('lang');
   const language = h('select', { class: 'p-select', id: langId },
@@ -74,6 +77,7 @@ export default async function render({ app, session }) {
           h('dt', {}, t('admin.col.roles')), h('dd', {}, session.roles.map(roleLabel).join(', ')))),
       h('section', { class: 'p-card', 'aria-labelledby': 'prof' }, h('h2', { class: 'p-h2', id: 'prof' }, t('settings.profile')), h('div', { class: 'p-mt-m' }, prof)),
       h('section', { class: 'p-card', 'aria-labelledby': 'pw' }, h('h2', { class: 'p-h2', id: 'pw' }, t('settings.changePassword')), h('p', { class: 'p-muted p-mt-s' }, t('admin.settings.passwordNote')), h('div', { class: 'p-mt-m' }, pw)),
+      regCard,
       securityCard(session),
       h('section', { class: 'p-card', 'aria-labelledby': 'so' }, h('h2', { class: 'p-h2', id: 'so' }, t('settings.signOutTitle')),
         h('div', { class: 'p-actions' }, h('button', { type: 'button', class: 'p-btn p-btn--ghost', onclick: signOut }, t('nav.signOut')))))));

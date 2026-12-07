@@ -29,7 +29,10 @@ export default async function render({ app, session }) {
     // Package 2C: people registered before on this account, to pick the right patient or dependent.
     try { savedPeople = (await api('GET', '/me/patients')).items || []; } catch { savedPeople = []; }
   } catch (err) {
-    mount(app, h('div', { class: 'p-medium' }, h('h1', { class: 'p-h1' }, t('reg.title')), alertBox('error', errorMessage(err))));
+    // Registration closed by a Super Administrator, or not yet available: information, not an error of the customer.
+    const notice = err instanceof ApiError && (err.code === 'REGISTRATION_CLOSED' || err.code === 'CONSENT_NOT_CONFIGURED');
+    mount(app, h('div', { class: 'p-medium' }, h('h1', { class: 'p-h1' }, t('reg.title')), alertBox(notice ? 'info' : 'error', errorMessage(err)),
+      notice ? h('p', { class: 'p-mt-m' }, h('a', { href: pageUrl('registrations') }, t('regset.myRegistrations'))) : null));
     return;
   }
   const directoryMode = config.branchMode === 'directory_preview' && Array.isArray(config.directory) && config.directory.length > 0;

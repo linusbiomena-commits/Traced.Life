@@ -22,6 +22,7 @@ import { adminReviewRoutes, meReportRoutes, staffReportRoutes } from './modules/
 import { adminIdentifierRoutes, labIdentifierRoutes, staffIdentifierRoutes } from './modules/identifiers/identifiers.routes.ts';
 import { adminKitRoutes, staffKitRoutes } from './modules/identifiers/kits.routes.ts';
 import { CHUNK_BODY_LIMIT } from './modules/reports/reports.service.ts';
+import { adminSettingsRoutes } from './modules/settings/customer-registration.ts';
 
 export const errorHandler: ErrorHandler<AppEnv> = (err, c) => {
   const requestId = c.get('requestId');
@@ -101,6 +102,7 @@ export function createApi(deps: Deps): Hono<AppEnv> {
   api.route('/admin', adminReviewRoutes(deps));
   api.route('/me', meReportRoutes(deps));
   api.route('/staff', staffReportRoutes(deps));
+  api.route('/admin', adminSettingsRoutes(deps)); // migration 0037: Customer Registration setting
   api.route('/internal', internalRoutes(deps));
 
   api.onError(errorHandler);

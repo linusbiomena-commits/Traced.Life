@@ -80,6 +80,8 @@ export const PERMISSIONS = [
   'mena.receive',
   'mena.ship',
   'mena.pickup', // D16 (migration 0026): physical pickup at partner branches
+  // Migration 0037: Customer Registration setting (open / close new customer registrations).
+  'registration.control',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -100,7 +102,7 @@ export const ROLE_PERMISSIONS: Record<RoleKey, Permission[]> = {
   partner_report_viewer: ['report.partner_view'],
   partner_report_downloader: ['report.partner_view', 'report.partner_download'],
   admin: [...ADMIN_COMMON, 'report.view_status', 'report.manage', 'kit.manage', 'org.manage', 'questionnaire.read_sample', 'questionnaire.read_lifestyle', 'consent.withdraw_record', 'payment.record', 'home_visit.manage', 'home_kit.manage', 'data_rights.manage', 'mena.view'],
-  super_admin: [...ADMIN_COMMON, 'report.export_pii', 'admin.manage', 'form.approve', 'consent.manage', 'report.view_status', 'report.manage', 'report.correct', 'kit.manage', 'org.manage', 'questionnaire.read_sample', 'questionnaire.read_lifestyle', 'consent.withdraw_record', 'payment.record', 'home_visit.manage', 'home_kit.manage', 'data_rights.manage', 'mena.view'],
+  super_admin: [...ADMIN_COMMON, 'report.export_pii', 'admin.manage', 'form.approve', 'consent.manage', 'report.view_status', 'report.manage', 'report.correct', 'kit.manage', 'org.manage', 'questionnaire.read_sample', 'questionnaire.read_lifestyle', 'consent.withdraw_record', 'payment.record', 'home_visit.manage', 'home_kit.manage', 'data_rights.manage', 'mena.view', 'registration.control'],
   auditor: ['audit.read', 'stats.read', 'report.export'],
   mena_inventory: ['mena.view', 'mena.pickup', 'mena.receive', 'mena.ship'],
 };

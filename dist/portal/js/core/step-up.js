@@ -7,7 +7,7 @@ import { api } from './api.js';
 import { h } from './dom.js';
 import { t } from './i18n.js';
 
-/** @param action one of report.release, report.review_revoke, report.revoke, report.exported_pii, staff.mfa_reset */
+/** @param action one of report.release, report.review_revoke, report.revoke, report.exported_pii, staff.mfa_reset, settings.customer_registration */
 export function stepUp(session, action) {
   const enrolled = Boolean(session?.mfa?.enrolled);
   const input = enrolled

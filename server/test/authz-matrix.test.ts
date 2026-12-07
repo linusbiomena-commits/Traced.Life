@@ -51,7 +51,7 @@ const ALLOWED: Record<string, (route: string) => boolean> = {
   partner_report_viewer: (r) => PUBLIC.includes(r) || SELF.includes(r) || / \/staff\/reports/.test(r),
 };
 // Admin-area routes an ordinary admin must NOT reach (super-admin only).
-const SUPER_ONLY = ['POST /admin/exports/personal-data', 'POST /admin/lab-reports/:id/revoke', 'POST /admin/staff/:id/mfa-reset', 'POST /admin/audit-integrity/checkpoint'];
+const SUPER_ONLY = ['POST /admin/exports/personal-data', 'POST /admin/lab-reports/:id/revoke', 'POST /admin/staff/:id/mfa-reset', 'POST /admin/audit-integrity/checkpoint', 'GET /admin/settings/customer-registration', 'PUT /admin/settings/customer-registration'];
 const SKIP = new Set(['POST /auth/sign-out', 'POST /internal/outbox/run', 'POST /internal/audit/checkpoint', 'POST /pilot/attempt']);
 
 describe('authorization sweep over every API route', () => {

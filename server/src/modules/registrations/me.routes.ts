@@ -21,6 +21,7 @@ import { withTx } from '../../db/pool.ts';
 import { getOwnRegistration, listActiveBranches, listOwnRegistrations } from './registrations.repo.ts';
 import { correctPatientForRegistration, createRegistration } from './registrations.service.ts';
 import { AGE_OF_MAJORITY, isValidName, MIN_DATE_OF_BIRTH, normaliseName, normaliseSaudiMobile, riyadhToday } from './rules.ts';
+import { assertCustomerRegistrationOpen } from '../settings/customer-registration.ts';
 
 const name = (max: number) =>
   z.string().max(max * 2).transform(normaliseName).refine((v) => isValidName(v, max), { message: 'INVALID_NAME' });
@@ -121,6 +122,7 @@ export function meRoutes(deps: Deps) {
   const canRead = [requireVerifiedEmail, requirePermission(deps, 'registration.read_own')] as const;
 
   r.get('/registration-form', ...canCreate, async (c) => {
+    await assertCustomerRegistrationOpen(db); // Customer Registration setting (migration 0037)
     const { locale } = check(z.strictObject({ locale: z.enum(['en', 'ar']).default('en') }), c.req.query());
     const s = c.get('session')!;
     const [branches, documents, profile] = await Promise.all([
@@ -165,6 +167,7 @@ export function meRoutes(deps: Deps) {
     if (!z.uuid().safeParse(key).success) {
       throw new AppError(400, 'IDEMPOTENCY_KEY_REQUIRED', 'Missing or invalid Idempotency-Key header.');
     }
+    await assertCustomerRegistrationOpen(db); // Customer Registration setting (migration 0037)
     const body = await parseBody(c, registrationBody);
     await enforceRateLimit(db, { key: `registration:user:${s.userId}`, limit: 20, windowSeconds: 3600 });
     const result = await createRegistration(deps, { userId: s.userId, email: s.email, locale: s.locale }, key, body, actorFrom(c));

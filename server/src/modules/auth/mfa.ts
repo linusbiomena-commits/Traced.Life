@@ -90,7 +90,7 @@ export async function verifyFreshTotp(db: Queryable, deps: Deps, userId: string,
 /** How long a password confirmation (accounts without two-step) stays usable for one sensitive action. */
 export const REAUTH_WINDOW_SECONDS = 300;
 /** The sensitive actions a password confirmation can be given for (one per confirmation). */
-export const REAUTH_ACTIONS = ['report.release', 'report.review_revoke', 'report.revoke', 'report.exported_pii', 'staff.mfa_reset'] as const;
+export const REAUTH_ACTIONS = ['report.release', 'report.review_revoke', 'report.revoke', 'report.exported_pii', 'staff.mfa_reset', 'settings.customer_registration'] as const;
 export type ReauthAction = (typeof REAUTH_ACTIONS)[number];
 
 /**

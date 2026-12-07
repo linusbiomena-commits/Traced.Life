@@ -96,6 +96,8 @@ GRANT SELECT, INSERT ON report_review_events TO traced_app;
 --    removed role grants.
 GRANT SELECT, INSERT, UPDATE, DELETE ON rate_limits, mfa_recovery_codes TO traced_app;
 GRANT SELECT, INSERT, DELETE ON user_roles TO traced_app;
+-- Migration 0037: Customer Registration setting (one row per setting; read and changed, never inserted or deleted).
+GRANT SELECT, UPDATE ON platform_settings TO traced_app;
 
 -- 4. Evidence and history: INSERT + SELECT only (no UPDATE, DELETE or TRUNCATE).
 GRANT SELECT, INSERT ON
