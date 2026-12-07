@@ -7,7 +7,8 @@ import { AppError } from '../../lib/errors.ts';
 import type { AuditMeta } from '../accounts/accounts.service.ts';
 import { audit } from '../audit/audit.service.ts';
 import { currentConsentDocuments } from '../consents/consents.service.ts';
-import { checkPackConsent, normaliseLifestyle, normaliseResidence, normaliseSample, recordPackConsent, saveAnswers, type ConsentPackInput, type LifestyleAnswers, type PackVersion, type SampleAnswers } from '../consents/pack.ts';
+import { hasResidence } from '../../content/consent-pack/index.ts';
+import { activePackSource, checkPackConsent, normaliseLifestyle, normaliseResidence, normaliseSample, recordPackConsent, saveAnswers, type ConsentPackInput, type LifestyleAnswers, type PackVersion, type SampleAnswers } from '../consents/pack.ts';
 import { enqueueEmail } from '../mail/outbox.ts';
 import { issueCustomerQr } from '../qr/qr.service.ts';
 import { allocateTrackingId } from '../tracking/tracking.ts';
@@ -29,7 +30,8 @@ export type NewRegistration = {
   /** 7 Dec 2026: required for a Wareed home visit (device pin or map link), refused for other methods. */
   homeLocation?: HomeLocationInput | null;
   /** Milestone 4 correction: with the consent pack the Part C questionnaire is part of the order (lifestyle may be null = skipped). */
-  questionnaire?: { sample: SampleAnswers; residence: Parameters<typeof normaliseResidence>[0]; lifestyle: LifestyleAnswers | null };
+  /** residence: only when the served pack revision asks for it (the r2 draft); the approved v1.0 has no residence section. */
+  questionnaire?: { sample: SampleAnswers; residence?: Parameters<typeof normaliseResidence>[0] | null; lifestyle: LifestyleAnswers | null };
   saveToProfile: boolean;
 };
 
@@ -117,11 +119,14 @@ export async function createRegistration(
   const needsBranch = branchRequired(method, input.homeKitHandover);
   if (needsBranch && !input.branchId) throw invalid('VALIDATION_FAILED', 'Choose a collection branch.', { fields: [{ path: 'branchId', code: 'required' }] });
   // The required questionnaire is validated BEFORE anything is stored: a direct API call cannot bypass it.
-  let answers: { sample: SampleAnswers; residence: ReturnType<typeof normaliseResidence>; lifestyle: { answers: LifestyleAnswers; complete: boolean } | null } | null = null;
+  let answers: { sample: SampleAnswers; residence: ReturnType<typeof normaliseResidence> | null; lifestyle: { answers: LifestyleAnswers; complete: boolean } | null } | null = null;
   if (deps.config.consentPack) {
     if (!input.questionnaire) throw invalid('QUESTIONNAIRE_REQUIRED', 'Complete the required customer questionnaire before confirming the order.', { fields: [{ path: 'questionnaire', code: 'required' }] });
-    const residence = normaliseResidence(input.questionnaire.residence);
-    answers = { residence, sample: normaliseSample(input.questionnaire.sample, residence.country), lifestyle: input.questionnaire.lifestyle ? normaliseLifestyle(input.questionnaire.lifestyle) : null };
+    const askResidence = hasResidence(activePackSource(deps.config));
+    if (askResidence && !input.questionnaire.residence) throw invalid('QUESTIONNAIRE_REQUIRED', 'Complete the required customer questionnaire before confirming the order.', { fields: [{ path: 'questionnaire.residence', code: 'required' }] });
+    if (!askResidence && input.questionnaire.residence) throw invalid('VALIDATION_FAILED', 'This consent form has no residence section.', { fields: [{ path: 'questionnaire.residence', code: 'invalid' }] });
+    const residence = askResidence ? normaliseResidence(input.questionnaire.residence!) : null;
+    answers = { residence, sample: normaliseSample(input.questionnaire.sample, residence?.country ?? 'SA'), lifestyle: input.questionnaire.lifestyle ? normaliseLifestyle(input.questionnaire.lifestyle) : null };
   } else if (input.questionnaire) {
     throw invalid('INVALID_CONSENTS', 'The consent pack is not enabled.');
   }
@@ -145,12 +150,12 @@ export async function createRegistration(
     // assignment. Such orders start without a branch.
     const branch = needsBranch ? await resolveOrderBranch(tx, deps, input.branchId!, method === 'home_kit' ? 'dropoff' : 'collection') : null;
 
-    // Consent pack mode (pilot): C1-C4 + O1-O3 + declaration + e-signature replace the legacy documents (incl. the
+    // Consent pack mode (production: approved v1.0; pilot: PILOT_CONSENT_PACK): C1-C4 + O1-O3 + declaration + e-signature replace the legacy documents (incl. the
     // retired accuracy declaration). Otherwise the legacy approved/provisional documents apply unchanged.
     let pack: PackVersion | null = null;
     if (deps.config.consentPack) {
       if (input.consentDocumentIds.length) throw invalid('INVALID_CONSENTS', 'This form uses the consent pack.', { extra: input.consentDocumentIds.length });
-      pack = await checkPackConsent(tx, input.consentPack, { relationship: input.relationship, signerFullName: input.contact.fullName, patientAgeYears: age.years });
+      pack = await checkPackConsent(tx, deps.config, input.consentPack, { relationship: input.relationship, signerFullName: input.contact.fullName, patientAgeYears: age.years });
     } else {
       if (input.consentPack) throw invalid('INVALID_CONSENTS', 'The consent pack is not enabled.');
       await checkConsents(tx, deps, input);
@@ -198,7 +203,7 @@ export async function createRegistration(
       const reg = { id, patientId, packVersionId: pack.id };
       const by = { userId: owner.userId, role: 'customer' as const };
       await saveAnswers(tx, deps, reg, 'sample', answers!.sample, true, by);
-      await saveAnswers(tx, deps, reg, 'residence', answers!.residence, true, by);
+      if (answers!.residence) await saveAnswers(tx, deps, reg, 'residence', answers!.residence, true, by);
       if (answers!.lifestyle) await saveAnswers(tx, deps, reg, 'lifestyle', answers!.lifestyle.answers, answers!.lifestyle.complete, by);
       await tx.query('DELETE FROM order_drafts WHERE user_id = $1', [owner.userId]);
     }

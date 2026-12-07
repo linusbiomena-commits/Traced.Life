@@ -5,17 +5,21 @@
 //   * NO consent information of any kind (no status, count, choices, documents, signatures, guardian data), no full
 //     name, no birth date/month/year (age only), no contact data, no ID numbers. Explicit allowlist below.
 //   * A sample dispatched to a laboratory is visible only to operators assigned to that laboratory.
+//   * PRODUCTION (approved pack v1.0, 8 Dec 2026): only what consent C3 and Privacy Notice §5.1 allow to be sent —
+//     Kit ID, sex at birth, date of birth (shown as age), collection date, recent hair treatments, home postal code.
+//     No initials, no lifestyle answers (they stay in Saudi Arabia), no other identifiers or answers.
 import type { Deps } from '../../context.ts';
 import type { Queryable } from '../../db/pool.ts';
 import { AppError } from '../../lib/errors.ts';
-import { QUESTIONNAIRE, type T } from '../../content/consent-pack/lbm-trc-con-001-v1.0-r1.ts';
+import { QUESTIONNAIRE as V10_QUESTIONNAIRE, type T } from '../../content/consent-pack/lbm-trc-con-001-v1.0.ts';
+import { QUESTIONNAIRE as R2_QUESTIONNAIRE } from '../../content/consent-pack/lbm-trc-con-001-v1.0-r1.ts';
 import { readAnswers, residenceText, type LifestyleAnswers, type SampleAnswers } from '../consents/pack.ts';
 import { patientInitials } from '../identifiers/identifiers.service.ts';
 
 type Item = { key: string; question: T; answer: T | null; state: 'answered' | 'unanswered' | 'skipped' | 'not_applicable' | 'restricted' | 'pending' };
 const plain = (s: string): T => ({ en: s, ar: s });
-const S1 = QUESTIONNAIRE.section1;
-const q1 = (key: string) => S1.items.find((i) => i.key === key)!.text;
+/** C3 / §5.1 of the approved pack: section 1 items the laboratory may receive in production. */
+export const LAB_C3_ITEMS = ['kit_id', 'gender', 'date_of_birth', 'collection_date', 'postal_code', 'hair_treatments_4w'];
 
 /**
  * K1 (owner approval 1 Dec 2026): the laboratory may see or act on a sample ONLY when it is routed to one of the
@@ -35,14 +39,23 @@ export async function assertLabAccess(db: Queryable, userId: string, sample: { i
 export async function labQuestionnaireView(deps: Deps, sampleId: string) {
   const db = deps.db;
   const r = (await db.query<{ registration_id: string; tracking_id: string; customer_code: string | null; first_name: string; last_name: string; gender: string;
-    collected_at: Date; collection_area: string | null; collection_area_note: string | null; collection_mode: string; kit_code: string | null; partner_ref: string | null; pack: boolean }>(
+    collected_at: Date; collection_area: string | null; collection_area_note: string | null; collection_mode: string; kit_code: string | null; partner_ref: string | null; pack: boolean; pack_version: string | null }>(
     `SELECT s.registration_id, r.tracking_id, u.customer_code, p.first_name, p.last_name, p.gender, s.collected_at, s.collection_area, s.collection_area_note, s.collection_mode, k.kit_code,
             (SELECT o.external_ref FROM order_partner_refs o WHERE o.registration_id = r.id AND o.superseded_at IS NULL LIMIT 1) AS partner_ref,
-            EXISTS (SELECT 1 FROM questionnaire_answers qa WHERE qa.registration_id = r.id) OR EXISTS (SELECT 1 FROM order_consents oc WHERE oc.registration_id = r.id) AS pack
+            EXISTS (SELECT 1 FROM questionnaire_answers qa WHERE qa.registration_id = r.id) OR EXISTS (SELECT 1 FROM order_consents oc WHERE oc.registration_id = r.id) AS pack,
+            (SELECT v.version FROM order_consents oc JOIN consent_pack_versions v ON v.id = oc.pack_version_id WHERE oc.registration_id = r.id) AS pack_version
        FROM samples s JOIN registrations r ON r.id = s.registration_id JOIN users u ON u.id = r.account_user_id JOIN patients p ON p.id = r.patient_id
        LEFT JOIN kits k ON k.id = s.kit_ref WHERE s.id = $1`, [sampleId])).rows[0]!;
-  const ids = { kitId: r.kit_code, customerId: r.customer_code, orderId: r.tracking_id, partnerRef: r.partner_ref };
-  if (!r.pack) return { identifiers: ids, patientInitials: patientInitials(r.first_name, r.last_name), questionnaire: null };
+  const production = deps.config.env === 'production';
+  const ids = production
+    ? { kitId: r.kit_code, customerId: null, orderId: null, partnerRef: null }
+    : { kitId: r.kit_code, customerId: r.customer_code, orderId: r.tracking_id, partnerRef: r.partner_ref };
+  const initials = production ? null : patientInitials(r.first_name, r.last_name);
+  if (!r.pack) return { identifiers: ids, patientInitials: initials, questionnaire: null };
+  // Question wording of the revision this order was signed on (v1.0: "Sex at birth"; the r2 draft: "Gender").
+  const QUESTIONNAIRE = r.pack_version === '1.0' || !r.pack_version ? V10_QUESTIONNAIRE : R2_QUESTIONNAIRE;
+  const S1 = QUESTIONNAIRE.section1;
+  const q1 = (key: string) => S1.items.find((i) => i.key === key)!.text;
 
   const answers = await readAnswers(db, deps, r.registration_id, ['sample', 'lifestyle', 'residence']);
   const s = answers.sample?.answers as SampleAnswers | undefined;
@@ -60,7 +73,7 @@ export async function labQuestionnaireView(deps: Deps, sampleId: string) {
   };
   const genderText: Record<string, T> = { male: { en: 'Male', ar: 'ذكر' }, female: { en: 'Female', ar: 'أنثى' } };
   const collectedOn = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(r.collected_at);
-  const sectionA: Item[] = [
+  const sectionA: Item[] = ([
     { key: 'kit_id', question: q1('kit_id'), answer: r.kit_code ? plain(r.kit_code) : null, state: r.kit_code ? 'answered' : 'not_applicable' },
     { key: 'gender', question: q1('gender'), answer: genderText[r.gender] ?? null, state: genderText[r.gender] ? 'answered' : 'unanswered' },
     // Birth information is restricted for the laboratory: the age is shown in the sample view instead.
@@ -71,11 +84,17 @@ export async function labQuestionnaireView(deps: Deps, sampleId: string) {
     { key: 'hair_products_48h', question: q1('hair_products_48h'), answer: s ? opt('hair_products_48h', s.hairProducts48h) : null, state: s ? 'answered' : 'unanswered' },
     { key: 'collection_area', question: q1('collection_area'), answer: (() => { const a = opt('collection_area', r.collection_area ?? undefined); return a && r.collection_area_note ? { en: `${a.en} ${r.collection_area_note}`, ar: `${a.ar} ${r.collection_area_note}` } : a; })(),
       state: r.collection_area ? 'answered' : r.collection_mode === 'customer_declared' ? 'not_applicable' : 'unanswered' },
-  ];
+  ] as Item[]).map((i): Item => (production && !LAB_C3_ITEMS.includes(i.key) ? { ...i, answer: null, state: 'restricted' } : i));
+  if (production) {
+    return {
+      identifiers: ids, patientInitials: null,
+      questionnaire: { packVersion: r.pack_version, collectionMode: r.collection_mode, sectionA: { title: S1.title, items: sectionA }, residence: null, sectionB: null },
+    };
+  }
   // r2-2 (synthetic pilot only): country, region, city of residence; district restricted; never an exact address.
   const res = answers.residence?.answers;
   const rt = res ? residenceText(res, false) : null;
-  const R = QUESTIONNAIRE.residence;
+  const R = R2_QUESTIONNAIRE.residence;
   const residenceItems: Item[] = [
     { key: 'residence_country', question: R.fields.country, answer: rt ? { en: rt.country.en, ar: rt.country.ar } : null, state: rt ? 'answered' : 'unanswered' },
     { key: 'residence_region', question: R.fields.region, answer: rt?.region ?? null, state: rt?.region ? 'answered' : rt ? 'not_applicable' : 'unanswered' },
@@ -88,11 +107,11 @@ export async function labQuestionnaireView(deps: Deps, sampleId: string) {
     return { key: it.key, question: it.text, answer: v ? opt(it.key, v) : null, state: !life ? 'skipped' : v ? 'answered' : 'unanswered' };
   });
   return {
-    identifiers: ids, patientInitials: patientInitials(r.first_name, r.last_name),
+    identifiers: ids, patientInitials: initials,
     questionnaire: {
-      packVersion: '1.0-r1', collectionMode: r.collection_mode, // customer_declared = home self-collection, not staff-verified
+      packVersion: r.pack_version, collectionMode: r.collection_mode, // customer_declared = home self-collection, not staff-verified
       sectionA: { title: S1.title, items: sectionA },
-      residence: { title: R.title, items: residenceItems },
+      residence: rt ? { title: R.title, items: residenceItems } : null,
       sectionB: { title: QUESTIONNAIRE.section2.title, status: !life ? 'skipped' : answers.lifestyle!.complete ? 'completed' : 'partial', items: sectionB },
     },
   };

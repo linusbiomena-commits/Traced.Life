@@ -9,7 +9,7 @@ import { enforceRateLimit } from '../../middleware/rate-limit.ts';
 import { requirePermission, requireVerifiedEmail } from '../../middleware/rbac.ts';
 import { audit } from '../audit/audit.service.ts';
 import { patientInitials } from '../identifiers/identifiers.service.ts';
-import { PART_D } from '../../content/consent-pack/lbm-trc-con-001-v1.0-r1.ts';
+import { PART_D } from '../../content/consent-pack/lbm-trc-con-001-v1.0.ts'; // Part D is identical in every revision
 import { readHomeLocation } from '../registrations/home-location.ts';
 import {
   assignHomeKit, assignHomeVisitBranch, coordinatorBranches, customerOrderProgress, reassessHairProducts, homeKitState, homeVisitState, paymentStatus, receiveReturnedHomeKit, recordHomeKitAdmin, recordHomeKitCustomer,

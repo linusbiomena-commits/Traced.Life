@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { labQuestionnaireView } from '../src/modules/operations/lab-view.ts';
 import { toLab } from './helpers/mena.ts';
 import { ensurePartnerRef } from './helpers/kits.ts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -300,6 +301,18 @@ describe('laboratory: permanent Kit QR, questionnaire, no consent, lab isolation
     const raw = JSON.stringify(scan);
     expect(raw).not.toMatch(/consent|"C1"|"O1"|signature|mandatory|guardian|mother|Layla|Al-Harbi|Fatimah|@example|0551234567/i);
     expect(raw).not.toContain(yearsAgo(7, 40).slice(0, 7)); // no birth month/year
+    // Production (approved pack v1.0, C3 / §5.1): only Kit ID, sex at birth, date of birth (as age), collection date,
+    // hair treatments and postal code; no initials, no other identifiers, no lifestyle answers, no residence.
+    const prod = await labQuestionnaireView({ ...t.deps, config: { ...t.config, env: 'production' } }, scan.id);
+    expect(prod.identifiers).toEqual({ kitId: o.kit.kitId, customerId: null, orderId: null, partnerRef: null });
+    expect(prod.patientInitials).toBeNull();
+    expect(prod.questionnaire).toMatchObject({ residence: null, sectionB: null });
+    const PA = Object.fromEntries(prod.questionnaire!.sectionA.items.map((i) => [i.key, i]));
+    expect(PA.postal_code).toMatchObject({ answer: { en: '12286' }, state: 'answered' });
+    expect(PA.hair_treatments_4w!.answer!.en).toBe('Yes: Henna');
+    expect(PA.collection_area).toMatchObject({ answer: null, state: 'restricted' });
+    expect(PA.hair_products_48h).toMatchObject({ answer: null, state: 'restricted' });
+    expect(JSON.stringify(prod)).not.toMatch(/Riyadh|Kidney|L\. A\./);
     // Receipt, LIS ID, and the processing restriction after a withdrawal (operational message only).
     expect((await act(lab.c, '/lab', 'receive', 'dispatched', { condition: 'intact' })).status).toBe(200);
     expect((await lab.c.post(`/lab/samples/${scan.id}/lis-id`, { lisId: 'LIS-000123' })).status).toBeLessThan(300);

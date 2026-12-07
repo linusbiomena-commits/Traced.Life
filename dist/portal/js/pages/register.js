@@ -7,7 +7,7 @@ import {
 } from '../core/rules.js';
 import { alertBox, birthMonthField, choiceGroup, errorMessage, field, setBusy, validate } from '../core/ui.js';
 import { branchName, isCustomer } from './common.js';
-import { noticePanel, packConsentStep, packReviewRows, TITLE } from './consent-pack.js';
+import { noticePanel, packConsentStep, packReviewRows, TITLE, usePack } from './consent-pack.js';
 import { lifestyleQuestionnaire, lifestyleStatus, requiredQuestionnaire, residenceSummary } from './questionnaire-steps.js';
 
 // Named steps. Consent-pack mode (Milestone 4 correction): privacy notice first, then the person, contact, collection,
@@ -25,7 +25,7 @@ export default async function render({ app, session }) {
   let config;
   let savedPeople = [];
   try {
-    config = await api('GET', `/me/registration-form?locale=${lang}`);
+    config = await api('GET', `/me/registration-form?locale=${lang}`); usePack(config.consentPack ?? null);
     // Package 2C: people registered before on this account, to pick the right patient or dependent.
     try { savedPeople = (await api('GET', '/me/patients')).items || []; } catch { savedPeople = []; }
   } catch (err) {
@@ -74,6 +74,9 @@ export default async function render({ app, session }) {
   mount(app, container);
 
   const packMode = () => config.consentMode === 'pack' && config.consentPack;
+  // The r2 draft has a residence section; the approved v1.0 does not (8 Dec 2026).
+  const hasResidence = () => Boolean(config.consentPack?.questionnaire?.residence);
+  const requiredDone = () => Boolean(state.q.sample && (!hasResidence() || state.q.residence));
   const STEPS = packMode() ? PACK_STEPS : LEGACY_STEPS;
   const TOTAL = STEPS.length - 1; // the review is not counted
   const stepNo = () => STEPS.indexOf(state.step) + 1;
@@ -617,11 +620,12 @@ export default async function render({ app, session }) {
   // ---- Required questionnaire: section 1 + current residential location -----------------------------
   function stepQuestionnaire() {
     const summary = h('div');
-    const birth = /^\d{4}-\d{2}$/.test(state.patient.dateOfBirth) ? formatDate(state.patient.dateOfBirth) : formatDate(state.patient.dateOfBirth.slice(0, 7));
+    // Approved v1.0: date of birth (day / month / year); the r2 draft: month and year only.
+    const birth = !hasResidence() || /^\d{4}-\d{2}$/.test(state.patient.dateOfBirth) ? formatDate(state.patient.dateOfBirth) : formatDate(state.patient.dateOfBirth.slice(0, 7));
     const q = requiredQuestionnaire(config.consentPack, state.q, { gender: state.patient.gender, birthText: birth, method: state.collectionMethod });
     // A person registered before: offer the residence saved with their latest order (confirm or correct it).
     const reuse = h('div');
-    if (!state.q.residence && state.savedPersonId) {
+    if (hasResidence() && !state.q.residence && state.savedPersonId) {
       api('GET', `/me/patients/${state.savedPersonId}/last-residence`).then((r) => {
         if (!r.residence) return;
         const use = h('button', { type: 'button', class: 'p-btn p-btn--ghost' }, t('pack.res.reuse'));
@@ -678,7 +682,7 @@ export default async function render({ app, session }) {
 
     // Mandatory parts must be complete before confirming (the server checks again).
     const pack = packMode();
-    const qDone = !pack || Boolean(state.q.sample && state.q.residence);
+    const qDone = !pack || requiredDone();
     const consentDone = pack ? Boolean(state.pack) : state.accepted.size > 0;
     const { next, row } = nav(null, { nextLabel: t('reg.submit'), backTo: pack ? 'lifestyle' : 'consent' });
     const life = lifestyleStatus(state.q.lifestyle, state.q.lifestyleSkipped);
@@ -720,9 +724,9 @@ export default async function render({ app, session }) {
       ]),
       block(title('consent'), 'consent', pack && state.pack ? [[t('pack.statusLabel'), t('pack.status.signed')], ...packReviewRows(config.consentPack, state.pack)]
         : pack ? [[t('pack.statusLabel'), t('pack.status.notSigned')]] : neededDocs().map((d) => [d.title, t('reg.accepted')])),
-      pack ? block(TITLE.questionnaire(), 'questionnaire', state.q.sample && state.q.residence ? [
+      pack ? block(TITLE.questionnaire(), 'questionnaire', requiredDone() ? [
         [t('pack.q.requiredStatus'), t('pack.q.status.completed')],
-        [config.consentPack.questionnaire.residence.title[lang === 'ar' ? 'ar' : 'en'], residenceSummary(config.consentPack.geo, state.q.residence)],
+        ...(hasResidence() ? [[config.consentPack.questionnaire.residence.title[lang === 'ar' ? 'ar' : 'en'], residenceSummary(config.consentPack.geo, state.q.residence)]] : []),
         [t('pack.res.postal'), state.q.sample.postalCode || t('reg.notProvided'), { dir: 'ltr' }],
         [t('pack.q.treatShort'), treatText()],
         [t('pack.q.productsShort'), productsText()],
@@ -749,7 +753,7 @@ export default async function render({ app, session }) {
         collectionMethod: state.collectionMethod,
         homeKitHandover: state.collectionMethod === 'home_kit' ? state.homeKitHandover : null,
         ...(state.collectionMethod === 'wareed_home' ? { homeLocation: state.homeLocation } : {}),
-        ...(packMode() ? { questionnaire: { sample: state.q.sample, residence: state.q.residence, lifestyle: state.q.lifestyle } } : {}),
+        ...(packMode() ? { questionnaire: { sample: state.q.sample, ...(hasResidence() ? { residence: state.q.residence } : {}), lifestyle: state.q.lifestyle } } : {}),
         saveToProfile: state.saveToProfile,
       };
       // Same details → same key (a retry can't duplicate). Edited after a failure → new key.
@@ -763,7 +767,7 @@ export default async function render({ app, session }) {
       } catch (err) {
         setBusy(next, false);
         if (err instanceof ApiError && err.code === 'CONSENT_OUTDATED') {
-          config = await api('GET', `/me/registration-form?locale=${lang}`);
+          config = await api('GET', `/me/registration-form?locale=${lang}`); usePack(config.consentPack ?? null);
           state.accepted.clear();
           state.pack = null;
           state.idempotencyKey = newIdempotencyKey();
@@ -772,7 +776,7 @@ export default async function render({ app, session }) {
           return;
         }
         if (err instanceof ApiError && err.code === 'INVALID_BRANCH') {
-          config = await api('GET', `/me/registration-form?locale=${lang}`);
+          config = await api('GET', `/me/registration-form?locale=${lang}`); usePack(config.consentPack ?? null);
           state.branchId = null;
           state.idempotencyKey = newIdempotencyKey();
         }
@@ -816,7 +820,7 @@ export default async function render({ app, session }) {
     const order = PACK_STEPS.indexOf(d.step) >= 0 ? d.step : 'notice';
     // Resume at the saved step, but never past the first incomplete one.
     const firstGap = !state.noticeRead ? 'notice' : !state.relationship ? 'who' : !state.patient.firstName ? 'patient' : !state.contact.fullName ? 'contact'
-      : !collectionDone() ? 'collection' : !state.pack ? 'consent' : !(state.q.sample && state.q.residence) ? 'questionnaire' : null;
+      : !collectionDone() ? 'collection' : !state.pack ? 'consent' : !requiredDone() ? 'questionnaire' : null;
     show(firstGap && PACK_STEPS.indexOf(firstGap) < PACK_STEPS.indexOf(order) ? firstGap : order);
   }
 

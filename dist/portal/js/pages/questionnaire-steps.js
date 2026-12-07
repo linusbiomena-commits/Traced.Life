@@ -159,6 +159,21 @@ export function residenceFields(pack, saved) {
   };
 }
 
+/** Approved v1.0: the home postal code is item 5 of section 1 (no residence section). Optional since 7 Dec 2026 (owner). */
+function postalOnly(pack, saved) {
+  const postalItem = pack.questionnaire.section1.items.find((i) => i.key === 'postal_code');
+  const postal = field({ label: `5. ${tx(postalItem.text)} ${t('pack.res.optional')}`, name: 'postal-code', value: saved?.postalCode ?? '', inputmode: 'numeric', maxlength: 12, autocomplete: 'postal-code', dir: 'ltr', required: false });
+  return {
+    wrap: h('div', { class: 'p-mt-m' }, postal.wrap),
+    checks() {
+      const pc = toAscii(postal.input.value).trim().replace(/\s/g, '');
+      return [[postal, !pc || /^\d{5}$/.test(pc) ? null : t('pack.v.postal')]];
+    },
+    value() { return { residence: null, postalCode: toAscii(postal.input.value).trim().replace(/\s/g, '') }; },
+    prefill() {},
+  };
+}
+
 /**
  * Section 1 (required). Items filled from the record (Kit ID, gender, birth month/year, collection date) and the
  * staff item (area of collection) are shown read-only with where they come from; the customer answers the home
@@ -170,15 +185,17 @@ export function requiredQuestionnaire(pack, saved, ctx) {
   const s1 = q.section1;
   const item = (k) => s1.items.find((i) => i.key === k);
   const cur = saved?.sample ?? {};
+  // The r2 draft adds a residence section holding the postal code; the approved v1.0 asks only for the postal code.
+  const withResidence = Boolean(q.residence);
 
   const auto = h('dl', { class: 'p-dl p-mt-s' },
     h('dt', {}, `1. ${tx(item('kit_id').text)}`), h('dd', {}, ctx.method === 'home_kit' ? t('pack.q.kitAutoHome') : t('pack.q.kitAuto')),
     h('dt', {}, `2. ${tx(item('gender').text)}`), h('dd', {}, ctx.gender ? t(`reg.gender.${ctx.gender}`) : '—', ' ', h('span', { class: 'p-muted p-small' }, t('pack.q.fromProfile'))),
-    h('dt', {}, `3. ${t('pack.q.birthMonthYear')}`), h('dd', {}, ctx.birthText, ' ', h('span', { class: 'p-muted p-small' }, t('pack.q.fromProfile'))),
+    h('dt', {}, `3. ${withResidence ? t('pack.q.birthMonthYear') : tx(item('date_of_birth').text)}`), h('dd', {}, ctx.birthText, ' ', h('span', { class: 'p-muted p-small' }, t('pack.q.fromProfile'))),
     h('dt', {}, `4. ${tx(item('collection_date').text)}`), h('dd', {}, t('pack.q.collectionDateAuto')),
     h('dt', {}, `8. ${tx(item('collection_area').text)}`), h('dd', {}, ctx.method === 'home_kit' ? t('pack.q.areaHomeKit') : t('pack.q.areaAuto')));
 
-  const residence = residenceFields(pack, { residence: saved?.residence, postalCode: cur.postalCode });
+  const residence = withResidence ? residenceFields(pack, { residence: saved?.residence, postalCode: cur.postalCode }) : postalOnly(pack, { postalCode: cur.postalCode });
 
   const treat = choiceGroup({
     legend: `6. ${tx(item('hair_treatments_4w').text)} ${t('pack.q.requiredMark')}`, name: 'treat', inline: true, value: cur.hairTreatments4w?.answer ?? null,
@@ -210,7 +227,7 @@ export function requiredQuestionnaire(pack, saved, ctx) {
     h('p', { class: 'p-small p-muted' }, t('pack.q.autoLead')),
     auto,
     residence.wrap,
-    h('p', { class: 'p-hint' }, t('pack.q.postalIsItem5')),
+    withResidence ? h('p', { class: 'p-hint' }, t('pack.q.postalIsItem5')) : null,
     h('div', { class: 'p-mt-l' }, treat.wrap), kindBox,
     h('div', { class: 'p-mt-m' }, products.wrap), productsNote);
 

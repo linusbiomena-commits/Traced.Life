@@ -139,6 +139,8 @@ export async function setupTestApp(opts: { appRole?: boolean } = {}) {
     devIdentityVerification: true,
     internalCronSecret: 'test-cron-secret-0123456789abcdef0123456789',
     customerStatusEmails: true, // Phase 6 status emails are exercised in tests
+    // Existing pack tests exercise the earlier r2 draft (pilot); the approved v1.0 tests switch to 'v1.0'.
+    consentPackRevision: 'r2',
   };
   const mailer = new MemoryMailer();
   const deps: Deps = { config, db: appDb, mailer };

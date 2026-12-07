@@ -49,7 +49,7 @@ export const registrationBody = z.strictObject({
   branchId: z.uuid().nullable().optional(),
   // Legacy consent documents (at least one is required by the service unless the pilot consent pack is on).
   consentDocumentIds: z.array(z.uuid()).max(10).default([]),
-  // Phase 9 Milestone 2 (PILOT_CONSENT_PACK): every optional choice must be answered Yes or No (no preselection).
+  // Consent pack (production: approved v1.0): every optional choice must be answered Yes or No (no preselection).
   consentPack: z.strictObject({
     packVersionId: z.uuid(),
     contentSha256: z.string().regex(/^[0-9a-f]{64}$/),
@@ -73,7 +73,7 @@ export const registrationBody = z.strictObject({
   // Milestone 4 correction: the Part C questionnaire is completed in the order wizard (required with the consent pack).
   questionnaire: z.strictObject({
     sample: z.strictObject({ postalCode: z.string().max(20), hairTreatments4w: z.union([z.strictObject({ answer: z.literal('no') }), z.strictObject({ answer: z.literal('yes'), kinds: z.array(z.enum(['dye', 'henna', 'bleach', 'keratin'])).min(1).max(4) })]), hairProducts48h: z.enum(['no', 'yes']) }),
-    residence: z.strictObject({ country: z.string().max(2), regionId: z.string().max(8).nullable().optional(), regionText: z.string().max(200).nullable().optional(), cityId: z.string().max(60).nullable().optional(), cityText: z.string().max(200).nullable().optional(), district: z.string().max(200).nullable().optional() }),
+    residence: z.strictObject({ country: z.string().max(2), regionId: z.string().max(8).nullable().optional(), regionText: z.string().max(200).nullable().optional(), cityId: z.string().max(60).nullable().optional(), cityText: z.string().max(200).nullable().optional(), district: z.string().max(200).nullable().optional() }).nullable().optional(), // r2 draft only
     lifestyle: z.record(z.string().regex(/^Q(10|[1-9])$/), z.string().max(40).nullable()).nullable(),
   }).optional(),
   saveToProfile: z.boolean().default(true),
@@ -132,7 +132,7 @@ export function meRoutes(deps: Deps) {
       db.query<{ full_name: string | null; phone: string | null }>('SELECT full_name, phone FROM users WHERE id = $1', [s.userId]),
     ]);
     const forLocale = deps.config.consentPack ? [] : documents.filter((d) => d.locale === locale);
-    const consentPack = deps.config.consentPack ? await packForForm(db) : null;
+    const consentPack = deps.config.consentPack ? await packForForm(db, deps.config) : null;
     if (!consentPack && forLocale.length < 4) {
       throw new AppError(503, 'CONSENT_NOT_CONFIGURED', 'Registration is not available yet. Please try again later.');
     }
@@ -298,10 +298,10 @@ export function meRoutes(deps: Deps) {
     return { ...reg, patientId: row.patient_id, packVersionId: row.pack_version_id };
   }
 
-  // The pack text for the customer's consent and questionnaire screens (pilot only).
+  // The pack text for the customer's consent and questionnaire screens.
   r.get('/consent-pack', ...canRead, async (c) => {
     if (!deps.config.consentPack) throw Errors.notFound();
-    return c.json({ consentPack: await packForForm(db) });
+    return c.json({ consentPack: await packForForm(db, deps.config) });
   });
 
   r.get('/registrations/:id/consent', ...canRead, async (c) => {
@@ -357,7 +357,12 @@ export function meRoutes(deps: Deps) {
       throw new AppError(409, 'QUESTIONNAIRE_LOCKED', 'Answers can no longer be changed after the sample was collected.');
     }
     await enforceRateLimit(db, { key: `questionnaire:user:${s.userId}`, limit: 60, windowSeconds: 3600 });
-    await currentPackVersion(db); // the pack text must still be the stored one
+    await currentPackVersion(db, deps.config); // the pack text must still be the stored one
+    if (body.section === 'residence') {
+      // Only an order signed on a revision with a residence section (the r2 draft) has one; v1.0 has none.
+      const asks = (await db.query<{ asks: boolean }>(`SELECT content #> '{questionnaire,residence}' IS NOT NULL AS asks FROM consent_pack_versions WHERE id = $1`, [reg.packVersionId])).rows[0]?.asks;
+      if (!asks) throw new AppError(422, 'VALIDATION_FAILED', 'This consent form has no residence section.', { fields: [{ path: 'section', code: 'invalid' }] });
+    }
     // The postal code (section 1) is validated for the order's residence country (one postal code field).
     const country = (await readAnswers(db, deps, reg.id, ['residence'])).residence?.answers.country ?? 'SA';
     const [answers, complete] = body.section === 'sample'

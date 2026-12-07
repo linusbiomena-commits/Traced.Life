@@ -33,7 +33,10 @@ export async function registrationSettingCard(session) {
       [t('regset.state'), badge(open, t(open ? 'regset.state.open' : 'regset.state.closed')), open ? null : t('regset.fix.open')],
       [t('regset.readiness'), badge(v.ready, t(v.ready ? 'regset.ready' : 'regset.notReady')), null],
       ...(c.mode === 'pack'
-        ? [[t('regset.consents'), badge(c.ready, t('regset.consents.pack')), null]]
+        // Consent pack LBM-TRC-CON-001 (production: the approved v1.0 must be published by a Super Administrator).
+        ? [[t('regset.consents.pack', { ref: c.pack?.reference ?? 'LBM-TRC-CON-001', version: c.pack?.version ?? '1.0' }),
+          badge(c.ready, t(c.pack?.status === 'approved' ? 'regset.pack.approved' : c.pack?.status === 'draft' ? 'regset.pack.draft' : 'regset.pack.notPublished')),
+          c.ready ? null : t('regset.fix.pack')]]
         : (['en', 'ar']).map((l) => {
           const approvedN = l === 'en' ? c.approvedEn : c.approvedAr;
           const acceptedN = l === 'en' ? c.en : c.ar;

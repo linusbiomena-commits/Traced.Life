@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ensurePartnerRef } from './helpers/kits.ts';
 import { CHANGE_HISTORY, CONSENT_FORM, PACK, PRIVACY_NOTICE, QUESTIONNAIRE } from '../src/content/consent-pack/lbm-trc-con-001-v1.0-r1.ts';
 import { packContentSha256 } from '../src/modules/consents/pack.ts';
+import { packSource } from '../src/content/consent-pack/index.ts';
 import { receivedKits } from './helpers/kits.ts';
 import { assignBranch, decodeQrPng, getBinary, register, registrationBody, yearsAgo } from './helpers/registration.ts';
 import { setupTestApp, type TestClient, type TestEnv } from './helpers/test-app.ts';
@@ -103,7 +104,7 @@ describe('registration form and signing', () => {
     const form = (await cu.c.get('/me/registration-form?locale=ar')).body;
     expect(form.consentMode).toBe('pack');
     expect(form.consents).toEqual([]);
-    expect(form.consentPack).toMatchObject({ reference: 'LBM-TRC-CON-001', version: '1.0-r2', draft: true, contentSha256: packContentSha256(), declarationItems: ['1', '2', '4'] });
+    expect(form.consentPack).toMatchObject({ reference: 'LBM-TRC-CON-001', version: '1.0-r2', draft: true, contentSha256: packContentSha256(packSource('r2')), declarationItems: ['1', '2', '4'] });
     expect(form.consentPack.sourceSha256).toBe(PACK.sourceSha256);
     const rows = (await t.db.query(`SELECT status FROM consent_pack_versions WHERE reference = 'LBM-TRC-CON-001'`)).rows;
     expect(rows).toEqual([{ status: 'draft' }]);

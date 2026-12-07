@@ -21,7 +21,7 @@ export async function registrationBody(c: TestClient, overrides: Record<string, 
     : ['privacy_policy', 'sample_collection_consent', 'accuracy_declaration', 'guardian_authorization'];
   const contact = (overrides.contact as { fullName: string } | undefined) ?? { fullName: 'Fatimah Al-Harbi', phone: '0551234567' };
   // Phase 9 Milestone 2: with PILOT_CONSENT_PACK the signed consent pack replaces the legacy documents.
-  const pack = (f as { consentPack?: { id: string; contentSha256: string } }).consentPack;
+  const pack = (f as { consentPack?: { id: string; contentSha256: string; questionnaire?: { residence?: unknown } } }).consentPack;
   const consents = pack
     ? {
       consentDocumentIds: [],
@@ -37,7 +37,8 @@ export async function registrationBody(c: TestClient, overrides: Record<string, 
   const questionnaire = pack ? {
     questionnaire: {
       sample: { postalCode: '12286', hairTreatments4w: { answer: 'no' }, hairProducts48h: 'no' },
-      residence: { country: 'SA', regionId: 'SA-01', cityId: 'SA-01-riyadh', district: null },
+      // The r2 draft asks for the current residence; the approved v1.0 has no residence section.
+      ...(pack.questionnaire?.residence ? { residence: { country: 'SA', regionId: 'SA-01', cityId: 'SA-01-riyadh', district: null } } : {}),
       lifestyle: null,
     },
   } : {};

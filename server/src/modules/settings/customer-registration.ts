@@ -10,6 +10,7 @@ import { audit } from '../audit/audit.service.ts';
 import { requireStepUp } from '../auth/step-up.ts';
 import { currentInstructions } from '../collection/instructions.ts';
 import { currentConsentDocuments } from '../consents/consents.service.ts';
+import { packReadiness } from '../consents/pack.ts';
 import { reasonField } from '../admin/common.ts';
 
 // Owner request (7 Dec 2026): Super Administrator setting "Customer Registration" (migration 0037).
@@ -45,7 +46,9 @@ export async function registrationReadiness(deps: Deps) {
   const { db, config } = deps;
   const docs = await currentConsentDocuments(db, config);
   const typesFor = (locale: 'en' | 'ar') => CONSENT_TYPES.filter((t) => docs.some((d) => d.type === t && d.locale === locale));
-  const consentReady = config.consentPack || (typesFor('en').length === CONSENT_TYPES.length && typesFor('ar').length === CONSENT_TYPES.length);
+  // Consent pack mode (always in production since 8 Dec 2026): the approved pack v1.0 must be published.
+  const pack = config.consentPack ? await packReadiness(db, config) : null;
+  const consentReady = pack ? pack.ready : (typesFor('en').length === CONSENT_TYPES.length && typesFor('ar').length === CONSENT_TYPES.length);
   const branches = Number((await db.query<{ n: string }>('SELECT count(*) AS n FROM collection_branches WHERE active')).rows[0]!.n);
   const instructions = await currentInstructions(db, config);
   // Approved-only counts, whatever this environment accepts (what production will need).
@@ -65,6 +68,7 @@ export async function registrationReadiness(deps: Deps) {
     acceptedConsentStatus: config.env === 'production' ? 'approved' : 'approved_or_provisional',
     consents: {
       mode: config.consentPack ? 'pack' : 'documents',
+      pack,
       requiredPerLanguage: CONSENT_TYPES.length,
       en: typesFor('en').length,
       ar: typesFor('ar').length,

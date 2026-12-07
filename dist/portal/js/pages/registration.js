@@ -5,7 +5,7 @@ import { pageUrl } from '../core/paths.js';
 import { dateOfBirthProblem, formatSaudiMobile, isValidName, normaliseName, riyadhToday } from '../core/rules.js';
 import { alertBox, birthMonthField, choiceGroup, errorMessage, field, focusTitle, pageHeading, setBusy, validate } from '../core/ui.js';
 import { branchName, patientName, statusBadge } from './common.js';
-import { consentCard, questionnaireCard } from './consent-pack.js';
+import { consentCard, questionnaireCard, usePack } from './consent-pack.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -40,6 +40,7 @@ export default async function render({ app, session }) {
   let pack = null;
   if (r.consentPack) {
     try { pack = (await api('GET', '/me/consent-pack')).consentPack; } catch { pack = null; }
+    usePack(pack);
   }
 
   const draw = (registration, notice) => {

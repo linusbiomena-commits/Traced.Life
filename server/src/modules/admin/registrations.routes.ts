@@ -11,7 +11,6 @@ import { enforceRateLimit } from '../../middleware/rate-limit.ts';
 import { requirePermission } from '../../middleware/rbac.ts';
 import { audit } from '../audit/audit.service.ts';
 import { changeConsentItem, consentState, orderChecks, readAnswers, residenceText } from '../consents/pack.ts';
-import { CONSENT_FORM, QUESTIONNAIRE } from '../../content/consent-pack/lbm-trc-con-001-v1.0-r1.ts';
 import { buildLink } from '../auth/links.ts';
 import { revokeAllSessions } from '../auth/sessions.ts';
 import { issueToken } from '../auth/tokens.ts';
@@ -296,13 +295,17 @@ export function adminRegistrationRoutes(deps: Deps) {
       ...actorFrom(c), action: 'consent_pack.viewed', outcome: 'success', targetType: 'registration', targetId: id,
       fieldsAccessed: ['consent.items', 'consent.signature', ...sections.map((x) => `questionnaire.${x}`)],
     });
+    // The labels come from the exact pack text this order was signed on (v1.0 or the earlier r2 draft).
+    const signed = (await db.query<{ content: { consentForm: { required: { key: string; title: unknown }[]; optional: { key: string; title: unknown }[]; yes: unknown; no: unknown }; questionnaire: unknown } }>(
+      'SELECT v.content FROM order_consents oc JOIN consent_pack_versions v ON v.id = oc.pack_version_id WHERE oc.registration_id = $1', [id])).rows[0]!.content;
+    const form = signed.consentForm;
     return c.json({
       consent, checks: await orderChecks(db, id), questionnaire,
       residence: questionnaire.residence ? { ...residenceText(questionnaire.residence.answers, true), geoVersion: questionnaire.residence.answers.geoVersion } : null,
       permissions: { sample: sections.includes('sample'), lifestyle: sections.includes('lifestyle'), recordWithdrawal: has(s, 'consent.withdraw_record') },
       content: {
-        items: [...CONSENT_FORM.required, ...CONSENT_FORM.optional].map((x) => ({ key: x.key, title: x.title })), yes: CONSENT_FORM.yes, no: CONSENT_FORM.no,
-        questionnaire: QUESTIONNAIRE,
+        items: [...form.required, ...form.optional].map((x) => ({ key: x.key, title: x.title })), yes: form.yes, no: form.no,
+        questionnaire: signed.questionnaire,
       },
     });
   });

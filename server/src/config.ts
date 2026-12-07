@@ -74,6 +74,9 @@ const schema = z.object({
   // Phase 9 Milestone 2 (restricted pilot only): consent pack LBM-TRC-CON-001 DRAFT revision r1 (Part A notice,
   // C1-C4 + O1-O3 + declaration + guardian section, Part C questionnaire). Refused in production until approved.
   PILOT_CONSENT_PACK: bool.default(false),
+  // 8 Dec 2026: which pack revision the pilot serves (v1.0 = the approved text; r2 = the earlier internal draft).
+  // Production always serves v1.0, and only after it has been published with its approval record.
+  PILOT_CONSENT_PACK_REVISION: z.enum(['v1.0', 'r2']).default('v1.0'),
   // Phase 9 Milestone 5 (restricted pilot only): LinusBio MENA report review, physician review, local personalisation,
   // authorised release and customer/partner delivery of SYNTHETIC reports. Refused in production (no approved release policy).
   PILOT_REPORT_RELEASE: bool.default(false),
@@ -139,8 +142,13 @@ export type Config = {
   /** Phase 9 Package 1: laboratory PDF reports (pilot storage). Undefined = feature off. */
   /** Phase 9 Milestone 2: Wareed directory preview in the customer branch choice (pilot only). */
   branchDirectory?: boolean;
-  /** Phase 9 Milestone 2: consent pack draft r1 + questionnaire replace the legacy consent documents (pilot only). */
+  /**
+   * The consent pack LBM-TRC-CON-001 + Part C questionnaire replace the legacy consent documents. Always on in
+   * production since 8 Dec 2026 (approved v1.0 only, published by a Super Administrator); pilot: PILOT_CONSENT_PACK.
+   */
   consentPack?: boolean;
+  /** Pack revision served (production: always 'v1.0'). */
+  consentPackRevision?: 'v1.0' | 'r2';
   /** Phase 9 Milestone 5: report review, release and delivery (pilot only; needs `reports`). */
   reportRelease?: boolean;
   releasePolicy?: 'two_person' | 'synthetic_single_reviewer';
@@ -172,7 +180,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (e.DEV_IDENTITY_VERIFICATION) throw new Error('DEV_IDENTITY_VERIFICATION must never be enabled in production');
     if (e.MAIL_CAPTURE_DOMAINS?.trim()) throw new Error('MAIL_CAPTURE_DOMAINS is for the restricted preview only, never production');
     if (e.PILOT_REGISTRATION_PHASE9) throw new Error('PILOT_REGISTRATION_PHASE9 is for the restricted pilot only; the approved consent pack requires a full date of birth and a mobile number');
-    if (e.PILOT_CONSENT_PACK) throw new Error('PILOT_CONSENT_PACK is for the restricted pilot only; the consent pack revision r1 is a draft awaiting legal and clinical approval');
+    // Production serves the consent pack v1.0 by design (published approved text only); the pilot switches stay off.
+    if (e.PILOT_CONSENT_PACK) throw new Error('PILOT_CONSENT_PACK is for the restricted pilot only; production always uses the published, approved consent pack v1.0');
+    if (e.PILOT_CONSENT_PACK_REVISION !== 'v1.0') throw new Error('PILOT_CONSENT_PACK_REVISION is for the restricted pilot only; production serves the approved v1.0');
     if (e.PILOT_BRANCH_DIRECTORY) throw new Error('PILOT_BRANCH_DIRECTORY is for the restricted pilot only; real branches must be authorised by the partner first');
     if (e.PILOT_RELEASE_POLICY !== 'two_person') throw new Error('PILOT_RELEASE_POLICY is for the restricted synthetic pilot only; production release needs the approved clinical release policy');
     if (e.PILOT_REPORT_RELEASE) throw new Error('PILOT_REPORT_RELEASE is for the restricted pilot only; real report release needs the approved clinical release policy and storage');
@@ -228,7 +238,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     branchDirectory: e.NODE_ENV !== 'production' && e.PILOT_BRANCH_DIRECTORY,
     reportRelease: e.NODE_ENV !== 'production' && e.PILOT_REPORTS && e.PILOT_REPORT_RELEASE,
     releasePolicy: e.NODE_ENV !== 'production' && e.PILOT_REPORTS && e.PILOT_REPORT_RELEASE ? e.PILOT_RELEASE_POLICY : 'two_person',
-    consentPack: e.NODE_ENV !== 'production' && e.PILOT_CONSENT_PACK,
+    consentPack: e.NODE_ENV === 'production' || e.PILOT_CONSENT_PACK,
+    consentPackRevision: e.NODE_ENV === 'production' ? 'v1.0' : e.PILOT_CONSENT_PACK_REVISION,
     reports: e.NODE_ENV !== 'production' && e.PILOT_REPORTS ? {
       dir: e.REPORT_STORAGE_DIR, maxBytes: e.REPORT_MAX_MB * 1024 * 1024, quotaBytes: e.REPORT_STORAGE_QUOTA_MB * 1024 * 1024,
       minFreeBytes: e.REPORT_MIN_FREE_DISK_MB * 1024 * 1024, ...(e.CLAMD_HOST ? { clamd: { host: e.CLAMD_HOST, port: e.CLAMD_PORT } } : {}),

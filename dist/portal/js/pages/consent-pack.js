@@ -8,15 +8,28 @@ import { alertBox, choiceGroup, errorMessage, field, setBusy, validate } from '.
 import { requiredQuestionnaire } from './questionnaire-steps.js';
 
 const PRESENT = [[/\(Part A\)/g, '(section 2)'], [/\(الجزء أ\)/g, '(القسم 2)']];
-/** Picks the page language from a bilingual text { en, ar }; customer-facing numbering for cross-references (r2-1). */
+// 8 Dec 2026: the approved v1.0 is shown exactly as approved (its own "Part A/B/C" titles and cross-references). The
+// customer-facing renumbering (r2-1) applies only to the earlier r2 draft, which still carries that change.
+let renumber = false;
+let titles = null;
+/** Call with the served pack (or null) before rendering it. */
+export function usePack(pack) {
+  renumber = Boolean(pack?.changeHistory?.some((c) => c.id === 'r2-1'));
+  titles = pack && !renumber ? { consent: pack.consentForm.title, notice: pack.privacyNotice.title, questionnaire: pack.questionnaire.title } : null;
+}
+/** Picks the page language from a bilingual text { en, ar } (r2 draft only: customer-facing cross-reference numbering). */
 export const tx = (o) => {
   if (!o) return '';
   let s = lang === 'ar' ? o.ar : o.en;
-  for (const [re, to] of PRESENT) s = s.replace(re, to);
+  if (renumber) for (const [re, to] of PRESENT) s = s.replace(re, to);
   return s;
 };
-/** Customer-facing section titles (r2-1): 1. Consent form, 2. Privacy Notice, 3. Customer questionnaire. */
-export const TITLE = { consent: () => t('pack.title.consent'), notice: () => t('pack.title.notice'), questionnaire: () => t('pack.title.questionnaire') };
+/** Section titles: v1.0 its own Part titles; the r2 draft its customer-facing numbering (r2-1). */
+export const TITLE = {
+  consent: () => (titles ? tx(titles.consent) : t('pack.title.consent')),
+  notice: () => (titles ? tx(titles.notice) : t('pack.title.notice')),
+  questionnaire: () => (titles ? tx(titles.questionnaire) : t('pack.title.questionnaire')),
+};
 
 /** Part A, block by block (headings, numbered paragraphs, lettered lists, tables). */
 export function renderNotice(notice) {
@@ -252,8 +265,8 @@ export function questionnaireCard(regId, pack, ctx = {}) {
       const v = comp.value();
       setBusy(save, true, t('common.saving'));
       try {
-        // Residence first: the postal code is validated for the residence country.
-        await api('PUT', `/me/registrations/${regId}/questionnaire`, { section: 'residence', answers: v.residence });
+        // Residence first (r2 draft only): the postal code is validated for the residence country.
+        if (v.residence) await api('PUT', `/me/registrations/${regId}/questionnaire`, { section: 'residence', answers: v.residence });
         const res = await api('PUT', `/me/registrations/${regId}/questionnaire`, { section: 'sample', answers: v.sample });
         draw(res, true);
         mount(status, alertBox(res.checks.hairProducts48h ? 'warning' : 'success', res.checks.hairProducts48h ? t('pack.q.products48Title') : t('pack.saved'), res.checks.hairProducts48h ? t('pack.q.products48Order') : null));

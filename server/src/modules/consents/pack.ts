@@ -1,69 +1,113 @@
-// Phase 9 Milestone 2: customer consent pack LBM-TRC-CON-001, DRAFT revision r1 (restricted pilot only).
+// Customer consent pack LBM-TRC-CON-001 (Phase 9 Milestone 2; approved v1.0 in production since 8 Dec 2026).
 // Stores the exact pack text once (immutable, checksummed), records the signed consent of each order with
 // its e-signature evidence, later withdrawals / changed choices, and the Part C questionnaire (encrypted).
+//
+// Production serves ONLY the approved v1.0 text, and only after a Super Administrator has published it with its
+// approval record (publish-consent-pack command, migration 0039); nothing is stored automatically there. Outside
+// production the build's revision is stored on first use as a draft (restricted synthetic pilot, local development).
 import { createHash, hkdfSync } from 'node:crypto';
+import type { Config } from '../../config.ts';
 import type { Deps } from '../../context.ts';
 import type { Queryable } from '../../db/pool.ts';
 import { decrypt, encrypt } from '../../lib/crypto.ts';
 import { AppError } from '../../lib/errors.ts';
-import { CHANGE_HISTORY, CONSENT_FORM, PACK, PRIVACY_NOTICE, QUESTIONNAIRE, type QItem } from '../../content/consent-pack/lbm-trc-con-001-v1.0-r1.ts';
+import { hasResidence, packSource, type PackRevision, type PackSource } from '../../content/consent-pack/index.ts';
+import { QUESTIONNAIRE as V10_QUESTIONNAIRE, type QItem } from '../../content/consent-pack/lbm-trc-con-001-v1.0.ts';
 import { toAsciiDigits } from '../registrations/rules.ts';
 import { COUNTRY_CODES, GEO_SOURCE, GEO_VERSION, regionById, SA_REGIONS, type Residence } from '../../content/geo/sa-geo.ts';
 
 export const REQUIRED_ITEMS = ['C1', 'C2', 'C3', 'C4'] as const;
 export const OPTIONAL_ITEMS = ['O1', 'O2', 'O3'] as const;
 export type ConsentItem = (typeof REQUIRED_ITEMS)[number] | (typeof OPTIONAL_ITEMS)[number];
-export const DECLARATION_ITEMS = CONSENT_FORM.declaration.map((d) => d.num); // r1: ['1', '2', '4']
 /** Children of this age and over give their own agreement (pack Part B §6). */
 export const CHILD_AGREEMENT_AGE = 7;
 
-export const PACK_CONTENT = {
-  reference: PACK.reference, version: PACK.version, sourceVersion: PACK.sourceVersion, status: PACK.status,
-  privacyNotice: PRIVACY_NOTICE, consentForm: CONSENT_FORM, questionnaire: QUESTIONNAIRE,
-};
+type PackConfig = Pick<Config, 'env' | 'consentPackRevision'>;
+/** The revision this environment serves: always the approved v1.0 in production. */
+export const packRevision = (config: PackConfig): PackRevision => (config.env === 'production' ? 'v1.0' : config.consentPackRevision ?? 'v1.0');
+export const activePackSource = (config: PackConfig): PackSource => packSource(packRevision(config));
+/** Declaration items of a revision (v1.0: 1, 2, 3, 4; the r2 draft: 1, 2, 4). */
+export const declarationItems = (src: PackSource): string[] => src.CONSENT_FORM.declaration.map((d) => d.num);
 
-/** Key order is fixed by the source file, so the same text always gives the same checksum. */
-export function packContentSha256(): string {
-  return createHash('sha256').update(JSON.stringify(PACK_CONTENT), 'utf8').digest('hex');
+/** The stored text of a revision. Key order is fixed by the source file, so the same text always gives the same checksum. */
+export function packContent(src: PackSource) {
+  const { PACK } = src;
+  return {
+    reference: PACK.reference, version: PACK.version, sourceVersion: PACK.sourceVersion,
+    // The r2 draft's stored text carries its draft marker (unchanged, so existing pilot rows still match); v1.0's
+    // approval is recorded on its row (approval reference, publisher, time), not inside the text.
+    ...(PACK.version === '1.0' ? {} : { status: PACK.status }),
+    privacyNotice: src.PRIVACY_NOTICE, consentForm: src.CONSENT_FORM, questionnaire: src.QUESTIONNAIRE,
+  };
+}
+export function packContentSha256(src: PackSource): string {
+  return createHash('sha256').update(JSON.stringify(packContent(src)), 'utf8').digest('hex');
 }
 
-export type PackVersion = { id: string; reference: string; version: string; status: string; contentSha256: string; sourceSha256: string };
+export type PackVersion = {
+  id: string; reference: string; version: string; status: string; contentSha256: string; sourceSha256: string;
+  declarationItems: string[]; residence: boolean; approvalReference: string | null; approvedAt: string | null;
+};
+
+const notConfigured = () => new AppError(503, 'CONSENT_NOT_CONFIGURED', 'Registration is not available yet. Please try again later.');
 
 /**
- * The stored row for this build's pack revision; stores it on first use. If a row with the same reference and
- * version holds different text, nothing is served: a changed wording must be a new revision.
+ * The stored row for this environment's pack revision. Production: the row must exist and be approved (published
+ * with its approval record); it is never created here. Elsewhere: stored on first use as a draft. If the stored row
+ * holds different text, nothing is served: a changed wording must be a new revision.
  */
-export async function currentPackVersion(db: Queryable): Promise<PackVersion> {
-  const sha = packContentSha256();
-  const read = () => db.query<{ id: string; status: string; content_sha256: Buffer; source_sha256: Buffer }>(
-    'SELECT id, status, content_sha256, source_sha256 FROM consent_pack_versions WHERE reference = $1 AND version = $2', [PACK.reference, PACK.version]);
+export async function currentPackVersion(db: Queryable, config: PackConfig): Promise<PackVersion> {
+  const src = activePackSource(config);
+  const { PACK } = src;
+  const sha = packContentSha256(src);
+  const production = config.env === 'production';
+  const read = () => db.query<{ id: string; status: string; content_sha256: Buffer; source_sha256: Buffer; approval_reference: string | null; approved_at: Date | null }>(
+    `SELECT id, status, content_sha256, source_sha256, approval_reference, approved_at
+       FROM consent_pack_versions WHERE reference = $1 AND version = $2`, [PACK.reference, PACK.version]);
   let row = (await read()).rows[0];
   if (!row) {
+    if (production) throw notConfigured();
     await db.query(
       `INSERT INTO consent_pack_versions (reference, version, source_version, status, source_sha256, content, content_sha256, change_history)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (reference, version) DO NOTHING`,
-      [PACK.reference, PACK.version, PACK.sourceVersion, PACK.status, Buffer.from(PACK.sourceSha256, 'hex'), JSON.stringify(PACK_CONTENT),
-        Buffer.from(sha, 'hex'), JSON.stringify(CHANGE_HISTORY)],
+      [PACK.reference, PACK.version, PACK.sourceVersion, PACK.status, Buffer.from(PACK.sourceSha256, 'hex'), JSON.stringify(packContent(src)),
+        Buffer.from(sha, 'hex'), JSON.stringify(src.CHANGE_HISTORY)],
     );
     row = (await read()).rows[0]!;
   }
-  if (row.content_sha256.toString('hex') !== sha) {
-    throw new AppError(503, 'CONSENT_NOT_CONFIGURED', 'Registration is not available yet. Please try again later.');
-  }
-  if (row.status === 'retired') throw new AppError(503, 'CONSENT_NOT_CONFIGURED', 'Registration is not available yet. Please try again later.');
-  return { id: row.id, reference: PACK.reference, version: PACK.version, status: row.status, contentSha256: sha, sourceSha256: row.source_sha256.toString('hex') };
+  if (row.content_sha256.toString('hex') !== sha || row.status === 'retired') throw notConfigured();
+  if (production && row.status !== 'approved') throw notConfigured();
+  return {
+    id: row.id, reference: PACK.reference, version: PACK.version, status: row.status, contentSha256: sha, sourceSha256: row.source_sha256.toString('hex'),
+    declarationItems: declarationItems(src), residence: hasResidence(src),
+    approvalReference: row.approval_reference, approvedAt: row.approved_at ? row.approved_at.toISOString() : null,
+  };
+}
+
+/** Read-only: is the approved text this environment needs published? (registration readiness; stores nothing). */
+export async function packReadiness(db: Queryable, config: PackConfig) {
+  const src = activePackSource(config);
+  const row = (await db.query<{ status: string; same: boolean; approved_at: Date | null }>(
+    `SELECT status, content_sha256 = $3 AS same, approved_at FROM consent_pack_versions WHERE reference = $1 AND version = $2`,
+    [src.PACK.reference, src.PACK.version, Buffer.from(packContentSha256(src), 'hex')])).rows[0];
+  const accepted = config.env === 'production' ? row?.status === 'approved' : row ? row.status !== 'retired' : true;
+  return {
+    reference: src.PACK.reference, version: src.PACK.version, status: row?.status ?? 'not_published', approvedAt: row?.approved_at ? row.approved_at.toISOString() : null,
+    ready: Boolean(accepted && (!row || row.same)),
+  };
 }
 
 /** What the registration form needs: the full bilingual pack text, its identity and change history. */
-export async function packForForm(db: Queryable) {
-  const v = await currentPackVersion(db);
+export async function packForForm(db: Queryable, config: PackConfig) {
+  const v = await currentPackVersion(db, config);
+  const src = activePackSource(config);
   return {
-    id: v.id, reference: v.reference, version: v.version, sourceVersion: PACK.sourceVersion, status: v.status,
+    id: v.id, reference: v.reference, version: v.version, sourceVersion: src.PACK.sourceVersion, status: v.status,
     draft: v.status !== 'approved', contentSha256: v.contentSha256, sourceSha256: v.sourceSha256,
-    changeHistory: CHANGE_HISTORY, childAgreementAge: CHILD_AGREEMENT_AGE, declarationItems: DECLARATION_ITEMS,
-    privacyNotice: PRIVACY_NOTICE, consentForm: CONSENT_FORM, questionnaire: QUESTIONNAIRE,
-    // r2-2: residence directory (regions complete; cities a curated starter list with "Other city"; countries via CLDR).
-    geo: { version: GEO_VERSION, source: GEO_SOURCE, countries: COUNTRY_CODES, saRegions: SA_REGIONS },
+    changeHistory: src.CHANGE_HISTORY, childAgreementAge: CHILD_AGREEMENT_AGE, declarationItems: v.declarationItems,
+    privacyNotice: src.PRIVACY_NOTICE, consentForm: src.CONSENT_FORM, questionnaire: src.QUESTIONNAIRE,
+    // r2-2 draft only: residence directory (regions complete; cities a curated starter list with "Other city"; countries via CLDR).
+    ...(v.residence ? { geo: { version: GEO_VERSION, source: GEO_SOURCE, countries: COUNTRY_CODES, saRegions: SA_REGIONS } } : {}),
   };
 }
 
@@ -83,10 +127,10 @@ const fold = (s: string) => s.normalize('NFC').trim().replace(/\s+/g, ' ').toLoc
 
 /** Checks a submitted consent against the current pack and the order details. Throws on any problem. */
 export async function checkPackConsent(
-  tx: Queryable, input: ConsentPackInput | undefined, order: { relationship: string; signerFullName: string; patientAgeYears: number },
+  tx: Queryable, config: PackConfig, input: ConsentPackInput | undefined, order: { relationship: string; signerFullName: string; patientAgeYears: number },
 ): Promise<PackVersion> {
   if (!input) throw invalid('CONSENT_REQUIRED', 'Please complete the consent form.', { missing: ['consentPack'] });
-  const v = await currentPackVersion(tx);
+  const v = await currentPackVersion(tx, config);
   if (input.packVersionId !== v.id || input.contentSha256 !== v.contentSha256) {
     throw new AppError(409, 'CONSENT_OUTDATED', 'The consent text has changed. Please review and accept the current version.');
   }
@@ -123,7 +167,7 @@ export async function recordPackConsent(
   const evidence = {
     pack: { id: v.id, reference: v.reference, version: v.version, contentSha256: v.contentSha256 },
     order: { registrationId: ctx.registrationId, orderId: ctx.trackingId, customerId: customerCode, patientId: ctx.patientId, accountUserId: ctx.userId },
-    required: input.required, optional: input.optional, declarationItems: DECLARATION_ITEMS,
+    required: input.required, optional: input.optional, declarationItems: v.declarationItems,
     signer: { role: signerRole, name: signerName, method, guardian: input.guardian ?? null },
     locale: ctx.locale, signedAt, ip: ctx.ip, userAgent: ctx.userAgent,
   };
@@ -135,7 +179,7 @@ export async function recordPackConsent(
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,true,true,true,true,$11,$12,$13,$14,$15,$20,$16,$17,$18,$19) RETURNING id`,
     [ctx.registrationId, ctx.userId, ctx.patientId, v.id, customerCode, ctx.trackingId, ctx.locale, signerRole,
       input.guardian?.relationship ?? null, input.guardian?.childAgreement ?? null, input.optional.O1, input.optional.O2, input.optional.O3,
-      DECLARATION_ITEMS, signerName, signedAt, ctx.ip, ctx.userAgent, evidenceSha, method],
+      v.declarationItems, signerName, signedAt, ctx.ip, ctx.userAgent, evidenceSha, method],
   );
   return rows[0]!.id;
 }
@@ -211,8 +255,9 @@ export type SampleAnswers = {
 };
 export type LifestyleAnswers = Partial<Record<'Q1' | 'Q2' | 'Q3' | 'Q4' | 'Q5' | 'Q6' | 'Q7' | 'Q8' | 'Q9' | 'Q10', string | null>>;
 
-const LIFESTYLE = QUESTIONNAIRE.section2.items.filter((i): i is Extract<QItem, { kind: 'single' }> => i.kind === 'single');
-const TREATMENT_KINDS = QUESTIONNAIRE.section1.treatmentOptions.kinds.map((k) => k.value);
+// Section 1 options and section 2 (Q1–Q10) are identical in every revision.
+const LIFESTYLE = V10_QUESTIONNAIRE.section2.items.filter((i): i is Extract<QItem, { kind: 'single' }> => i.kind === 'single');
+const TREATMENT_KINDS = V10_QUESTIONNAIRE.section1.treatmentOptions.kinds.map((k) => k.value);
 
 /**
  * Section 1. The home postal code is the ONLY postal code field (the residence section reuses it): five digits in
@@ -350,7 +395,9 @@ export type OrderChecks = {
 export async function orderChecks(db: Queryable, registrationId: string): Promise<OrderChecks> {
   const r = (await db.query<{ oc: string | null; withdrawn: boolean; sample_complete: boolean | null; blocks: boolean | null; kit: boolean; retired: boolean | null; residence: boolean }>(
     `SELECT oc.id AS oc,
-            EXISTS (SELECT 1 FROM questionnaire_answers ra WHERE ra.registration_id = reg.id AND ra.section = 'residence') AS residence,
+            -- The residence section is required only by a pack revision that asks for it (the r2 draft; not v1.0).
+            EXISTS (SELECT 1 FROM questionnaire_answers ra WHERE ra.registration_id = reg.id AND ra.section = 'residence')
+              OR NOT EXISTS (SELECT 1 FROM consent_pack_versions v WHERE v.id = oc.pack_version_id AND v.content #> '{questionnaire,residence}' IS NOT NULL) AS residence,
             -- Milestone 4: a consent signed on a retired pack revision must be renewed before payment or collection.
             (SELECT v.status = 'retired' FROM consent_pack_versions v WHERE v.id = oc.pack_version_id) AS retired,
             EXISTS (SELECT 1 FROM kit_assignments ka WHERE ka.registration_id = reg.id AND ka.released_at IS NULL) AS kit,
@@ -379,7 +426,7 @@ export async function orderChecks(db: Queryable, registrationId: string): Promis
 export const CHECK_ERRORS: Record<OrderChecks['problems'][number], string> = {
   CONSENT_WITHDRAWN: 'A required consent for this order was withdrawn. The sample cannot be collected.',
   CONSENT_RENEWAL_REQUIRED: 'The consent for this order must be renewed on the current consent form before payment or collection.',
-  QUESTIONNAIRE_INCOMPLETE: 'The required customer questionnaire (sample information and current residential location) must be completed before collection.',
+  QUESTIONNAIRE_INCOMPLETE: 'The required part of the customer questionnaire must be completed before collection.',
   HAIR_PRODUCTS_48H: 'Hair oils, sprays or other products were used in the last 48 hours. The sample cannot be taken until an authorised reassessment is recorded at collection.',
   KIT_NOT_LINKED: 'Scan and link a kit received at this branch before collecting the sample.',
 };
