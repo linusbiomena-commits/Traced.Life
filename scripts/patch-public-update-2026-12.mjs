@@ -91,7 +91,7 @@ let currentFile = '';
 //    the existing enquiry form (email to LinusBio MENA); no payment, subscription or registration is connected.
 const PKG_MARK = '<!-- traced-packages-2026-12';
 const PKG_ANCHOR = '<div id="shopify-section-template--19983400108106__common_content_explorer_tdLAmy"';
-const PKG_CSS = '<link rel="stylesheet" href="/traced-packages.css?v=20261201b">';
+const PKG_CSS = '<link rel="stylesheet" href="/traced-packages.css?v=20261207b">';
 const FORM_OPEN = '<form id="traced-enquiry-form" class="traced-enquiry" novalidate>';
 function packages(html, lang) {
   if (!currentFile.split(path.sep).join('/').includes('/products/test/')) return html;
@@ -107,6 +107,7 @@ function packages(html, lang) {
     if (i < 0) return html;
     html = html.slice(0, i) + packagesSection(lang) + html.slice(i);
   }
+  html = html.replace(/<link rel="stylesheet" href="\/traced-packages\.css\?v=[^"]*">/, PKG_CSS);
   if (!html.includes(PKG_CSS)) html = html.replace('</head>', `${PKG_CSS}
 </head>`);
   if (!html.includes('name="package"')) html = html.replace(FORM_OPEN, `${FORM_OPEN}<input type="hidden" name="package" value="">`);

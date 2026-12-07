@@ -226,6 +226,29 @@ describe('public website navigation', () => {
       expect(html).not.toMatch(/●|LinusBio MENA Terms and Conditions/);
     }
   });
+
+  it('packages show no pricing, Duo wording, and the US address is labelled Lab (owner, 7 Dec 2026)', () => {
+    for (const lang of ['en', 'ar'] as const) {
+      const rel = lang === 'en' ? 'traced/products/test/index.html' : 'ar/traced/products/test/index.html';
+      const html = readFileSync(path.join(ROOT, 'dist', rel), 'utf8');
+      const a = html.indexOf('<!-- traced-packages-2026-12');
+      const section = html.slice(a, html.indexOf('<!-- /traced-packages-2026-12 -->'));
+      expect(a, rel).toBeGreaterThan(-1);
+      expect(section.split('class="tpk-card"').length - 1, rel).toBe(3);
+      expect(section.split('data-traced-package=').length - 1, rel).toBe(3);
+      expect(section, rel).not.toMatch(/SAR|ريال|VAT|ضريبة|\d,\d{3}|price|السعر|سعر|tpk-card__price|tpk__lead|partner doctor|confirmatory|أطباء الشريك|تأكيدية/i);
+      // Comparison table: five rows (tests, frequency, doctor reviews, blood panels, care coordinator).
+      expect(section.split('<th scope="row">').length - 1, rel).toBe(5);
+    }
+    const en = readFileSync(path.join(ROOT, 'dist/traced/products/test/index.html'), 'utf8');
+    expect(en).toContain('<li>Two doctor reviews</li><li>One blood panel</li>');
+    for (const rel of publicPages) {
+      const html = readFileSync(path.join(ROOT, rel), 'utf8');
+      if (!html.includes('data-traced-attribution')) continue;
+      expect(html, rel).not.toMatch(/>Office: |>المكتب: /);
+      expect(html, rel).toMatch(/>Lab: <a |>المختبر: <a /);
+    }
+  });
 });
 
 describe('committed evidence', () => {
