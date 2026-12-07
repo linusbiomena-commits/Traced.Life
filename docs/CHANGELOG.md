@@ -1,6 +1,6 @@
 # TRACED: Changelog
 
-## 2026-12-07: Order form changes requested by the owner (migration 0033; local, not deployed)
+## 2026-12-07: Order form changes requested by the owner (migration 0033; deployed `8d277a8`, website `dpl_9up4ovdxWvkYWsVSVsQKXtoWL1Bq`)
 - Date of birth: day, month and year selects (full date).
 - Wareed home visit: the customer shares the home location: **Use my current location** (browser location, only after the customer allows it) or a pasted Google Maps / Apple Maps link (https only), plus optional address and directions. Required for a home visit, refused for other methods (`HOME_LOCATION_REQUIRED`, `HOME_LOCATION_LINK_INVALID`). Stored encrypted (`home_visit_locations`, 0033); shown only in the admin order record and to the branch's home-visit coordinators; never sent to the laboratory, in e-mails or exports. Not kept in the saved draft. `Permissions-Policy` now allows `geolocation=(self)`.
 - Consent: the typed-name signature is removed; one **Agree to all** button ticks C1–C4 (each box stays visible and can be unticked). The record keeps the order-form name with method `account_confirmation` (0033 widens the method check; earlier `typed_name` records unchanged; older clients may still send a typed name).
