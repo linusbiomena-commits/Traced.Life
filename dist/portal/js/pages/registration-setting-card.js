@@ -1,6 +1,7 @@
 import { api } from '../core/api.js';
 import { h, mount, nextId } from '../core/dom.js';
 import { formatDateTime, t } from '../core/i18n.js';
+import { pageUrl } from '../core/paths.js';
 import { stepUp } from '../core/step-up.js';
 import { alertBox, errorMessage, setBusy } from '../core/ui.js';
 
@@ -17,14 +18,47 @@ export async function registrationSettingCard(session) {
   const render = (v) => {
     const open = v.state === 'open';
     const r = v.readiness;
+    // Compatible with the API of 4cda59e, which does not send the approved-only counts yet: in production the counts
+    // it sends are approved-only already.
+    const prodOnly = r.acceptedConsentStatus === 'approved';
+    const c = { ...r.consents, approvedEn: r.consents.approvedEn ?? (prodOnly ? r.consents.en : 0), approvedAr: r.consents.approvedAr ?? (prodOnly ? r.consents.ar : 0) };
+    r.collectionInstructions.approvedLocales ??= prodOnly ? r.collectionInstructions.locales : [];
+    if (r.collectionBlockers === undefined) r.collectionBlockers = r.collectionInstructions.ready ? [] : ['collection_instructions'];
+    if (v.ready === undefined) v.ready = r.blockers.length === 0;
+    const n = c.requiredPerLanguage;
+    const badge = (good, text) => h('span', { class: `p-badge${good ? '' : ' p-badge--warning'}` }, text);
+    const action = (key, page) => h('span', {}, t(key), page ? [' ', h('a', { href: pageUrl(page) }, t(`regset.go.${page}`))] : null);
+    // One row per prerequisite: what it is, its state, and how to resolve it when missing.
+    const rows = [
+      [t('regset.state'), badge(open, t(open ? 'regset.state.open' : 'regset.state.closed')), open ? null : t('regset.fix.open')],
+      [t('regset.readiness'), badge(v.ready, t(v.ready ? 'regset.ready' : 'regset.notReady')), null],
+      ...(c.mode === 'pack'
+        ? [[t('regset.consents'), badge(c.ready, t('regset.consents.pack')), null]]
+        : (['en', 'ar']).map((l) => {
+          const approvedN = l === 'en' ? c.approvedEn : c.approvedAr;
+          const acceptedN = l === 'en' ? c.en : c.ar;
+          return [t(`regset.consents.${l}`), badge(acceptedN >= n, `${approvedN}/${n}${acceptedN > approvedN ? ` · ${t('regset.consents.provisionalToo', { n: acceptedN })}` : ''}`),
+            acceptedN >= n ? null : t('regset.fix.consents')];
+        })),
+      [t('regset.branches'), badge(r.branches.ready, String(r.branches.active)), r.branches.ready ? null : action('regset.fix.branches', 'admin-branches')],
+      [t('regset.instructions'), badge(r.collectionInstructions.ready,
+        r.collectionInstructions.approvedLocales.length ? t('regset.instructions.approved', { l: r.collectionInstructions.approvedLocales.join(' + ').toUpperCase() })
+          : r.collectionInstructions.ready ? t('regset.instructions.provisionalOnly') : t('regset.instructions.none')),
+        r.collectionInstructions.ready ? null : action('regset.fix.instructions', 'admin-instructions')],
+      [t('regset.available'), badge(v.customersCanRegister, t(v.customersCanRegister ? 'regset.available.yes' : 'regset.available.no')), null],
+    ];
+    const table = h('table', { class: 'p-table' },
+      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, t('regset.col.item')), h('th', { scope: 'col' }, t('regset.col.status')), h('th', { scope: 'col' }, t('regset.col.action')))),
+      h('tbody', {}, ...rows.map(([a, b, x]) => h('tr', {}, h('th', { scope: 'row' }, a), h('td', {}, b), h('td', {}, x ?? '–')))));
     const blockers = r.blockers.map((b) => h('li', {}, b === 'consent_documents'
-      ? t('regset.block.consents', { en: r.consents.en, ar: r.consents.ar, n: r.consents.requiredPerLanguage })
+      ? t('regset.block.consents', { en: c.en, ar: c.ar, n })
       : t('regset.block.branch')));
     const summary = !open
       ? alertBox('warning', t('regset.closedNow'))
       : blockers.length
         ? alertBox('warning', t('regset.openButBlocked'), null, h('ul', { class: 'p-list' }, ...blockers))
         : alertBox('success', t('regset.openReady'));
+    const collectionNote = r.collectionBlockers.length ? alertBox('info', t('regset.collectionBlocked')) : null;
 
     const target = open ? 'closed' : 'open';
     const reasonId = nextId('reason');
@@ -54,14 +88,10 @@ export async function registrationSettingCard(session) {
     });
 
     mount(box,
-      h('dl', { class: 'p-dl' },
-        h('dt', {}, t('regset.state')), h('dd', {}, h('strong', {}, t(open ? 'regset.state.open' : 'regset.state.closed'))),
-        h('dt', {}, t('regset.changed')), h('dd', {}, v.updatedAt ? `${formatDateTime(v.updatedAt)}${v.updatedBy ? ` · ${v.updatedBy}` : ''}` : '–'),
-        h('dt', {}, t('regset.consents')), h('dd', {}, r.consents.mode === 'pack' ? t('regset.consents.pack')
-          : t('regset.consents.count', { en: r.consents.en, ar: r.consents.ar, n: r.consents.requiredPerLanguage, status: t(`regset.status.${r.acceptedConsentStatus}`) })),
-        h('dt', {}, t('regset.branches')), h('dd', {}, String(r.branches.active)),
-        h('dt', {}, t('regset.instructions')), h('dd', {}, r.collectionInstructions.ready ? r.collectionInstructions.locales.join(', ').toUpperCase() : t('regset.instructions.none'))),
+      h('div', { class: 'p-table-wrap' }, table),
       h('div', { class: 'p-mt-m' }, summary),
+      collectionNote ? h('div', { class: 'p-mt-s' }, collectionNote) : null,
+      h('p', { class: 'p-muted p-mt-s' }, v.updatedAt ? t('regset.changedLine', { at: formatDateTime(v.updatedAt), by: v.updatedBy ?? '–' }) : ''),
       h('p', { class: 'p-muted p-mt-s' }, t('regset.scope')),
       form);
   };

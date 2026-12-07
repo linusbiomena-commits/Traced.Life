@@ -39,8 +39,9 @@ describe('Customer Registration setting (Super Administrator)', () => {
   it('defaults to open, with the readiness of this environment', async () => {
     const res = await superAdmin.c.get(ROUTE);
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ state: 'open', customersCanRegister: true,
-      readiness: { environment: 'non_production', acceptedConsentStatus: 'approved_or_provisional', consents: { ready: true, requiredPerLanguage: 4 }, branches: { ready: true }, blockers: [] } });
+    expect(res.body).toMatchObject({ state: 'open', ready: true, customersCanRegister: true,
+      readiness: { environment: 'non_production', acceptedConsentStatus: 'approved_or_provisional', consents: { ready: true, requiredPerLanguage: 4, en: 4, ar: 4, approvedEn: 0, approvedAr: 0 },
+        branches: { ready: true }, collectionInstructions: { ready: true, approvedLocales: [] }, blockers: [], collectionBlockers: [] } });
   });
 
   it('only the super administrator may read or change it (an administrator may not)', async () => {
@@ -147,6 +148,13 @@ describe('production: the switch never bypasses the approved-consent safeguard (
     const r0 = await registrationReadiness(prodDeps);
     expect(r0).toMatchObject({ environment: 'production', acceptedConsentStatus: 'approved', consents: { ready: false, en: 0, ar: 0 } });
     expect(r0.blockers).toContain('consent_documents');
+    expect(r0.collectionBlockers).toEqual(['collection_instructions']); // production ignores the provisional instructions
+    const adminView = createApp(prodDeps);
+    const sa = new TestClient(adminView, '198.51.100.241');
+    sa.cookie = superAdmin.c.cookie; sa.csrf = superAdmin.c.csrf;
+    const v0 = await sa.get(ROUTE);
+    expect(v0.status).toBe(200);
+    expect(v0.body).toMatchObject({ state: 'open', ready: false, customersCanRegister: false, readiness: { consents: { approvedEn: 0, approvedAr: 0 } } });
 
     // A customer of the production-mode app (same database; sessions are shared through the cookie).
     const cust = await t.customer();
@@ -163,7 +171,8 @@ describe('production: the switch never bypasses the approved-consent safeguard (
     const release = validateRelease({ version: '9.0', effectiveFrom: new Date().toISOString(), approvalReference: 'SYNTHETIC-REF-0099', documents }, { baseDir: '.', target: 'development' });
     await publishRelease(t.db, await planRelease(t.db, release, { publisherEmail: superAdmin.email, target: 'development' }));
     const r1 = await registrationReadiness(prodDeps);
-    expect(r1).toMatchObject({ consents: { ready: true, en: 4, ar: 4, missing: [] }, blockers: [] });
+    expect(r1).toMatchObject({ consents: { ready: true, en: 4, ar: 4, approvedEn: 4, approvedAr: 4, missing: [] }, blockers: [] });
+    expect((await sa.get(ROUTE)).body).toMatchObject({ ready: true, customersCanRegister: true });
     const ar = await pc.get('/me/registration-form?locale=ar');
     expect(ar.status, JSON.stringify(ar.body)).toBe(200);
     expect(ar.body.consents.every((d: { provisional: boolean }) => !d.provisional)).toBe(true);

@@ -48,9 +48,18 @@ export async function registrationReadiness(deps: Deps) {
   const consentReady = config.consentPack || (typesFor('en').length === CONSENT_TYPES.length && typesFor('ar').length === CONSENT_TYPES.length);
   const branches = Number((await db.query<{ n: string }>('SELECT count(*) AS n FROM collection_branches WHERE active')).rows[0]!.n);
   const instructions = await currentInstructions(db, config);
+  // Approved-only counts, whatever this environment accepts (what production will need).
+  const approved = await db.query<{ locale: 'en' | 'ar'; n: number }>(
+    `SELECT locale, count(DISTINCT doc_type)::int AS n FROM consent_documents WHERE status = 'approved' AND effective_from <= now() GROUP BY locale`);
+  const approvedFor = (l: 'en' | 'ar') => approved.rows.find((r) => r.locale === l)?.n ?? 0;
+  const approvedInstr = (await db.query<{ locale: string }>(
+    `SELECT DISTINCT locale FROM collection_instructions WHERE status = 'approved' AND effective_from <= now()`)).rows.map((r) => r.locale).sort();
+  const instructionsReady = (['en', 'ar'] as const).every((l) => instructions.some((i) => i.locale === l));
   const blockers: string[] = [];
   if (!consentReady) blockers.push('consent_documents');
   if (branches === 0) blockers.push('active_branch');
+  // Registration does not need them, but no sample can be collected until both languages exist.
+  const collectionBlockers = instructionsReady ? [] : ['collection_instructions'];
   return {
     environment: config.env === 'production' ? 'production' : 'non_production',
     acceptedConsentStatus: config.env === 'production' ? 'approved' : 'approved_or_provisional',
@@ -59,13 +68,15 @@ export async function registrationReadiness(deps: Deps) {
       requiredPerLanguage: CONSENT_TYPES.length,
       en: typesFor('en').length,
       ar: typesFor('ar').length,
+      approvedEn: approvedFor('en'),
+      approvedAr: approvedFor('ar'),
       missing: config.consentPack ? [] : CONSENT_TYPES.flatMap((t) => (['en', 'ar'] as const).filter((l) => !docs.some((d) => d.type === t && d.locale === l)).map((l) => `${t}.${l}`)),
       ready: consentReady,
     },
     branches: { active: branches, ready: branches > 0 },
-    // Not needed to register; needed before staff can collect a sample.
-    collectionInstructions: { locales: instructions.map((i) => i.locale).sort(), ready: instructions.length > 0 },
+    collectionInstructions: { locales: instructions.map((i) => i.locale).sort(), approvedLocales: approvedInstr, ready: instructionsReady },
     blockers,
+    collectionBlockers,
   };
 }
 
@@ -77,7 +88,7 @@ export function adminSettingsRoutes(deps: Deps) {
   const view = async () => {
     const setting = await customerRegistrationSetting(db);
     const readiness = await registrationReadiness(deps);
-    return { ...setting, customersCanRegister: setting.state === 'open' && readiness.blockers.length === 0, readiness };
+    return { ...setting, ready: readiness.blockers.length === 0, customersCanRegister: setting.state === 'open' && readiness.blockers.length === 0, readiness };
   };
 
   r.get('/settings/customer-registration', control, async (c) => c.json(await view()));

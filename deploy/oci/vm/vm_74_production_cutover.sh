@@ -163,12 +163,20 @@ pub=$(pg "select has_database_privilege('public','traced_preview','CONNECT')" 2>
 echo "INFO  pilot archive kept: $(pg "select count(*) from users" traced_preview) users, $(pg "select count(*) from kits" traced_preview) kits, $(pg "select count(*) from registrations" traced_preview) orders, $(pg "select count(*) from audit_logs" traced_preview) audit rows (read as postgres only)"
 echo "INFO  pilot Kit IDs: $(pg "select min(kit_code) || ' .. ' || max(kit_code) || ' (' || count(*) || ' kits), last kit_sequence ' || (select last_value from kit_sequence) from kits" traced_preview); production treats typed IDs up to TRC-SA-$(printf %05d "$(docker exec traced-api node --import tsx -e "import('./server/src/config.ts').then(m=>console.log(m.loadConfig(process.env).pilotKitSeqMax))" 2>/dev/null | tail -1)") as pilot-range"
 echo "== production database traced"
+# Live production (owner, 8 Dec 2026): the database is no longer expected to be empty. Existing records are
+# VERIFIED, never reset or deleted: counters must cover every issued identifier, and the inventory is listed.
 k=$(pg "select last_value from kit_sequence"); c=$(pg "select last_value from customer_sequence"); t=$(pg "select count(*) from tracking_sequences")
-[ "$k" = 0 ] && ok "kit_sequence 0: first Kit ID TRC-SA-00001" || bad "kit_sequence $k"
-[ "$c" = 0 ] && ok "customer_sequence 0: first Customer ID CUS-SA-00001" || bad "customer_sequence $c"
-[ "$t" = 0 ] && ok "no Order Tracking period used: first ID TRC-SA-$(TZ=Asia/Riyadh date +%m/%y)-00001" || bad "tracking periods used: $t"
-nonzero=$(pg "select string_agg(t, ', ') from (select table_name t from information_schema.tables where table_schema='public' and table_type='BASE TABLE' and table_name not in ('schema_migrations','deployment_environment','roles','permissions','role_permissions','partners','central_locations','kit_sequence','customer_sequence','audit_logs','sessions','rate_limits','audit_checkpoints','audit_verifications') order by 1) x where (xpath('/row/n/text()', query_to_xml('select count(*) as n from public.' || quote_ident(t), false, true, '')))[1]::text::int > 0")
-[ -z "$nonzero" ] && ok "no operational records in any production table (users, orders, kits, samples, shipments, reports, mail, ...)" || bad "tables with rows: $nonzero"
+kmax=$(pg "select coalesce(max(kit_seq), 0) from kits"); kn=$(pg "select count(*) from kits")
+[ "$kmax" -le "$k" ] && ok "kit_sequence $k covers every issued Kit ID (highest TRC-SA-$(printf %05d "$kmax"), $kn kits); next Kit ID TRC-SA-$(printf %05d $((k + 1)))" || bad "kit_sequence $k is below the highest issued kit_seq $kmax"
+cmax=$(pg "select coalesce(max(substring(customer_code from 8)::bigint), 0) from users where customer_code is not null")
+[ "${cmax:-0}" -le "$c" ] && ok "customer_sequence $c covers every issued Customer ID (highest CUS-SA-$(printf %05d "$cmax"), $(pg "select count(*) from users where customer_code is not null") assigned)" || bad "customer_sequence $c is below the highest issued Customer ID $cmax"
+echo "INFO  Order Tracking periods used: $t"
+echo "INFO  kits by status: $(pg "select coalesce(string_agg(status || ' ' || n, ', ' order by status), 'none') from (select status, count(*) n from kits group by 1) x")"
+echo "INFO  kit codes: $(pg "select coalesce(min(kit_code) || ' .. ' || max(kit_code), 'none') from kits"); batches $(pg "select count(*) from kit_batches"); label prints $(pg "select count(*) from kit_label_prints"); kit events $(pg "select count(*) from kit_events")"
+echo "INFO  accounts by role: $(pg "select coalesce(string_agg(r || ' ' || n, ', ' order by r), 'none') from (select coalesce(ur.role_key, '(no role)') r, count(distinct u.id) n from users u left join user_roles ur on ur.user_id = u.id group by 1) x"); by status: $(pg "select string_agg(status || ' ' || n, ', ' order by status) from (select status, count(*) n from users group by 1) x")"
+echo "INFO  orders $(pg "select count(*) from registrations"), patients $(pg "select count(*) from patients"), samples $(pg "select count(*) from samples")"
+echo "INFO  e-mail outbox by kind/status: $(pg "select coalesce(string_agg(kind || ':' || status || ' ' || n, ', ' order by kind, status), 'none') from (select kind, status, count(*) n from email_outbox group by 1, 2) x")"
+echo "INFO  audit events by action: $(pg "select coalesce(string_agg(action || ' ' || n, ', ' order by action), 'none') from (select action, count(*) n from audit_logs group by 1) x")"
 echo "INFO  security/system rows since the switch (allowed): audit_logs $(pg "select count(*) from audit_logs"), sessions $(pg "select count(*) from sessions"), rate_limits $(pg "select count(*) from rate_limits")"
 echo "INFO  scheduled jobs: $(systemctl is-active traced-outbox.timer traced-audit-checkpoint.timer traced-checkpoint-upload.timer | xargs)"
 echo "RESULT: $fails failure(s)"
