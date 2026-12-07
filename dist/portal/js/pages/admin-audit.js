@@ -7,7 +7,7 @@ import { adminPage, auditActionLabel, control, input, ltr, qs, roleLabel, select
 
 // Audit log viewer (audit.read). Read-only. Viewers without personal-data permission (auditors)
 // receive entries with IP addresses, emails and free-text reasons already removed by the server.
-const PREFIXES = ['auth', 'registration', 'customer', 'patient', 'qr', 'sample', 'custody', 'staff', 'branch', 'instructions', 'email', 'report', 'audit', 'authz'];
+const PREFIXES = ['auth', 'registration', 'customer', 'patient', 'qr', 'sample', 'custody', 'kit', 'mena', 'shipment', 'laboratory', 'staff', 'branch', 'instructions', 'email', 'report', 'audit', 'authz'];
 
 export default async function render({ app, session }) {
   const full = can(session, 'registration.read_full');
@@ -26,7 +26,7 @@ export default async function render({ app, session }) {
 
   const meta = (m) => {
     const entries = Object.entries(m || {}).filter(([, v]) => v !== null && v !== undefined);
-    return entries.length ? h('pre', { class: 'p-code', dir: 'ltr' }, entries.map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join('\n')) : '–';
+    return entries.length ? h('pre', { class: 'p-code p-audit-meta', dir: 'ltr' }, entries.map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join('\n')) : '–';
   };
   const run = async (append) => {
     if (!append) {
@@ -49,7 +49,7 @@ export default async function render({ app, session }) {
         items.map((e) => [
           when(e.occurredAt), h('span', {}, auditActionLabel(e.action), h('br'), h('span', { class: 'p-small p-muted p-ltr', dir: 'ltr' }, e.action)), t(`admin.outcome.${e.outcome}`),
           h('span', {}, e.actorRole ? roleLabel(e.actorRole) : t('admin.audit.system'), e.actorEmail ? [h('br'), ltr(e.actorEmail)] : null),
-          e.targetType ? h('span', { class: 'p-small', dir: 'ltr' }, `${e.targetType}${e.targetId ? ` ${e.targetId}` : ''}`) : '–',
+          e.targetType ? h('span', { class: 'p-small p-audit-target', dir: 'ltr' }, `${e.targetType}${e.targetId ? ` ${e.targetId}` : ''}`) : '–',
           meta(e.metadata), full ? ltr(e.ip) : null,
         ].filter((x) => x !== null)), { caption: t('admin.audit.title') }));
     } catch (err) {

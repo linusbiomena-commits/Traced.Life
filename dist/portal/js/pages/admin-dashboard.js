@@ -59,7 +59,7 @@ export default async function render({ app, session }) {
         : h('p', { class: 'p-muted' }, t('admin.empty'))),
       card(t('admin.dash.byBranch'), table(
         [t('admin.col.branch'), t('admin.col.active'), t('admin.dash.registrations'), t('admin.dash.awaiting'), t('admin.dash.collected'), t('admin.dash.collectedRange')],
-        d.byBranch.map((b) => [branchText(b), t(b.active ? 'admin.yes' : 'admin.no'), String(b.registrations), String(b.awaiting), String(b.collected), String(b.collectedInRange)]),
+        d.byBranch.filter((b) => b.active || b.registrations + b.collected + b.awaiting > 0).map((b) => [branchText(b), t(b.active ? 'admin.yes' : 'admin.no'), String(b.registrations), String(b.awaiting), String(b.collected), String(b.collectedInRange)]),
         { numeric: [2, 3, 4, 5] })),
       d.recentActivity ? card(t('admin.dash.activity'), table(
         [t('admin.col.time'), t('admin.col.event'), t('admin.col.role'), t('admin.col.outcome')],

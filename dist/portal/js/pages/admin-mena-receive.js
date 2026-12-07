@@ -1,3 +1,4 @@
+import { can } from '../core/app.js';
 import { api } from '../core/api.js';
 import { h, mount } from '../core/dom.js';
 import { formatDateTime, t } from '../core/i18n.js';
@@ -13,7 +14,7 @@ import { newKey, sampleBadge, sampleScanner, stepsList } from './sample-common.j
 // receive (package condition, discrepancies) → accept for shipment / hold (reason) / reject (reason). Logistics data only.
 const REASONS = ['damaged_packaging', 'missing_sample', 'unreadable_label', 'identification_mismatch', 'insufficient_sample', 'other'];
 
-export default async function render({ app }) {
+export default async function render({ app, session }) {
   const result = h('div');
   let code = null;
   const show = async (c, message) => {
@@ -40,13 +41,15 @@ export default async function render({ app }) {
       h('h3', { class: 'p-h3' }, t(`mena.action.${action}`)),
       cond ? h('div', { class: 'p-field' }, h('label', { class: 'p-label' }, t('mena.packageCondition'), cond)) : null,
       reason ? h('div', { class: 'p-field' }, h('label', { class: 'p-label' }, t('mena.rejectReason'), reason)) : null,
-      action === 'accept_for_shipment' ? null : h('div', { class: 'p-field' }, h('label', { class: 'p-label' }, t(action === 'receive_at_mena' ? 'mena.discrepancies' : action === 'hold_at_mena' ? 'mena.holdReason' : 'mena.notes'), remarks)),
+      action === 'accept_for_shipment' && s.status !== 'on_hold_at_mena' ? null : h('div', { class: 'p-field' }, h('label', { class: 'p-label' },
+        t(action === 'accept_for_shipment' ? 'mena.holdResolution' : action === 'receive_at_mena' ? 'mena.discrepancies' : action === 'hold_at_mena' ? 'mena.holdReason' : 'mena.notes'), remarks)),
       status, h('div', { class: 'p-actions' }, btn));
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (cond && !cond.value) return mount(status, alertBox('error', t('error.CONDITION_REQUIRED')));
       if (reason && !reason.value) return mount(status, alertBox('error', t('error.REJECTION_REASON_REQUIRED')));
-      if (action === 'hold_at_mena' && !remarks.value.trim()) return mount(status, alertBox('error', t('error.REMARKS_REQUIRED')));
+      if (action === 'hold_at_mena' && !remarks.value.trim()) return mount(status, alertBox('error', t('error.HOLD_REASON_REQUIRED')));
+      if (action === 'accept_for_shipment' && s.status === 'on_hold_at_mena' && !remarks.value.trim()) return mount(status, alertBox('error', t('error.HOLD_RESOLUTION_REQUIRED')));
       setBusy(btn, true);
       try {
         const res = await api('POST', '/admin/mena/samples/action', {
@@ -76,10 +79,10 @@ export default async function render({ app }) {
           pu.partnerAcknowledgedAt ? t('partner.ack.doneAt', { at: formatDateTime(pu.partnerAcknowledgedAt) }) : t('pickup.ackPending')].filter(Boolean).join(' · '))] : null,
         d ? [h('dt', {}, t('partner.historicalDispatch')), h('dd', {}, `${formatDateTime(d.at)} · ${t(`mena.condition.${d.packageCondition || 'intact'}`)}${d.courier ? ` · ${d.courier}` : ''}${d.trackingNumber ? ` · ${d.trackingNumber}` : ''}`)] : null,
         r ? [h('dt', {}, t('mena.receivedAt')), h('dd', {}, `${formatDateTime(r.at)} · ${t(`mena.condition.${r.condition || 'intact'}`)}${r.notes ? ` · ${r.notes}` : ''}`)] : null,
-        s.menaHold && s.status === 'on_hold_at_mena' ? [h('dt', {}, t('mena.holdReason')), h('dd', {}, s.menaHold.reason)] : null,
+        s.menaHold ? [h('dt', {}, t(s.status === 'on_hold_at_mena' ? 'mena.holdReason' : 'mena.earlierHold')), h('dd', {}, `${formatDateTime(s.menaHold.at)} · ${s.menaHold.reason || '–'}`)] : null,
         i ? [h('dt', {}, t('mena.internationalDispatch')), h('dd', {}, [i.courier, i.shipmentTrackingNumber, i.laboratory].filter(Boolean).join(' · '))] : null),
       s.allowedActions.length ? s.allowedActions.map((a) => actionForm(s, a))
-        : alertBox('info', null, s.status === 'ready_for_shipment' ? t('mena.readyHint') : s.status === 'ready_for_dispatch' ? t('pickup.useQueue') : t('mena.noAction')),
+        : alertBox('info', null, s.status === 'ready_for_shipment' ? t('mena.readyHint') : s.status === 'ready_for_dispatch' ? t('pickup.useQueue') : t(can(session, 'mena.receive') ? 'mena.noActionStage' : 'mena.noActionPermission')),
       s.status === 'ready_for_dispatch' ? h('p', {}, h('a', { href: pageUrl('admin-mena-pickups') }, t('pickup.title'))) : null,
       s.status === 'ready_for_shipment' ? h('p', {}, h('a', { href: pageUrl('admin-shipments') }, t('mena.shipmentsTitle'))) : null,
       h('details', { class: 'p-details' }, h('summary', {}, t('sample.history')), stepsList(s.steps))));

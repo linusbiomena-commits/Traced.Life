@@ -35,12 +35,33 @@ export default async function render({ app }) {
   const selected = new Set();
   const reportResult = (res) => mount(note, alertBox('success', t('kit.received', { n: res.changed, same: res.unchanged })));
 
+  // A scanned kit is looked up first and shown with a confirmation step; nothing changes until staff confirm receipt.
+  const found = h('div', { 'aria-live': 'polite' });
   const scanner = sampleScanner(async (code) => {
+    mount(found, loading());
     try {
-      reportResult(await api('POST', '/staff/kits/receive', { code }));
-      await Promise.all([load(), loadSummary()]);
+      let kit;
+      try { ({ kit } = await api('POST', '/staff/kits/receipt-lookup', { code })); }
+      catch (err) {
+        if (err.status === 404) return mount(found, alertBox('error', t('kit.lookupNotFound')));
+        throw err;
+      }
+      const facts = h('dl', { class: 'p-dl' }, h('dt', {}, t('kit.kitId')), h('dd', {}, ltr(kit.kitId)), h('dt', {}, t('admin.col.status')), h('dd', {}, kitBadge(kit.status)),
+        h('dt', {}, t('admin.col.branch')), h('dd', {}, branchName(kit.branch)), h('dt', {}, t('kit.shipmentRef')), h('dd', {}, ltr(kit.shipmentRef)));
+      if (kit.status !== 'dispatched') return mount(found, h('div', { class: 'p-card p-stack' }, alertBox('info', null, t('kit.lookupAlreadyReceived', { kit: kit.kitId })), facts));
+      const confirm = h('button', { type: 'button', class: 'p-btn p-btn--dark' }, t('kit.confirmReceipt'));
+      const cancel = h('button', { type: 'button', class: 'p-btn p-btn--ghost', onclick: () => mount(found, null) }, t('kit.cancelLookup'));
+      confirm.addEventListener('click', async () => {
+        setBusy(confirm, true);
+        try {
+          await api('POST', '/staff/kits/receive', { kitIds: [kit.id] });
+          mount(found, alertBox('success', t('kit.receivedOne', { kit: kit.kitId })));
+          await Promise.all([load(), loadSummary()]);
+        } catch (err) { setBusy(confirm, false); mount(found, alertBox('error', errorMessage(err))); }
+      });
+      mount(found, h('div', { class: 'p-card p-stack' }, h('h3', { class: 'p-h3' }, t('kit.confirmTitle')), facts, h('div', { class: 'p-actions' }, confirm, cancel)));
     } catch (err) {
-      mount(scanner.status, alertBox('error', errorMessage(err)));
+      mount(found, alertBox('error', errorMessage(err)));
     }
   }, kitCodeFrom, KIT_SCANNER_LABELS);
 
@@ -98,7 +119,7 @@ export default async function render({ app }) {
   mount(app, h('div', { class: 'p-medium' },
     h('p', { class: 'p-badge p-badge--muted' }, t('staff.portal')),
     h('div', { class: 'p-mt-s' }, pageHeading(t('kit.staffTitle'), t('kit.staffLead'))),
-    h('div', { class: 'p-stack' }, scanner.el, note, homeKitReturn(),
+    h('div', { class: 'p-stack' }, scanner.el, found, note, homeKitReturn(),
       h('section', { class: 'p-card p-stack' }, h('h2', { class: 'p-h2' }, t('kit.inventoryTitle')), summary),
       h('section', { class: 'p-card p-stack' }, h('h2', { class: 'p-h2' }, t('kit.staffListTitle')),
         h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: 'kit-cat' }, t('kit.category')), cat), list, h('div', { class: 'p-actions' }, receiveBtn)))));

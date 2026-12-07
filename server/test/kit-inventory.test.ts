@@ -93,6 +93,11 @@ describe('allocation, dispatch and partner receipt', () => {
     const mine = (await staffRuh.c.get('/staff/kits')).body.items.filter((k: { id: string }) => ids.includes(k.id));
     expect(mine.map((k: { status: string; shipmentRef: string }) => [k.status, k.shipmentRef])).toEqual([['dispatched', 'SMSA 123456'], ['dispatched', 'SMSA 123456'], ['dispatched', 'SMSA 123456']]);
     const qr = decodeQrPng((await getBinary(t, admin.c, `/admin/kits/${ids[0]}/qr.png`)).body)!;
+    // Lookup before receipt: the scanned QR resolves to the branch's own kit and changes nothing; another branch sees "unknown".
+    expect((await staffRuh.c.post('/staff/kits/receipt-lookup', { code: qr })).body.kit).toMatchObject({ id: ids[0], status: 'dispatched' });
+    expect((await staffJed.c.post('/staff/kits/receipt-lookup', { code: qr })).body.error.code).toBe('KIT_NOT_RECOGNISED');
+    expect((await staffRuh.c.post('/staff/kits/receipt-lookup', { code: 'not-a-kit' })).status).toBe(404);
+    expect((await staffRuh.c.get('/staff/kits')).body.items.find((k: { id: string }) => k.id === ids[0]).status).toBe('dispatched');
     expect((await staffRuh.c.post('/staff/kits/receive', { code: qr })).body).toMatchObject({ changed: 1, unchanged: 0 });
     expect((await staffRuh.c.post('/staff/kits/receive', { code: qr })).body).toMatchObject({ changed: 0, unchanged: 1 }); // repeated scan
     expect((await staffRuh.c.post('/staff/kits/receive', { kitIds: ids.slice(0, 3) })).body).toMatchObject({ changed: 2, unchanged: 1 });

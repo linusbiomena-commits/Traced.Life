@@ -509,3 +509,7 @@ body.p-ops .p-container { padding-inline: var(--ui-space-6); }
 :root { --ui-danger: var(--color-error); --ui-danger-bg: var(--color-error-bg); }
 .p-btn--danger { background: var(--ui-surface); color: var(--ui-danger); border: 1px solid var(--ui-danger); }
 .p-btn--danger:hover { background: var(--ui-danger-bg); color: var(--ui-danger); }
+
+/* Audit log: details and target keep a readable width instead of wrapping one character per line. */
+.p-audit-meta { min-width: 16rem; max-width: 32rem; overflow-wrap: break-word; word-break: normal; }
+.p-audit-target { display: inline-block; min-width: 10rem; overflow-wrap: anywhere; }

@@ -317,6 +317,10 @@ export async function recordCustodyAction(deps: Deps, actor: SessionInfo, side: 
       if (!(rule.from as readonly string[]).includes(cur.status)) {
         throw new AppError(409, 'TRANSITION_NOT_ALLOWED', 'This action isn’t possible at the sample’s current stage.', { currentStatus: cur.status });
       }
+      // Accepting a kit that is on hold records how the hold was resolved (kept on the custody record).
+      if (input.action === 'accept_for_shipment' && cur.status === 'on_hold_at_mena' && !input.remarks?.trim()) {
+        throw invalid('HOLD_RESOLUTION_REQUIRED', 'Record how the hold was resolved before accepting the kit.');
+      }
       if (side === 'branch' && !(await assignedTo(tx, actor.userId, cur.branch_id))) throw new AppError(403, 'BRANCH_NOT_AUTHORIZED', 'You are no longer assigned to this branch.');
       // K1: laboratory assignment re-checked inside the transaction (an assignment revoked meanwhile is refused).
       if (side === 'laboratory') await assertLabAccess(tx, actor.userId, { id: found.id });

@@ -3,7 +3,7 @@ import { h, mount } from '../core/dom.js';
 import { statusLabel, t } from '../core/i18n.js';
 import { pageUrl } from '../core/paths.js';
 import { alertBox, errorMessage, loading } from '../core/ui.js';
-import { adminPage, ageText, branchText, control, genderText, input, ltr, qs, select, statusBadge, table, when } from './admin-common.js';
+import { adminPage, ageText, branchFilterOptions, branchText, control, genderText, input, ltr, qs, select, statusBadge, table, when } from './admin-common.js';
 
 const STATUSES = ['registration_completed', 'awaiting_sample_collection', 'sample_collected', 'sample_packaged', 'ready_for_dispatch', 'dispatched',
   'in_transit', 'received_by_laboratory', 'analysis_in_progress', 'analysis_completed', 'report_available', 'rejected', 'cancelled'];
@@ -26,7 +26,7 @@ export default async function render({ app }) {
 
   try {
     const stats = await api('GET', '/admin/stats');
-    for (const b of stats.byBranch) branch.append(h('option', { value: b.id, selected: b.id === params.get('branchId') || undefined }, branchText(b)));
+    branch.append(...branchFilterOptions(stats.byBranch, params.get('branchId') || ''));
   } catch {
     /* branch filter simply stays empty */
   }

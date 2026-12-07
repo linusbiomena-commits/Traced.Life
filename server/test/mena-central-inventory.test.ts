@@ -95,7 +95,11 @@ describe('Wareed → LinusBio MENA → laboratory', () => {
     expect((await menaAct(mena, s.kit.qr, 'hold_at_mena', 'received_at_mena')).body.error.code).toBe('REMARKS_REQUIRED');
     expect((await menaAct(mena, s.kit.qr, 'hold_at_mena', 'received_at_mena', { remarks: 'Paperwork check' })).body.status).toBe('on_hold_at_mena');
     expect((await ship([s.sampleId])).body.error.code).toBe('NOT_READY_FOR_SHIPMENT');
-    expect((await menaAct(mena, s.kit.qr, 'accept_for_shipment', 'on_hold_at_mena')).body.status).toBe('ready_for_shipment');
+    // Accepting from hold records how it was resolved; the hold stays visible on the record afterwards.
+    expect((await menaAct(mena, s.kit.qr, 'accept_for_shipment', 'on_hold_at_mena')).body.error.code).toBe('HOLD_RESOLUTION_REQUIRED');
+    const resolved = await menaAct(mena, s.kit.qr, 'accept_for_shipment', 'on_hold_at_mena', { remarks: 'Paperwork confirmed' });
+    expect(resolved.body.status).toBe('ready_for_shipment');
+    expect(resolved.body.sample.menaHold).toMatchObject({ reason: 'Paperwork check' });
     // The generic action endpoint never dispatches internationally.
     expect((await menaAct(mena, s.kit.qr, 'dispatch_to_laboratory', 'ready_for_shipment')).status).toBe(422);
     // Shipment: collection staff cannot create one; MENA prepares and dispatches.
@@ -149,7 +153,7 @@ describe('Wareed → LinusBio MENA → laboratory', () => {
     expect((await t.db.query<{ status: string }>('SELECT status FROM samples WHERE id = $1', [a.sampleId])).rows[0]!.status).toBe('ready_for_shipment');
     // Cancel, resolve, ship again (history kept).
     expect((await mena.post(`/admin/mena/shipments/${sh.body.shipment.id}/cancel`, { reason: 'one kit on hold' })).body.shipment.status).toBe('cancelled');
-    await menaAct(mena, b.kit.qr, 'accept_for_shipment', 'on_hold_at_mena');
+    await menaAct(mena, b.kit.qr, 'accept_for_shipment', 'on_hold_at_mena', { remarks: 'resolved' });
     const sh2 = await ship([a.sampleId, b.sampleId]);
     const disp = await mena.post(`/admin/mena/shipments/${sh2.body.shipment.id}/dispatch`, {});
     expect(disp.status, JSON.stringify(disp.body)).toBe(200);

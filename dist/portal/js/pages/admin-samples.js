@@ -3,7 +3,7 @@ import { h, mount } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { pageUrl } from '../core/paths.js';
 import { alertBox, errorMessage, loading } from '../core/ui.js';
-import { adminPage, branchText, control, input, ltr, qs, select, table, when } from './admin-common.js';
+import { adminPage, branchFilterOptions, branchText, control, input, ltr, qs, select, table, when } from './admin-common.js';
 import { sampleBadge } from './sample-common.js';
 
 const STATUSES = ['collected', 'packaged', 'ready_for_dispatch', 'dispatched', 'in_transit', 'received_by_laboratory', 'analysis_in_progress', 'analysis_completed', 'report_available', 'rejected'];
@@ -19,7 +19,7 @@ export default async function render({ app }) {
   const counts = h('div', { class: 'p-grid p-grid--stats' });
   const list = h('div', {}, loading());
   try {
-    for (const b of (await api('GET', '/admin/stats')).byBranch) branch.append(h('option', { value: b.id }, branchText(b)));
+    branch.append(...branchFilterOptions((await api('GET', '/admin/stats')).byBranch));
   } catch { /* filter stays empty */ }
   const load = async () => {
     mount(list, loading());

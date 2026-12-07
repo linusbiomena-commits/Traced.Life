@@ -208,8 +208,8 @@ async function menaInBrowser(browser: Browser, kitId: string, courier: string, a
   await mena.page.getByRole('button', { name: 'Prepare shipment' }).click();
   await expect(mena.page.getByText(/Shipment prepared with 1 kit/)).toBeVisible();
   if (shotPrefix) await shot(mena.page, `${shotPrefix}-mena-shipment-prepared`);
-  mena.page.once('dialog', (d) => d.accept());
   await mena.page.getByRole('button', { name: 'Dispatch to Laboratory' }).first().click();
+  await mena.page.getByRole('button', { name: 'Dispatch now' }).click(); // in-page confirmation (no browser dialog)
   await expect(mena.page.locator('[data-shipment="dispatched"]').first()).toBeVisible();
   if (shotPrefix) {
     await shot(mena.page, `${shotPrefix}-mena-shipment-dispatched`);
@@ -457,9 +457,10 @@ test('kit inventory: generate, print labels, allocate, dispatch, partner receipt
   await staff.page.getByRole('checkbox', { name: first! }).check();
   await staff.page.getByRole('button', { name: 'Confirm receipt of selected kits' }).click();
   await expect(staff.page.getByText('Received: 1 (already received: 0).')).toBeVisible();
+  // A scanned / typed kit is looked up first; a kit already received changes nothing.
   await staff.page.getByLabel('Kit label content or Kit ID').fill(first!.toLowerCase());
   await staff.page.getByRole('button', { name: 'Find kit' }).click();
-  await expect(staff.page.getByText('Received: 0 (already received: 1).')).toBeVisible();
+  await expect(staff.page.getByText(`Kit ${first} is already received at your branch. Nothing was changed.`)).toBeVisible();
   await shot(staff.page, 'k03-staff-kit-receipt');
   // Admin scan: full kit record, no order linked yet.
   await admin.page.goto('/traced/admin/kit-scan/');

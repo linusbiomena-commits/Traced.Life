@@ -316,30 +316,34 @@ export default async function render({ app }) {
         : h('div', { class: 'p-review-section' }, h('h3', { class: 'p-h3' }, t('staffkit.linkTitle')), h('p', { class: 'p-muted p-small' }, t('staffkit.linkLead')), linkForm);
 
       // Identity (patient) and guardian blind match: shown only while that requirement is still open.
+      // Visible labels on every identity-check control (placeholders alone disappear while typing).
+      const labelled = (label, control) => { control.id = control.id || nextId('f'); return h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: control.id }, label), control); };
       const docSel = () => h('select', { class: 'p-input', 'aria-label': t('m4.docType') }, ['national_id', 'iqama', 'passport', 'gcc_id', 'family_card', 'birth_certificate'].map((d) => h('option', { value: d }, t(`m4.doc.${d}`))));
       const chk = (label) => { const id = nextId('c'); const input = h('input', { type: 'checkbox', id }); return { input, wrap: h('label', { class: 'p-check', for: id }, input, h('span', {}, label)) }; };
       const verdict = (res) => (res.status === 'verified' ? ['success', t('m4.matched')] : ['error', t('m4.notMatched', { n: res.attemptsLeft })]);
       const identityBox = () => {
         const pDoc = docSel(); const pPhoto = chk(t('m4.photoMatches'));
-        const pFirst = h('input', { class: 'p-input', placeholder: t('reg.firstName'), 'aria-label': t('reg.firstName'), autocomplete: 'off' });
-        const pLast = h('input', { class: 'p-input', placeholder: t('reg.lastName'), 'aria-label': t('reg.lastName'), autocomplete: 'off' });
-        const pMonth = h('input', { class: 'p-input', type: 'number', min: 1, max: 12, placeholder: t('reg.birthMonth'), 'aria-label': t('reg.birthMonth'), dir: 'ltr' });
-        const pYear = h('input', { class: 'p-input', type: 'number', min: 1900, max: 2100, placeholder: t('reg.birthYear'), 'aria-label': t('reg.birthYear'), dir: 'ltr' });
+        const pFirst = h('input', { class: 'p-input', autocomplete: 'off' });
+        const pLast = h('input', { class: 'p-input', autocomplete: 'off' });
+        const monthName = (m) => new Intl.DateTimeFormat(document.documentElement.lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2000, m - 1, 1)));
+        const pMonth = h('select', { class: 'p-input' }, h('option', { value: '' }, '—'), Array.from({ length: 12 }, (_, k) => h('option', { value: String(k + 1) }, monthName(k + 1))));
+        const pYear = h('input', { class: 'p-input', type: 'text', inputmode: 'numeric', maxlength: 4, pattern: '[0-9]{4}', dir: 'ltr', autocomplete: 'off' });
         const pBtn = h('button', { type: 'button', class: 'p-btn p-btn--dark' }, t('m4.checkIdentity'));
         pBtn.addEventListener('click', () => post(pBtn, 'identity/check', { subject: 'patient', documentType: pDoc.value, photoMatches: pPhoto.input.checked,
           firstName: pFirst.value, lastName: pLast.value, birthMonth: Number(pMonth.value) || undefined, birthYear: Number(pYear.value) || undefined }, verdict));
         return h('div', { class: 'p-review-section', 'data-requirement': 'identity' }, h('h3', { class: 'p-h3' }, t('elig.reason.IDENTITY_NOT_VERIFIED')), h('p', { class: 'p-muted p-small' }, t('elig.identityLead')),
-          h('div', { class: 'p-actions' }, pDoc, pFirst, pLast, pMonth, pYear), pPhoto.wrap, h('div', { class: 'p-actions' }, pBtn),
+          h('div', { class: 'p-filters' }, labelled(t('m4.docType'), pDoc), labelled(t('reg.firstName'), pFirst), labelled(t('reg.lastName'), pLast),
+            labelled(t('reg.birthMonth'), pMonth), labelled(t('reg.birthYear'), pYear)), pPhoto.wrap, h('div', { class: 'p-actions' }, pBtn),
           v.devVerificationAvailable ? h('div', { class: 'p-dev-panel p-mt-m', role: 'group' }, h('p', { class: 'p-small' }, t('id.devTitle')),
             h('div', { class: 'p-actions' }, ['verified', 'failed'].map((oc) => h('button', { type: 'button', class: 'p-btn p-btn--ghost', onclick: (e) => devVerify(v, oc, e.currentTarget) }, t(`id.dev.${oc}`))))) : null);
       };
       const guardianBox = () => {
         const gDoc = docSel(); const gPhoto = chk(t('m4.photoMatches')); const gRel = chk(t('m4.relationshipConfirmed'));
-        const gName = h('input', { class: 'p-input', placeholder: t('m4.guardianName'), 'aria-label': t('m4.guardianName'), autocomplete: 'off' });
+        const gName = h('input', { class: 'p-input', autocomplete: 'off' });
         const gBtn = h('button', { type: 'button', class: 'p-btn p-btn--dark' }, t('m4.checkGuardian'));
         gBtn.addEventListener('click', () => post(gBtn, 'identity/check', { subject: 'guardian', documentType: gDoc.value, photoMatches: gPhoto.input.checked, relationshipConfirmed: gRel.input.checked, fullName: gName.value }, verdict));
         return h('div', { class: 'p-review-section', 'data-requirement': 'guardian' }, h('h3', { class: 'p-h3' }, t('elig.reason.GUARDIAN_NOT_VERIFIED')),
-          h('p', { class: 'p-muted p-small' }, t('m4.guardianLead')), h('div', { class: 'p-actions' }, gDoc, gName), gRel.wrap, gPhoto.wrap, h('div', { class: 'p-actions' }, gBtn));
+          h('p', { class: 'p-muted p-small' }, t('m4.guardianLead')), h('div', { class: 'p-filters' }, labelled(t('m4.docType'), gDoc), labelled(t('m4.guardianName'), gName)), gRel.wrap, gPhoto.wrap, h('div', { class: 'p-actions' }, gBtn));
       };
       const payRef = h('input', { class: 'p-input', maxlength: 60, dir: 'ltr', placeholder: t('pay.reference'), 'aria-label': t('pay.reference') });
       const payBtn = h('button', { type: 'button', class: 'p-btn p-btn--ghost' }, t('pay.markPaid'));

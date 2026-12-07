@@ -171,6 +171,17 @@ export function staffKitRoutes(deps: Deps) {
   // D16: Partner inventory counts for the staff member's own branches (database counts, branch isolation).
   r.get('/kits/summary', receive, async (c) => c.json(await staffKitSummary(db, c.get('session')!.userId)));
 
+  /** Looks up one scanned / typed kit among the staff member's own branches' kits. Changes nothing. Another branch's or
+   *  partner's kit answers exactly like an unknown label. */
+  r.post('/kits/receipt-lookup', receive, async (c) => {
+    const body = await parseBody(c, z.strictObject({ code: z.string().trim().min(1).max(300) }));
+    await enforceRateLimit(db, { key: `kit_receipt_lookup:user:${c.get('session')!.userId}`, limit: 600, windowSeconds: 3600 });
+    const k = await resolveKit(db, deps, body.code);
+    const kit = k ? (await staffKits(db, c.get('session')!.userId)).find((x) => x.id === k.id) : undefined;
+    if (!kit) throw new AppError(404, 'KIT_NOT_RECOGNISED', 'This is not a recognised TRACED kit label.');
+    return c.json({ kit });
+  });
+
   r.post('/kits/receive', receive, async (c) => {
     const body = await parseBody(c, z.strictObject({ kitIds: kitIds.optional(), code: z.string().trim().min(1).max(300).optional() }));
     await enforceRateLimit(db, { key: `kit_receive:user:${c.get('session')!.userId}`, limit: 600, windowSeconds: 3600 });

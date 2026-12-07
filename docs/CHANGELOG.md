@@ -1,6 +1,16 @@
 # TRACED: Changelog
 
-## 2026-12-07: Revised report review workflow (migration 0032; local, not deployed)
+## 2026-12-07: Operational corrections (no migration; local, not deployed)
+- Partner Portal kits: a scanned or typed kit is looked up first (`POST /staff/kits/receipt-lookup`, changes nothing, branch-isolated) and received only after **Confirm receipt**; an already-received kit says so plainly.
+- International shipments: shipping form and dispatch / cancel actions shown only with the shipping permission; **Prepare shipment** disabled with no ready kit; a duplicate tracking number warns once; in-page confirmation for dispatch and cancellation (no browser dialogs).
+- Central inventory: accepting a kit from hold requires how the hold was resolved (`HOLD_RESOLUTION_REQUIRED`, enforced by the server); the hold stays visible as "Earlier hold"; separate messages for "no action at this stage" and "no permission".
+- Branch filters list active branches, plus inactive branches that still hold records (grouped separately); branches page filters by status and search with pages; staff list pages.
+- Identity check form: visible labels and a month list; laboratory questionnaire: restricted district shows the correct wording; audit log details no longer wrap one character per line and the area filter includes kits, central inventory, shipments and laboratories.
+
+## 2026-12-07: Operational portal shell and design tokens (website `dpl_2wsJnA2WcL2wU1wKv9jKYgGjLNT2`)
+- Sidebar / icon rail / drawer for the admin, laboratory and Partner portals (EN/AR); semantic tokens mapped to the current palette (no colour change). Details `docs/phase-4/erp-shell-and-tokens.md`.
+
+## 2026-12-07: Revised report review workflow (migration 0032; deployed `763c1af`)
 - A physician's clinical decision (Approved, Further Investigation Required, Corrections Required, Not Approved) now returns to LinusBio MENA ("Physician Review Completed — Awaiting MENA Decision"); only an approved decision can be accepted, anything else blocks release. Physicians never release or route to the laboratory.
 - Reviewers can refer a report to a named active physician (or any physician) with a reason and remarks, after QA or later; physicians see only reports in their scope. Responsible reviewer recorded, controlled reassignment, internal `review_task` notification (no patient data).
 - Reviewer dashboard: cards, view tabs, search (Kit, Order, LIS, Customer ID), physician and date filters, sort, pagination, failed-notification count. Record page: three primary actions, physician decision form, MENA decision panel, release confirmation summary.

@@ -3,7 +3,7 @@ import { h, mount } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { pageUrl } from '../core/paths.js';
 import { alertBox, errorMessage, loading, setBusy } from '../core/ui.js';
-import { actionForm, adminPage, card, checkbox, control, dl, input, ltr, table } from './admin-common.js';
+import { actionForm, adminPage, card, checkbox, control, dl, input, ltr, pagedList, select, table } from './admin-common.js';
 
 // Collection branches (branch.manage). Branches are never deleted; deactivating one that still
 // has registrations awaiting collection needs an explicit acknowledgement, and those
@@ -24,11 +24,27 @@ export default async function render({ app }) {
     addressEn: f.addressEn.value.trim(), addressAr: f.addressAr.value.trim(), sortOrder: Number(f.sortOrder.value || 0),
   });
 
+  const show = select([['active', t('admin.branch.filterActive')], ['inactive', t('admin.branch.filterInactive')], ['', t('admin.filter.any')]], 'active');
+  const find = input({ maxlength: 100, autocomplete: 'off', type: 'search' });
+  let all = [];
+  let lastMessage = null;
+  show.addEventListener('change', () => draw());
+  find.addEventListener('input', () => draw());
   const load = async (message) => {
-    const { items } = await api('GET', '/admin/branches');
+    all = (await api('GET', '/admin/branches')).items;
+    lastMessage = message || null;
+    draw();
+  };
+  const draw = () => {
+    const needle = find.value.trim().toLowerCase();
+    const items = all.filter((b) => (show.value === 'active' ? b.active : show.value === 'inactive' ? !b.active : true)
+      && (!needle || [b.code, b.nameEn, b.nameAr, b.cityEn, b.cityAr].some((x) => String(x || '').toLowerCase().includes(needle))));
+    const message = lastMessage;
     mount(host,
       message ? alertBox('success', message) : null,
-      items.map((b) => {
+      h('div', { class: 'p-card p-filter-grid' }, control(t('admin.col.status'), show), control(t('admin.branch.find'), find)),
+      h('p', { class: 'p-small p-muted' }, t('admin.search.count', { n: items.length })),
+      pagedList(items, (pageItems) => pageItems.map((b) => {
         const f = fields(b);
         const ack = checkbox(t('admin.branch.ack', { n: b.stats.pending }));
         return card(null,
@@ -59,7 +75,7 @@ export default async function render({ app }) {
                 return false;
               },
             })));
-      }));
+      }), { pageSize: 10 }));
   };
 
   const code = input({ maxlength: 32, autocomplete: 'off', dir: 'ltr' });

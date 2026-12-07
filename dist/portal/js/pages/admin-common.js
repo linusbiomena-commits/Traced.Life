@@ -49,6 +49,36 @@ export const labelFrom = (keys, fallback) => {
   return fallback;
 };
 export const roleLabel = (r) => (r ? labelFrom([`admin.role.${r}`], r) : '–');
+/**
+ * Branch filter options: active branches first; inactive branches only when they still hold records (history stays
+ * searchable), grouped under a separate heading. Directory entries that were never used are left out.
+ */
+export function branchFilterOptions(list, selected = '') {
+  const used = (b) => b.active || (b.registrations ?? 0) + (b.collected ?? 0) + (b.awaiting ?? 0) > 0 || b.id === selected;
+  const opt = (b) => h('option', { value: b.id, selected: b.id === selected || undefined }, branchText(b));
+  const active = list.filter((b) => b.active !== false);
+  const inactive = list.filter((b) => b.active === false && (b.registrations !== undefined ? used(b) : b.id === selected));
+  return [...active.map(opt), inactive.length ? h('optgroup', { label: t('admin.filter.inactiveBranches') }, inactive.map(opt)) : null].filter(Boolean);
+}
+/**
+ * Client-side pages for a list that is already loaded: `draw(itemsOfPage)` renders one page; a Previous / Next bar
+ * with "Page x of y (n items)" appears when there is more than one page. Returns the container element.
+ */
+export function pagedList(items, draw, { pageSize = 25 } = {}) {
+  const body = h('div');
+  const bar = h('nav', { class: 'p-pager', 'aria-label': t('rr.pagination') });
+  const pages = Math.max(1, Math.ceil(items.length / pageSize));
+  let page = 1;
+  const show = () => {
+    mount(body, draw(items.slice((page - 1) * pageSize, page * pageSize)));
+    if (pages < 2) return mount(bar, null);
+    const prev = h('button', { type: 'button', class: 'p-btn p-btn--ghost', disabled: page === 1 || undefined, onclick: () => { page -= 1; show(); } }, t('rr.prev'));
+    const next = h('button', { type: 'button', class: 'p-btn p-btn--ghost', disabled: page === pages || undefined, onclick: () => { page += 1; show(); } }, t('rr.next'));
+    mount(bar, [prev, h('span', { class: 'p-small p-muted' }, t('admin.pageOf', { page, pages, total: items.length })), next]);
+  };
+  show();
+  return h('div', { class: 'p-stack' }, body, bar);
+}
 export const branchText = (b) => (b ? (lang === 'ar' ? b.nameAr : b.nameEn) + (b.code ? ` (${b.code})` : '') : '–');
 export const genderText = (g) => (g ? t(`reg.gender.${g}`) : '–');
 export const relationshipText = (r) => t(`admin.relationship.${r}`);

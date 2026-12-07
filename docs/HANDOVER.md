@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-12-07 ~02:00 Riyadh. Pilot backend `traced-api:763c1af` (revised report workflow, migration 0032), website `dpl_FwWCyPRvWDnV6RjUSxniJMmoxnW3`, `traced_preview` 0001–0032, production 0001–0011 untouched. Two-step optional for every role. Phase 4 operational shell committed locally (not deployed). **Blocked on Oracle re-authentication by the owner** (see "Exact next action").
+**Last updated:** 2026-12-07 ~02:00 Riyadh. Pilot backend `traced-api:763c1af` (revised report workflow, migration 0032), `traced_preview` 0001–0032, production 0001–0011 untouched. Two-step optional for every role. Website `dpl_2wsJnA2WcL2wU1wKv9jKYgGjLNT2` adds the Phase 4 operational shell (`a1368c2`). Live journey 248/248.
 
 | Item | State |
 |---|---|
@@ -60,7 +60,7 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 
 - **Deployed `763c1af`:** backup `traced_preview-20261206T220054Z` → isolated restore `traced_preview_r_20261207_pre763c1af` (audit chain intact) → `vm_02` (0032) → `vm_23` (healthy) → `vm_67 synthetic_single_reviewer` → Vercel `dpl_FwWCyPRvWDnV6RjUSxniJMmoxnW3`. Rollback: `vm_23 4966762` + Vercel `dpl_EETxaYWNXeTqcmr33SkLua9bQ3LC` (0032 additive; set `vm_67 two_person` first).
 - **Live:** `vm_13` 247/248 — the only failure was the journey still expecting the old customer stage "uploaded" (fixed in `d48dfc1`, journey re-uploaded). Workflow steps passed live (physician decision returns to MENA, MENA accepts, release, corrected version). A rerun at 22:46 UTC stopped at 34/36 on the hourly account-setup limit (not changed); its run accounts were retired.
-- **Next (owner first):** `oci session authenticate --region me-riyadh-1 --profile-name TRACED`; then, in a fresh hourly window, `vm_13` (expect 248/248), then `vm_28` and `vm_64` in the following window.
+- **Update ~02:25:** Oracle re-authenticated; `vm_13` **248/248**. Phase 4 commit `a1368c2` (website only) deployed after backup `traced_preview-20261206T231656Z` + isolated restore check → Vercel `dpl_2wsJnA2WcL2wU1wKv9jKYgGjLNT2`; pilot gate verified. Next: `vm_28` and `vm_64` in the following hourly window.
 - **Phase 4 (local, see `docs/phase-4/erp-shell-and-tokens.md`):** sidebar / icon rail / drawer for admin, laboratory and Partner Portal (EN/AR); semantic tokens mapped to the current palette — the proposed new brand palette is NOT applied (owner reviewing); several small audit corrections. Deploy with the next window after the live checks.
 
 **7 Dec ~01:00 Riyadh: revised report workflow built (migration 0032), local tests green; deployment next.**

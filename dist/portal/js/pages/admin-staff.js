@@ -4,7 +4,7 @@ import { t } from '../core/i18n.js';
 import { can } from '../core/app.js';
 import { pageUrl } from '../core/paths.js';
 import { alertBox, errorMessage, loading, setBusy } from '../core/ui.js';
-import { adminPage, branchText, card, checkbox, control, input, ltr, qs, roleLabel, select, STAFF_ROLES, table, when, yesNo } from './admin-common.js';
+import { adminPage, branchText, card, checkbox, control, input, ltr, qs, roleLabel, select, STAFF_ROLES, table, when, pagedList, yesNo } from './admin-common.js';
 
 // Staff accounts: list, filters and invitations. Only roles the server says this account may
 // grant are offered (admins: collection staff and lab operators; super admins: all staff roles). No role is
@@ -29,14 +29,14 @@ export default async function render({ app, session }) {
     try {
       const res = await api('GET', `/admin/staff${qs({ q: q.value.trim(), role: role.value, status: status.value })}`);
       grantable = res.grantableRoles;
-      mount(list, table(
+      mount(list, pagedList(res.items, (pageItems) => table(
         [t('admin.col.name'), t('field.email'), t('admin.col.roles'), t('admin.col.status'), t('admin.staff.branches'), t('admin.staff.mfa'), t('admin.cust.lastLogin')],
-        res.items.map((u) => [
+        pageItems.map((u) => [
           h('a', { href: pageUrl('admin-staff-member', { id: u.id }) }, u.fullName || u.email),
           ltr(u.email), u.roles.map(roleLabel).join(', '),
           u.invitationPending && u.status === 'active' ? t('admin.staff.pending') : t(`admin.status.${u.status}`),
           u.branches.length ? u.branches.map(branchText).join(', ') : '–', yesNo(u.mfaEnabled), when(u.lastLoginAt),
-        ]), { caption: t('admin.staff.title') }));
+        ]), { caption: t('admin.staff.title') })));
       drawInvite();
     } catch (err) {
       mount(list, alertBox('error', errorMessage(err)));

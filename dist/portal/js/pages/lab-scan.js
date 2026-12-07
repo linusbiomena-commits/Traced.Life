@@ -121,7 +121,7 @@ export default async function render({ app }) {
     if (!q) return alertBox('info', null, t('m4.lab.noQuestionnaire'));
     const tr = (o) => (o ? (lang === 'ar' ? o.ar : o.en) : '');
     const item = (i) => [h('dt', {}, `${/^Q\d/.test(i.key) ? `${i.key}. ` : ''}${tr(i.question)}`),
-      h('dd', {}, i.answer ? tr(i.answer) : h('span', { class: 'p-muted' }, t(`m4.lab.state.${i.state}`)))];
+      h('dd', {}, i.answer ? tr(i.answer) : h('span', { class: 'p-muted' }, t(i.state === 'restricted' && i.key.startsWith('residence_') ? 'm4.lab.state.restrictedLocation' : `m4.lab.state.${i.state}`)))];
     return h('section', { class: 'p-review-section', 'aria-label': t('m4.lab.questionnaire') },
       h('h3', { class: 'p-h3' }, `A · ${tr(q.sectionA.title)}`),
       q.collectionMode === 'customer_declared' ? alertBox('info', null, t('m4.lab.declared')) : null,

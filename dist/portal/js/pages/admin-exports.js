@@ -3,7 +3,7 @@ import { api, apiDownload } from '../core/api.js';
 import { h, mount } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { alertBox, errorMessage, setBusy } from '../core/ui.js';
-import { adminPage, branchText, card, checkbox, control, input, ltr, select, textarea } from './admin-common.js';
+import { adminPage, branchFilterOptions, card, checkbox, control, input, ltr, select, textarea } from './admin-common.js';
 
 // Personal-data export (Phase 7, super administrators only: report.export_pii). Every export
 // needs a reason, a short date range, the columns actually required and a current authenticator
@@ -21,7 +21,8 @@ export default async function render({ app, session }) {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date()); // YYYY-MM-DD, Riyadh
   const from = input({ type: 'date', value: today, required: true });
   const to = input({ type: 'date', value: today, required: true });
-  const branch = select([['', t('admin.filter.any')], ...branches.map((b) => [b.id, branchText(b)])], '');
+  const branch = select([['', t('admin.filter.any')]], '');
+  branch.append(...branchFilterOptions(branches));
   const boxes = FIELDS.map((f) => ({ f, ...checkbox(t(`admin.export.field.${f}`)) }));
   const reason = textarea({ maxlength: 500, rows: 3, required: true, 'aria-required': 'true' });
   const su = stepUp(session, 'report.exported_pii'); // authenticator code (two-step accounts) or password confirmation (others)
