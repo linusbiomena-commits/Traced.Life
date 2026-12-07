@@ -505,10 +505,11 @@ async function main() {
 
   if (pack) {
     // Milestone 4: Wareed home visit — only the coordinator sees minimum contact data; collectors get no contact list.
-    const hv = await cust.post('/me/registrations', { ...regBody('child'), collectionMethod: 'wareed_home' }, { 'idempotency-key': randomUUID() });
+    const hv = await cust.post('/me/registrations', { ...regBody('child'), collectionMethod: 'wareed_home', homeLocation: { latitude: 24.711667, longitude: 46.674167, accuracyM: 25, directions: 'Synthetic test location' } }, { 'idempotency-key': randomUUID() });
     const hvList = (await coordinator.c.get('/staff/home-visits')).body?.items ?? [];
     const mine = hvList.find((x) => x.orderId === hv.body?.registration?.trackingId);
     ok('M4 home visit requested; coordinator sees minimum contact data', mine?.visit?.status === 'requested' && mine?.contact?.mobile === '+966551234567' && !/12286|"O1"/.test(JSON.stringify(mine)));
+    ok('M4 coordinator sees the home location (7 Dec 2026)', mine?.homeLocation?.source === 'device' && mine?.homeLocation?.latitude === 24.711667);
     ok('M4 ordinary collection staff cannot list home-visit contacts', (await staff.c.get('/staff/home-visits')).status === 403);
     const when = new Date(Date.now() + 86_400_000).toISOString();
     ok('M4 coordinator schedules the visit', (await coordinator.c.post(`/staff/home-visits/${hv.body?.registration?.id}/events`, { status: 'scheduled', appointmentAt: when })).body?.visit?.appointmentAt === when);

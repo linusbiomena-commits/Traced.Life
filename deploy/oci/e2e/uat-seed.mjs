@@ -142,7 +142,7 @@ async function main() {
         declaration: true, signatureName: 'UAT Customer Synthetic', guardian: guardian ? { relationship: 'mother', ...(dobMonths < 18 * 12 ? { childAgreement: dobMonths >= 7 * 12 ? 'yes' : 'not_applicable' } : {}) } : null },
       questionnaire: { sample: { postalCode: '12286', hairTreatments4w: { answer: 'no' }, hairProducts48h: 'no' },
         residence: { country: 'SA', regionId: 'SA-01', cityId: 'SA-01-riyadh', district: 'UAT Synthetic District' }, lifestyle: lifestyle ? lifestyleAll : null },
-      ...(method !== 'wareed_branch' ? { collectionMethod: method } : {}), ...(handover ? { homeKitHandover: handover } : {}),
+      ...(method !== 'wareed_branch' ? { collectionMethod: method } : {}), ...(method === 'wareed_home' ? { homeLocation: { latitude: 24.711667, longitude: 46.674167, accuracyM: 25, directions: 'Synthetic test location' } } : {}), ...(handover ? { homeKitHandover: handover } : {}),
     };
     const r = await cust.post('/me/registrations', body, { 'idempotency-key': randomUUID() });
     step(`order ${first} ${last} (${relationship}, ${method})`, r.status === 201, `status ${r.status} ${r.body?.error?.code ?? ''} ${JSON.stringify(r.body?.error?.details ?? '')}`);
