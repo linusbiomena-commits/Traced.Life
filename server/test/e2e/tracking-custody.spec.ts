@@ -435,6 +435,28 @@ test('kit inventory: generate, print labels, allocate, dispatch, partner receipt
   await expect(admin.page.locator('.p-slabel').first()).toContainText(first!);
   await admin.page.getByRole('button', { name: 'Print label' }).click();
   await expect(admin.page.getByText('3 label print(s) recorded.')).toBeVisible();
+  // 7 Dec 2026: QR layouts and printer resolutions for the 45 x 25 mm label (physical test). Default stays "Original".
+  const layoutSel = admin.page.getByLabel('QR size and layout (physical test)');
+  await expect(layoutSel).toBeHidden(); // 50 x 30 mm: no layout options
+  await admin.page.getByLabel('Label size').selectOption('45x25');
+  await expect(layoutSel).toBeVisible();
+  await expect(layoutSel).toHaveValue('original');
+  await expect(admin.page.getByLabel('Printer resolution')).toHaveValue('exact');
+  await expect(admin.page.locator('#kit-label-geometry')).toHaveText('QR including the quiet zone: 22.6 mm (module 0.502 mm).');
+  await expect(admin.page.locator('.p-slabel__svg')).toHaveCount(0); // the existing layout is untouched
+  await layoutSel.selectOption('qr18');
+  await admin.page.getByLabel('Printer resolution').selectOption('203');
+  await expect(admin.page.locator('#kit-label-geometry')).toHaveText('Printer-aligned QR: 16.9 mm instead of 18 mm (3 printer dots per module at 203 DPI).');
+  await expect(admin.page.locator('.p-slabel__svg')).toHaveCount(3);
+  await expect.poll(() => admin.page.locator('.p-slabel__svg').first().evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0)).toBe(true);
+  expect(await admin.page.locator('.p-slabel--svg').first().evaluate((e) => Math.round(e.getBoundingClientRect().width / (96 / 25.4)))).toBe(45);
+  await admin.page.getByLabel('Reason for reprinting').fill('physical QR size test');
+  const [download] = await Promise.all([admin.page.waitForEvent('download'), admin.page.getByRole('button', { name: 'Download 3 labels (PDF)' }).click()]);
+  expect(download.suggestedFilename()).toBe('TRACED-kit-labels-45x25-qr18-203dpi-3-kits.pdf');
+  await layoutSel.selectOption('flagB');
+  await admin.page.getByLabel('Printer resolution').selectOption('exact');
+  await expect(admin.page.getByText('Tube panel 9 mm, each flag panel 18 mm.', { exact: false })).toBeVisible();
+  await shot(admin.page, 'k01b-admin-kit-label-layouts');
   // Allocate the batch to the synthetic Riyadh branch, then dispatch it.
   await admin.page.goto('/traced/admin/kits/');
   await admin.page.getByRole('link', { name: 'Show kits' }).first().click();

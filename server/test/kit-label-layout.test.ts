@@ -3,7 +3,9 @@
 import { createHash } from 'node:crypto';
 import QRCode from 'qrcode';
 import { describe, expect, it } from 'vitest';
-import { kitLabelContent, kitLabelQrGeometry, kitLabelsPdf } from '../src/modules/identifiers/label-pdf.ts';
+import {
+  KIT_LABEL_LAYOUTS, KIT_LABEL_RESOLUTIONS, kitLabelContent, kitLabelLayoutOptions, kitLabelQrGeometry, kitLabelSvg, kitLabelsPdf,
+} from '../src/modules/identifiers/label-pdf.ts';
 
 const MM = 72 / 25.4;
 // Synthetic, real-format content (84 characters => QR version 5, 37 × 37 modules), matching no kit.
@@ -94,5 +96,39 @@ describe('permanent kit label layouts', () => {
     expect(() => kitLabelContent(label, '45x25', { layout: 'flag', qrMm: 16 })).toThrow();
     expect(() => kitLabelContent(label, '50x30', { layout: 'flag' })).toThrow();
     expect(() => kitLabelContent(label, '45x25', { layout: 'flag', flagTubeMm: 20 })).toThrow();
+  });
+});
+
+describe('named layouts for the admin portal', () => {
+  it('maps every named layout and resolution to the renderer options, original + exact to the unchanged default', () => {
+    expect(kitLabelLayoutOptions('original', 'exact')).toEqual({});
+    expect(kitLabelLayoutOptions('original', '203')).toEqual({ dpi: 203 });
+    expect(kitLabelLayoutOptions('qr18', 'exact')).toEqual({ qrMm: 18 });
+    expect(kitLabelLayoutOptions('qr12', '300')).toEqual({ qrMm: 12, dpi: 300 });
+    expect(kitLabelLayoutOptions('flagA', 'exact')).toEqual({ layout: 'flag', qrMm: 15 });
+    expect(kitLabelLayoutOptions('flagB', '203')).toEqual({ layout: 'flag', flagTubeMm: 9, qrMm: 17, dpi: 203 });
+    expect(createHash('sha256').update(kitLabelsPdf([label], '45x25', kitLabelLayoutOptions('original', 'exact'))).digest('hex'))
+      .toBe('901981682f18c1fef0a4e6122a65e97782e7d964a7bd650166c27d3460a0fab1');
+    for (const l of KIT_LABEL_LAYOUTS) for (const r of KIT_LABEL_RESOLUTIONS) expect(() => kitLabelsPdf([label], '45x25', kitLabelLayoutOptions(l, r))).not.toThrow();
+  });
+
+  it('the SVG preview draws exactly the PDF modules and text, at the physical size', () => {
+    for (const l of KIT_LABEL_LAYOUTS) for (const r of KIT_LABEL_RESOLUTIONS) {
+      const opts = kitLabelLayoutOptions(l, r);
+      const svg = kitLabelSvg(label, '45x25', opts);
+      expect(svg).toContain('width="45mm" height="25mm" viewBox="0 0 127.559 70.866"');
+      const pdfRects = modules(kitLabelContent(label, '45x25', opts).ops);
+      const svgRects = [...svg.matchAll(/M(-?[\d.]+) (-?[\d.]+)h([\d.]+)/g)].map((m) => ({ x: +m[1]! / MM, top: +m[2]! / MM, w: +m[3]! / MM }));
+      expect(svgRects).toHaveLength(pdfRects.length);
+      svgRects.forEach((s, i) => { // same module, same place, within 0.001 mm (3-decimal point rounding)
+        const p = pdfRects[i]!;
+        expect(Math.max(Math.abs(s.x - p.x), Math.abs(s.top - p.top), Math.abs(s.w - p.w))).toBeLessThan(0.001);
+      });
+      const flag = l.startsWith('flag');
+      expect(svg.match(/>TRC-SA-00000<\/text>/g)).toHaveLength(flag ? 3 : 1);
+      expect(svg.match(/>TRACED MENA<\/text>/g)).toHaveLength(flag ? 3 : 1);
+      expect(svg.match(/<line /g) ?? []).toHaveLength(flag ? 4 : 0);
+    }
+    expect(kitLabelSvg({ kitId: 'A<&>', qrText: label.qrText }, '45x25')).toContain('>A&lt;&amp;&gt;</text>');
   });
 });

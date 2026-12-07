@@ -162,8 +162,9 @@ export async function recoverKit(deps: Deps, actor: SessionInfo, kitId: string, 
   });
 }
 
-/** Records label prints. First print of a kit is free; any reprint needs a reason. Never changes the QR. */
-export async function recordKitLabelPrints(deps: Deps, actor: SessionInfo, kitIds: string[], size: string, reason: string | undefined, meta: AuditMeta) {
+/** Records label prints. First print of a kit is free; any reprint needs a reason. Never changes the QR. A non-default
+ *  QR layout or printer resolution (7 Dec 2026 physical test options) is recorded in the audit metadata. */
+export async function recordKitLabelPrints(deps: Deps, actor: SessionInfo, kitIds: string[], size: string, reason: string | undefined, meta: AuditMeta, layout?: { layout: string; resolution: string }) {
   return withTx(deps.db, async (tx) => {
     const kits = await lockKits(tx, kitIds);
     const printed = new Set((await tx.query<{ kit_id: string }>('SELECT DISTINCT kit_id FROM kit_label_prints WHERE kit_id = ANY($1::uuid[])', [kits.map((k) => k.id)])).rows.map((r) => r.kit_id));
@@ -173,7 +174,7 @@ export async function recordKitLabelPrints(deps: Deps, actor: SessionInfo, kitId
       `INSERT INTO kit_label_prints (kit_id, label_size, reprint, reason, printed_by, actor_role)
        SELECT u.id, $2, u.r, CASE WHEN u.r THEN $3 ELSE NULL END, $4, $5 FROM unnest($1::uuid[], $6::boolean[]) AS u(id, r)`,
       [kits.map((k) => k.id), size, reason?.trim() || null, actor.userId, meta.actorRole, kits.map((k) => printed.has(k.id))]);
-    await audit(tx, { ...meta, action: reprints.length ? 'kit.label_reprinted' : 'kit.label_printed', outcome: 'success', metadata: { kits: kits.length, reprints: reprints.length, size, ...(reprints.length ? { reason } : {}) } });
+    await audit(tx, { ...meta, action: reprints.length ? 'kit.label_reprinted' : 'kit.label_printed', outcome: 'success', metadata: { kits: kits.length, reprints: reprints.length, size, ...(layout ? layout : {}), ...(reprints.length ? { reason } : {}) } });
     return { printed: kits.length, reprints: reprints.length };
   });
 }

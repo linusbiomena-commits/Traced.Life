@@ -1,5 +1,5 @@
 import { kitDetails } from './kit-details.ts';
-import { kitLabelsPdf } from './label-pdf.ts';
+import { isDefaultKitLabelLayout, type KitLabelLayoutId, type KitLabelResolution, KIT_LABEL_LAYOUTS, KIT_LABEL_RESOLUTIONS, kitLabelLayoutCatalog, kitLabelLayoutOptions, kitLabelSvg, kitLabelsPdf, LAYOUT_SIZES } from './label-pdf.ts';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { actorFrom, type AppContext, type AppEnv, type Deps } from '../../context.ts';
@@ -61,6 +61,17 @@ export function adminKitRoutes(deps: Deps) {
     return c.json({ items: rows.map((x) => ({ id: x.id, code: x.code, nameEn: x.name_en, nameAr: x.name_ar, cityEn: x.city_en, cityAr: x.city_ar, partner: x.partner })) });
   });
 
+  // 7 Dec 2026: QR layouts and printer resolutions for physical testing (45 x 25 mm only). Omitted = the unchanged
+  // default layout. The options change only the drawing: same Kit ID, same permanent QR content, same print record.
+  const layoutFields = { layout: z.enum(KIT_LABEL_LAYOUTS).optional(), resolution: z.enum(KIT_LABEL_RESOLUTIONS).optional() };
+  const labelBody = z.strictObject({ kitIds, size: z.enum(KIT_LABEL_SIZES), reason: z.string().trim().max(500).optional(), ...layoutFields });
+  const layoutOf = (b: { size: string; layout?: KitLabelLayoutId; resolution?: KitLabelResolution }) => {
+    if (isDefaultKitLabelLayout(b.layout, b.resolution)) return undefined;
+    if (!(LAYOUT_SIZES as readonly string[]).includes(b.size)) throw new AppError(422, 'LABEL_LAYOUT_INVALID', 'QR layouts and printer resolutions apply to the 45 x 25 mm label only.');
+    return { layout: b.layout ?? 'original', resolution: b.resolution ?? 'exact' };
+  };
+  const layoutSuffix = (l?: { layout: string; resolution: string }) => (l ? `-${l.layout}${l.resolution === 'exact' ? '' : `-${l.resolution}dpi`}` : '');
+
   /** Label data for one batch or a list of kits: Kit IDs only (never personal data). */
   r.get('/kits/labels', manage, async (c) => {
     const q = check(z.strictObject({ batchId: uuid.optional(), ids: z.string().max(40_000).optional() }), c.req.query());
@@ -70,29 +81,51 @@ export function adminKitRoutes(deps: Deps) {
     const { rows } = await db.query(
       `SELECT k.id, k.kit_code, k.status, (SELECT count(*)::int FROM kit_label_prints lp WHERE lp.kit_id = k.id) AS prints
          FROM kits k WHERE ($1::uuid IS NOT NULL AND k.batch_id = $1) OR k.id = ANY($2::uuid[]) ORDER BY k.kit_seq LIMIT 1000`, [q.batchId ?? null, ids]);
-    return c.json({ sizes: KIT_LABEL_SIZES, items: rows.map((x) => ({ id: x.id, kitId: x.kit_code, status: x.status, prints: x.prints })) });
+    // QR geometry of every layout, from a placeholder of the real QR content's length (same QR version, no token).
+    const geometryText = kitQrUrl(deps.config.appOrigin, `k1_${'A'.repeat(43)}`);
+    return c.json({
+      sizes: KIT_LABEL_SIZES, layoutSizes: LAYOUT_SIZES, resolutions: KIT_LABEL_RESOLUTIONS, layouts: kitLabelLayoutCatalog(geometryText),
+      items: rows.map((x) => ({ id: x.id, kitId: x.kit_code, status: x.status, prints: x.prints })),
+    });
   });
 
   // Milestone 4: actual-size label PDF (one page per label) for individual or batch download. A download is a print:
   // it is recorded, and a reprint needs a reason. The QR is the kit's own permanent QR.
   r.post('/kits/labels.pdf', manage, async (c) => {
-    const body = await parseBody(c, z.strictObject({ kitIds, size: z.enum(KIT_LABEL_SIZES), reason: z.string().trim().max(500).optional() }));
+    const body = await parseBody(c, labelBody);
+    const layout = layoutOf(body);
     await limit(c, 'label', 200);
-    await recordKitLabelPrints(deps, c.get('session')!, body.kitIds, body.size, body.reason, actorFrom(c));
+    await recordKitLabelPrints(deps, c.get('session')!, body.kitIds, body.size, body.reason, actorFrom(c), layout);
     const { rows } = await db.query<{ id: string; kit_code: string }>('SELECT id, kit_code FROM kits WHERE id = ANY($1::uuid[]) ORDER BY kit_seq', [body.kitIds]);
     const labels = [];
     for (const k of rows) labels.push({ kitId: k.kit_code, qrText: kitQrUrl(deps.config.appOrigin, (await kitToken(db, deps, k.id))!) });
-    const pdf = kitLabelsPdf(labels, body.size);
+    const pdf = layout ? kitLabelsPdf(labels, body.size, kitLabelLayoutOptions(layout.layout as KitLabelLayoutId, layout.resolution as KitLabelResolution)) : kitLabelsPdf(labels, body.size);
     c.header('Content-Type', 'application/pdf');
     c.header('Cache-Control', 'no-store, private');
-    c.header('Content-Disposition', `attachment; filename="TRACED-kit-labels-${body.size}-${rows.length === 1 ? rows[0]!.kit_code : `${rows.length}-kits`}.pdf"`);
+    c.header('Content-Disposition', `attachment; filename="TRACED-kit-labels-${body.size}${layoutSuffix(layout)}-${rows.length === 1 ? rows[0]!.kit_code : `${rows.length}-kits`}.pdf"`);
     return c.body(new Uint8Array(pdf));
   });
 
   r.post('/kits/label-print', manage, async (c) => {
-    const body = await parseBody(c, z.strictObject({ kitIds, size: z.enum(KIT_LABEL_SIZES), reason: z.string().trim().max(500).optional() }));
+    const body = await parseBody(c, labelBody);
+    const layout = layoutOf(body);
     await limit(c, 'label', 200);
-    return c.json(await recordKitLabelPrints(deps, c.get('session')!, body.kitIds, body.size, body.reason, actorFrom(c)));
+    return c.json(await recordKitLabelPrints(deps, c.get('session')!, body.kitIds, body.size, body.reason, actorFrom(c), layout));
+  });
+
+  // 7 Dec 2026: on-screen preview (and browser print) of one kit's label in a chosen layout, at its physical size.
+  // Viewing is not printing: nothing is recorded (the print button records the print).
+  r.get('/kits/:id/label.svg', manage, async (c) => {
+    const id = idParam(c);
+    const q = check(z.strictObject({ size: z.enum(KIT_LABEL_SIZES), ...layoutFields }), c.req.query());
+    const layout = layoutOf(q);
+    await limit(c, 'qr_image', 3000);
+    const k = (await db.query<{ kit_code: string }>('SELECT kit_code FROM kits WHERE id = $1', [id])).rows[0];
+    const token = k ? await kitToken(db, deps, id) : null;
+    if (!k || !token) throw Errors.notFound();
+    const svg = kitLabelSvg({ kitId: k.kit_code, qrText: kitQrUrl(deps.config.appOrigin, token) }, q.size,
+      layout ? kitLabelLayoutOptions(layout.layout as KitLabelLayoutId, layout.resolution as KitLabelResolution) : {});
+    return c.body(svg, 200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-store', 'Content-Disposition': `inline; filename="KIT-${k.kit_code}-label.svg"` });
   });
 
   r.post('/kits/allocate', manage, async (c) => {

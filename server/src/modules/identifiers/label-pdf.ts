@@ -6,8 +6,8 @@
 // 7 Dec 2026 (physical tube test): the full-height QR (22.6 mm) scanned flat but not on the curved tube. Optional
 // layout settings below produce SMALLER-QR TEST VARIANTS (18 / 15 / 12 mm including the quiet zone) and a fold-over
 // FLAG label. They change only the drawing: same QR content, same Kit ID, same 45 × 25 mm page. The default layout
-// (no options) is unchanged byte for byte, and no variant is offered in the admin portal until the owner confirms
-// a size by physical scanning.
+// (no options) is unchanged byte for byte. Since 7 Dec 2026 the admin portal offers every variant for physical testing
+// (KIT_LABEL_LAYOUTS × KIT_LABEL_RESOLUTIONS, 45 × 25 mm only); "original" + "exact" stays the default.
 import QRCode from 'qrcode';
 
 const MM = 72 / 25.4; // PDF points per millimetre
@@ -162,4 +162,74 @@ export function kitLabelsPdf(labels: { kitId: string; qrText: string }[], size: 
   out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
   out += `trailer\n<< /Size ${objects.length + 1} /Root ${catalog} 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(out, 'latin1');
+}
+
+// ---- Admin portal options (7 Dec 2026): named layouts and printer resolutions for the 45 x 25 mm label ----------
+export const KIT_LABEL_LAYOUTS = ['original', 'qr18', 'qr15', 'qr12', 'flagA', 'flagB'] as const;
+export const KIT_LABEL_RESOLUTIONS = ['exact', '203', '300'] as const;
+export type KitLabelLayoutId = (typeof KIT_LABEL_LAYOUTS)[number];
+export type KitLabelResolution = (typeof KIT_LABEL_RESOLUTIONS)[number];
+/** The sizes a named layout applies to (the variants are defined for 45 x 25 mm media only). */
+export const LAYOUT_SIZES = ['45x25'] as const;
+
+const NAMED: Record<KitLabelLayoutId, { nominalMm: number; flag: boolean; opts: KitLabelLayout }> = {
+  original: { nominalMm: 22.6, flag: false, opts: {} },
+  qr18: { nominalMm: 18, flag: false, opts: { qrMm: 18 } },
+  qr15: { nominalMm: 15, flag: false, opts: { qrMm: 15 } },
+  qr12: { nominalMm: 12, flag: false, opts: { qrMm: 12 } },
+  flagA: { nominalMm: 15, flag: true, opts: { layout: 'flag', qrMm: 15 } },
+  flagB: { nominalMm: 17, flag: true, opts: { layout: 'flag', flagTubeMm: 9, qrMm: 17 } },
+};
+
+/** Renderer options of a named layout at a resolution. "original" + "exact" is {} (the unchanged default layout). */
+export function kitLabelLayoutOptions(layout: KitLabelLayoutId = 'original', resolution: KitLabelResolution = 'exact'): KitLabelLayout {
+  const base = NAMED[layout];
+  if (!base) throw new Error(`unknown layout ${layout}`);
+  return resolution === 'exact' ? { ...base.opts } : { ...base.opts, dpi: Number(resolution) };
+}
+
+/** True when the selection is the unchanged default (what every size printed before 7 Dec 2026). */
+export const isDefaultKitLabelLayout = (layout?: string, resolution?: string) => (layout ?? 'original') === 'original' && (resolution ?? 'exact') === 'exact';
+
+/** Every named layout with its actual QR geometry at every resolution, for the admin portal to show. */
+export function kitLabelLayoutCatalog(qrText: string, size = '45x25') {
+  return KIT_LABEL_LAYOUTS.map((id) => ({
+    id, nominalMm: NAMED[id].nominalMm, flag: NAMED[id].flag,
+    ...(NAMED[id].flag ? { tubePanelMm: NAMED[id].opts.flagTubeMm ?? 13, flagPanelMm: flagPanelsMm(NAMED[id].opts.flagTubeMm).front } : {}),
+    resolutions: Object.fromEntries(KIT_LABEL_RESOLUTIONS.map((r) => {
+      const g = kitLabelQrGeometry(qrText, size, kitLabelLayoutOptions(id, r));
+      return [r, { drawnMm: +g.drawnMm.toFixed(2), moduleMm: +g.moduleMm.toFixed(4), dotsPerModule: r === 'exact' ? null : Math.round(g.moduleMm / (25.4 / Number(r))) }];
+    })),
+  }));
+}
+
+/** The same label as an SVG at its physical size (for the on-screen preview and browser printing). It is converted from
+ *  the PDF drawing operators, so the preview, the browser print and the PDF share one geometry. */
+export function kitLabelSvg(label: { kitId: string; qrText: string }, size: string, layout: KitLabelLayout = {}): string {
+  const { ops, wMm, hMm } = kitLabelContent(label, size, layout);
+  const W = wMm * MM, H = hMm * MM;
+  const n = (v: number) => +v.toFixed(3);
+  const xmlEsc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+  const rects: string[] = [], out: string[] = [];
+  let font = 'F1', fs = 9, tm: number[] | null = null;
+  for (const line of ops.split('\n')) {
+    let m: RegExpMatchArray | null;
+    if ((m = line.match(/^(-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+) re$/))) {
+      const [x, y, w, h] = m.slice(1).map(Number) as [number, number, number, number];
+      rects.push(`M${n(x)} ${n(H - y - h)}h${n(w)}v${n(h)}h${n(-w)}z`);
+    } else if ((m = line.match(/^\/(F[12]) ([\d.]+) Tf$/))) { font = m[1]!; fs = Number(m[2]); }
+    else if ((m = line.match(/^(-?[\d.]+) (-?[\d.]+) Td$/))) tm = [1, 0, 0, 1, Number(m[1]), Number(m[2])];
+    else if ((m = line.match(/^(-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) Tm$/))) tm = m.slice(1).map(Number);
+    else if ((m = line.match(/^\((.*)\) Tj$/)) && tm) {
+      const text = m[1]!.replace(/\\([\\()])/g, '$1');
+      const [a, b, , , e, f] = tm as [number, number, number, number, number, number];
+      const angle = Math.round((Math.atan2(b, a) * 180) / Math.PI);
+      out.push(`<text x="${n(e)}" y="${n(H - f)}"${angle ? ` transform="rotate(${-angle} ${n(e)} ${n(H - f)})"` : ''} font-family="Helvetica, Arial, sans-serif" font-size="${fs}"${font === 'F1' ? ' font-weight="700"' : ''}>${xmlEsc(text)}</text>`);
+    } else if ((m = line.match(/^(-?[\d.]+) (-?[\d.]+) m (-?[\d.]+) (-?[\d.]+) l S$/))) {
+      const [x1, y1, x2, y2] = m.slice(1).map(Number) as [number, number, number, number];
+      out.push(`<line x1="${n(x1)}" y1="${n(H - y1)}" x2="${n(x2)}" y2="${n(H - y2)}" stroke="#000" stroke-width="0.25"/>`);
+    }
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${wMm}mm" height="${hMm}mm" viewBox="0 0 ${n(W)} ${n(H)}" shape-rendering="crispEdges">`
+    + `<rect width="100%" height="100%" fill="#fff"/><path fill="#000" d="${rects.join('')}"/>${out.join('')}</svg>`;
 }
