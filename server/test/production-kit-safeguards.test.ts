@@ -3,7 +3,7 @@ import { PRINTED_PILOT_KIT_IDS } from '../src/modules/identifiers/kits.ts';
 import { assignBranch, decodeQrPng, getBinary } from './helpers/registration.ts';
 import { setupTestApp, type TestEnv } from './helpers/test-app.ts';
 
-// Owner decision (7 Dec 2026): production Kit IDs restart at TRC-SA-00001, continuous, while TRC-SA-00001…00187 also
+// Owner decision (7 Dec 2026): production Kit IDs restart at TRC-SA-00001, continuous, while TRC-SA-00001…00197 also
 // existed in the closed pilot (12 of them on printed labels). Production therefore
 //   - refuses a TYPED Kit ID within the pilot range for identity-critical steps (a valid production QR is required),
 //   - still lets administrators / MENA look such a Kit ID up (read-only),
@@ -35,10 +35,10 @@ async function dispatchedKit() {
 
 describe('production Kit ID safeguards (pilot range reused)', () => {
   it('a typed pilot-range Kit ID is refused for receipt; the kit QR is accepted; read-only lookups still work', async () => {
-    t.config.pilotKitSeqMax = 187;
+    t.config.pilotKitSeqMax = 197;
     try {
       const kit = await dispatchedKit();
-      expect(Number(kit.kitId.slice(7))).toBeLessThanOrEqual(187);
+      expect(Number(kit.kitId.slice(7))).toBeLessThanOrEqual(197);
       const typed = await staff.c.post('/staff/kits/receive', { code: kit.kitId });
       expect(typed.status).toBe(409);
       expect(typed.body.error.code).toBe('KIT_QR_SCAN_REQUIRED');
