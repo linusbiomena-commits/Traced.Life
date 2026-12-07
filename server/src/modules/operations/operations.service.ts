@@ -19,6 +19,7 @@ import { activeLisId, patientInitials } from '../identifiers/identifiers.service
 import { resolveKit } from '../identifiers/kits.ts';
 import { activeKit } from '../identifiers/kit-link.ts';
 import { ageParts, riyadhToday } from '../registrations/rules.ts';
+import { readHomeLocation } from '../registrations/home-location.ts';
 import { recordInitialCustody } from '../custody/custody.service.ts';
 
 type AuditMeta = { actorUserId: string | null; actorRole: string | null; ip: string | null; userAgent: string | null; requestId: string };
@@ -212,10 +213,11 @@ export async function staffHomeVisits(deps: Deps, actor: SessionInfo, meta: Audi
       registrationId: r.id, orderId: r.tracking_id, customerId: r.customer_code, branchCode: r.code, orderStatus: r.status,
       patientInitials: patientInitials(r.first_name, r.last_name),
       contact: { name: r.contact_full_name, mobile: r.contact_phone }, // minimum contact for arranging the visit
+      homeLocation: await readHomeLocation(deps.db, deps, r.id), // where the visit takes place (encrypted at rest)
       visit: await homeVisitState(deps.db, r.id), payment: await paymentStatus(deps.db, r.id), checks: indicatorChecks(await orderChecks(deps.db, r.id)),
     });
   }
-  await audit(deps.db, { ...meta, action: 'home_visit.list_viewed', outcome: 'success', fieldsAccessed: ['registration.contact_full_name', 'registration.contact_phone'], metadata: { count: items.length } });
+  await audit(deps.db, { ...meta, action: 'home_visit.list_viewed', outcome: 'success', fieldsAccessed: ['registration.contact_full_name', 'registration.contact_phone', 'home_visit.location'], metadata: { count: items.length } });
   return items;
 }
 

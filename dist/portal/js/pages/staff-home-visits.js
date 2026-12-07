@@ -1,3 +1,4 @@
+import { homeLocationView } from './admin-common.js';
 import { api } from '../core/api.js';
 import { h, mount, nextId } from '../core/dom.js';
 import { formatDateTime, t } from '../core/i18n.js';
@@ -72,6 +73,7 @@ export default async function render({ app, session }) {
       h('dl', { class: 'p-dl p-mt-s' },
         h('dt', {}, t('dash.customerId')), h('dd', {}, ltr(x.customerId)),
         h('dt', {}, t('hv.contact')), h('dd', {}, x.contact.name, ' · ', ltr(x.contact.mobile)),
+        h('dt', {}, t('loc.title')), h('dd', {}, homeLocationView(x.homeLocation)),
         h('dt', {}, t('hv.appointment')), h('dd', {}, when(x.visit?.appointmentAt)),
         h('dt', {}, t('hv.assign')), h('dd', {}, x.visit?.assignedTo?.name || '–'),
         h('dt', {}, t('hv.attempts')), h('dd', {}, String(x.visit?.contactAttempts ?? 0)),

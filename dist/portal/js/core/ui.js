@@ -38,7 +38,7 @@ export function field({ label, name, type = 'text', value = '', hint, autocomple
  * Phase 9: birth month + year (no day). Two selects in a labelled group; `.value` is 'YYYY-MM' or ''.
  * Same error contract as field(): the month select receives focus and the error description.
  */
-export function birthMonthField({ label, value = '', today, minYear = 1900, hint }) {
+export function birthMonthField({ label, value = '', today, minYear = 1900, hint, withDay = false }) {
   const id = nextId('bmonth');
   const errorId = `${id}-error`;
   const hintId = hint ? `${id}-hint` : null;
@@ -51,15 +51,25 @@ export function birthMonthField({ label, value = '', today, minYear = 1900, hint
   for (let y = maxYear; y >= minYear; y--) years.push(String(y));
   const year = h('select', { class: 'p-input', id: `${id}-year`, 'aria-label': t('reg.birthYear'), required: true, 'aria-required': 'true' },
     h('option', { value: '' }, t('reg.chooseYear')), years.map((y) => h('option', { value: y, selected: y === vy || undefined }, y)));
+  // 7 Dec 2026: optional day select (full date of birth: day, month, year).
+  const vd = withDay && /^\d{4}-\d{2}-\d{2}$/.test(value || '') ? value.slice(8, 10) : '';
+  const day = withDay ? h('select', { class: 'p-input', id: `${id}-day`, 'aria-label': t('reg.birthDay'), required: true, 'aria-required': 'true' },
+    h('option', { value: '' }, t('reg.chooseDay')),
+    Array.from({ length: 31 }, (_, i) => { const v = String(i + 1).padStart(2, '0'); return h('option', { value: v, selected: v === vd || undefined }, String(i + 1)); })) : null;
   const error = h('p', { class: 'p-error', id: errorId, hidden: true });
   const wrap = h('fieldset', { class: 'p-field', role: 'group', 'aria-labelledby': `${id}-legend` },
     h('legend', { class: 'p-label', id: `${id}-legend` }, label),
     hint ? h('p', { class: 'p-hint', id: hintId }, hint) : null,
-    h('div', { class: 'p-birth-month' }, month, year), error);
-  const f = withErrors({ wrap, input: month, error, errorId, hintId, label, year });
-  year.addEventListener('change', () => f.clearError());
-  month.addEventListener('change', () => f.clearError());
-  Object.defineProperty(f, 'value', { get: () => (month.value && year.value ? `${year.value}-${month.value}` : '') });
+    h('div', { class: withDay ? 'p-birth-month p-birth-date' : 'p-birth-month' }, day, month, year), error);
+  const f = withErrors({ wrap, input: day || month, error, errorId, hintId, label, year, month, day });
+  for (const el of [day, month, year].filter(Boolean)) el.addEventListener('change', () => f.clearError());
+  Object.defineProperty(f, 'value', { get: () => (month.value && year.value && (!withDay || day.value) ? `${year.value}-${month.value}${withDay ? `-${day.value}` : ''}` : '') });
+  /** Fills the selects from 'YYYY-MM-DD' or 'YYYY-MM'. */
+  f.setValue = (v) => {
+    year.value = /^\d{4}/.test(v || '') ? v.slice(0, 4) : '';
+    month.value = /^\d{4}-\d{2}/.test(v || '') ? v.slice(5, 7) : '';
+    if (day) day.value = /^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v.slice(8, 10) : '';
+  };
   return f;
 }
 

@@ -73,7 +73,7 @@ async function main() {
   ok('customer sign-in', (await cust.post('/auth/sign-in', { email: custEmail, password: custPw })).status === 200);
 
   const form = (await cust.get('/me/registration-form?locale=ar')).body;
-  ok('pilot form asks for birth month/year and optional mobile', form?.rules?.birthPrecision === 'month' && form?.rules?.mobileRequired === false);
+  ok('pilot form asks for the full date of birth and an optional mobile', form?.rules?.birthPrecision === 'day' && form?.rules?.mobileRequired === false);
   const docs = (types) => (form.consents ?? []).filter((d) => types.includes(d.type)).map((d) => d.id);
   const ADULT = ['privacy_policy', 'sample_collection_consent', 'accuracy_declaration'];
   const CHILD = [...ADULT, 'guardian_authorization'];

@@ -513,3 +513,6 @@ body.p-ops .p-container { padding-inline: var(--ui-space-6); }
 /* Audit log: details and target keep a readable width instead of wrapping one character per line. */
 .p-audit-meta { min-width: 16rem; max-width: 32rem; overflow-wrap: break-word; word-break: normal; }
 .p-audit-target { display: inline-block; min-width: 10rem; overflow-wrap: anywhere; }
+
+/* Full date of birth: day, month, year selects (day narrower). */
+.p-birth-date { grid-template-columns: minmax(5.5rem, .7fr) minmax(0, 1.4fr) minmax(0, 1fr); }

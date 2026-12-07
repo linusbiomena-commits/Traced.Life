@@ -3,9 +3,7 @@ import { h, mount } from '../core/dom.js';
 import { formatDate, lang, statusLabel, t } from '../core/i18n.js';
 import { pageUrl } from '../core/paths.js';
 import { alertBox, errorMessage, focusTitle, setBusy } from '../core/ui.js';
-import {
-  actionForm, adminPage, ageText, branchText, card, checkbox, control, dl, genderText, historyReason, input, ltr, relationshipText, roleLabel, select, statusBadge, table, when, yesNo,
-} from './admin-common.js';
+import { actionForm, adminPage, ageText, branchText, card, checkbox, control, dl, genderText, historyReason, homeLocationView, input, ltr, relationshipText, roleLabel, select, statusBadge, table, when, yesNo } from './admin-common.js';
 
 // Full registration record for authorised administrators. The server audits every view
 // (registration.viewed_full) and every action below; actions appear only when the account holds
@@ -253,6 +251,7 @@ function operationsCard(registrationId) {
       dl([[t('pay.status'), t(`pay.s.${x.payment.current.status}`)], [t('pay.paidAt'), when(x.payment.current.paidAt)], [t('pay.reference'), ltr(x.payment.current.reference)]]),
       x.payment.history.length ? table([t('admin.col.time'), t('admin.col.status'), t('pay.reference'), t('admin.regd.by')], x.payment.history.map((p) => [when(p.at), t(`pay.s.${p.status}`), ltr(p.reference), p.by])) : null,
       x.homeVisit.current ? [h('h3', { class: 'p-h3 p-mt-m' }, t('hv.title')),
+        dl([[t('loc.title'), homeLocationView(x.homeVisit.location)]]),
         table([t('admin.col.time'), t('admin.col.status'), t('hv.appointment'), t('hv.assign'), t('hv.note')], x.homeVisit.history.map((v) => [when(v.at), t(`hv.status.${v.status}`), when(v.appointmentAt), v.assignee || '–', v.note || '–']))] : null,
       x.homeKit ? [h('h3', { class: 'p-h3 p-mt-m' }, t('hk.title')),
         dl([[t('hk.status'), t(`hk.s.${x.homeKit.status}`)], [t('admin.ids.kit'), ltr(x.homeKit.kitId)], [t('hk.declaredAt'), when(x.homeKit.declaredCollectionAt)]]),

@@ -79,6 +79,15 @@ export function pagedList(items, draw, { pageSize = 25 } = {}) {
   show();
   return h('div', { class: 'p-stack' }, body, bar);
 }
+/** Home location of a Wareed home visit: open-in-maps link, how it was given, and directions. */
+export function homeLocationView(loc) {
+  if (!loc) return h('span', { class: 'p-muted' }, t('loc.none'));
+  return h('span', {},
+    h('a', { href: loc.openUrl, target: '_blank', rel: 'noopener noreferrer' }, t('loc.open')),
+    ' · ', t(loc.source === 'device' ? 'loc.source.device' : 'loc.source.map_link'),
+    loc.accuracyM ? ` (± ${loc.accuracyM} m)` : '',
+    loc.directions ? [h('br'), h('span', { class: 'p-small' }, `${t('loc.directions')}: ${loc.directions}`)] : null);
+}
 export const branchText = (b) => (b ? (lang === 'ar' ? b.nameAr : b.nameEn) + (b.code ? ` (${b.code})` : '') : '–');
 export const genderText = (g) => (g ? t(`reg.gender.${g}`) : '–');
 export const relationshipText = (r) => t(`admin.relationship.${r}`);

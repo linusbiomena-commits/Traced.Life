@@ -1,6 +1,13 @@
 # TRACED: Changelog
 
-## 2026-12-07: Operational corrections (no migration; local, not deployed)
+## 2026-12-07: Order form changes requested by the owner (migration 0033; local, not deployed)
+- Date of birth: day, month and year selects (full date).
+- Wareed home visit: the customer shares the home location: **Use my current location** (browser location, only after the customer allows it) or a pasted Google Maps / Apple Maps link (https only), plus optional address and directions. Required for a home visit, refused for other methods (`HOME_LOCATION_REQUIRED`, `HOME_LOCATION_LINK_INVALID`). Stored encrypted (`home_visit_locations`, 0033); shown only in the admin order record and to the branch's home-visit coordinators; never sent to the laboratory, in e-mails or exports. Not kept in the saved draft. `Permissions-Policy` now allows `geolocation=(self)`.
+- Consent: the typed-name signature is removed; one **Agree to all** button ticks C1–C4 (each box stays visible and can be unticked). The record keeps the order-form name with method `account_confirmation` (0033 widens the method check; earlier `typed_name` records unchanged; older clients may still send a typed name).
+- Home postal code optional in every country (still checked when entered); the laboratory view shows it as unanswered when empty.
+- Lifestyle questions: **Skip optional questionnaire** moved to the top of the page.
+
+## 2026-12-07: Operational corrections (no migration; deployed `698be9d`)
 - Partner Portal kits: a scanned or typed kit is looked up first (`POST /staff/kits/receipt-lookup`, changes nothing, branch-isolated) and received only after **Confirm receipt**; an already-received kit says so plainly.
 - International shipments: shipping form and dispatch / cancel actions shown only with the shipping permission; **Prepare shipment** disabled with no ready kit; a duplicate tracking number warns once; in-page confirmation for dispatch and cancellation (no browser dialogs).
 - Central inventory: accepting a kit from hold requires how the hold was resolved (`HOLD_RESOLUTION_REQUIRED`, enforced by the server); the hold stays visible as "Earlier hold"; separate messages for "no action at this stage" and "no permission".

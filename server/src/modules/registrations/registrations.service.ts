@@ -10,6 +10,7 @@ import { checkPackConsent, normaliseLifestyle, normaliseResidence, normaliseSamp
 import { enqueueEmail } from '../mail/outbox.ts';
 import { issueCustomerQr } from '../qr/qr.service.ts';
 import { allocateTrackingId } from '../tracking/tracking.ts';
+import { normaliseHomeLocation, saveHomeLocation, type HomeLocationInput } from './home-location.ts';
 import { ageParts, dateOfBirthProblem, isBirthMonth, normaliseName, requiredConsentTypes, riyadhToday, type Gender, type Relationship } from './rules.ts';
 
 export type NewRegistration = {
@@ -23,6 +24,8 @@ export type NewRegistration = {
   /** Package 2C (approved B2 values). Defaults to a Wareed branch collection. */
   collectionMethod?: 'wareed_branch' | 'wareed_home' | 'home_kit';
   homeKitHandover?: 'wareed_dropoff' | 'dhl' | 'aramex' | null;
+  /** 7 Dec 2026: required for a Wareed home visit (device pin or map link), refused for other methods. */
+  homeLocation?: HomeLocationInput | null;
   /** Milestone 4 correction: with the consent pack the Part C questionnaire is part of the order (lifestyle may be null = skipped). */
   questionnaire?: { sample: SampleAnswers; residence: Parameters<typeof normaliseResidence>[0]; lifestyle: LifestyleAnswers | null };
   saveToProfile: boolean;
@@ -95,6 +98,8 @@ export async function createRegistration(
   const age = ageParts(input.patient.dateOfBirth, today)!;
   const method = input.collectionMethod ?? 'wareed_branch';
   checkCollectionMethod(method, input.homeKitHandover ?? null, age.years, input.contact.phone);
+  if (method !== 'wareed_home' && input.homeLocation) throw invalid('VALIDATION_FAILED', 'A home location applies only to a Wareed home visit.', { fields: [{ path: 'homeLocation', code: 'invalid' }] });
+  const homeLocation = method === 'wareed_home' ? normaliseHomeLocation(input.homeLocation) : null;
   // The required questionnaire is validated BEFORE anything is stored: a direct API call cannot bypass it.
   let answers: { sample: SampleAnswers; residence: ReturnType<typeof normaliseResidence>; lifestyle: { answers: LifestyleAnswers; complete: boolean } | null } | null = null;
   if (deps.config.consentPack) {
@@ -164,11 +169,12 @@ export async function createRegistration(
     }
     // Milestone 4: home workflows start in their first status.
     if (method === 'wareed_home') await tx.query(`INSERT INTO home_visit_events (registration_id, status, actor_user_id, actor_role) VALUES ($1, 'requested', $2, 'customer')`, [id, owner.userId]);
+    if (homeLocation) await saveHomeLocation(tx, deps, id, homeLocation);
     if (method === 'home_kit') await tx.query(`INSERT INTO home_kit_events (registration_id, status, actor_user_id, actor_role) VALUES ($1, 'requested', $2, 'customer')`, [id, owner.userId]);
     if (pack) {
       await recordPackConsent(tx, pack, input.consentPack!, {
         registrationId: id, trackingId: tracking.trackingId, userId: owner.userId, patientId, locale: owner.locale, relationship: input.relationship,
-        ip: meta.ip ?? null, userAgent: meta.userAgent?.slice(0, 512) ?? null,
+        ip: meta.ip ?? null, userAgent: meta.userAgent?.slice(0, 512) ?? null, signerFullName: input.contact.fullName,
       });
       // Order-specific questionnaire snapshot (encrypted; later profile changes never rewrite it). Lifestyle skipped = no row.
       const reg = { id, patientId, packVersionId: pack.id };

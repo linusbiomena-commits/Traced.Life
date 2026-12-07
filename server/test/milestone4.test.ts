@@ -143,7 +143,8 @@ describe('Wareed home visit', () => {
     expect((await staff.c.get('/staff/home-visits')).status).toBe(403); // ordinary collection staff: no contact list
     const list = (await coord.c.get('/staff/home-visits')).body.items;
     const mine = list.find((x: { orderId: string }) => x.orderId === o.reg.trackingId);
-    expect(mine).toMatchObject({ patientInitials: 'N. A.', customerId: o.reg.customerId, contact: { name: 'Noura Al-Qahtani', mobile: '+966551234567' }, visit: { status: 'requested' } });
+    expect(mine).toMatchObject({ patientInitials: 'N. A.', customerId: o.reg.customerId, contact: { name: 'Noura Al-Qahtani', mobile: '+966551234567' }, visit: { status: 'requested' },
+      homeLocation: { source: 'device', latitude: 24.711667, longitude: 46.674167, directions: 'Synthetic test location', openUrl: 'https://www.google.com/maps/search/?api=1&query=24.711667,46.674167' } });
     expect((await t.db.query(`SELECT 1 FROM audit_logs WHERE action = 'home_visit.list_viewed' AND actor_user_id = $1`, [coord.userId])).rowCount).toBeGreaterThan(0);
     expect(JSON.stringify(mine)).not.toMatch(/12286|"O1"|signature|@example\.com/);
     const coordJed = await t.staff(['home_visit_coordinator']);

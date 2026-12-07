@@ -127,6 +127,17 @@ describe('registration form and signing', () => {
     await expect(t.db.query('DELETE FROM order_consents WHERE registration_id = $1', [registration.id])).rejects.toThrow();
   });
 
+  it('without a typed name the signed-in account confirms (7 Dec 2026): the order-form name and method are recorded', async () => {
+    t.config.consentPack = true;
+    const cust = await t.customer();
+    const body = await registrationBody(cust.c);
+    delete (body.consentPack as Record<string, unknown>).signatureName;
+    const res = await cust.c.post('/me/registrations', body, { headers: { 'idempotency-key': crypto.randomUUID() } });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    const row = (await t.db.query('SELECT signature_name, signature_method, c1, c2, c3, c4 FROM order_consents WHERE registration_id = $1', [res.body.registration.id])).rows[0];
+    expect(row).toEqual({ signature_name: 'Fatimah Al-Harbi', signature_method: 'account_confirmation', c1: true, c2: true, c3: true, c4: true });
+  });
+
   it('a self (adult) order is signed by the customer without a guardian section', async () => {
     const { registration } = await packOrder({ relationship: 'self', patient: { firstName: 'Fatimah', lastName: 'Al-Harbi', dateOfBirth: yearsAgo(30), gender: 'female' } });
     const row = (await t.db.query('SELECT signer_role, guardian_relationship, child_agreement FROM order_consents WHERE registration_id = $1', [registration.id])).rows[0];

@@ -3,7 +3,7 @@ import { h, icon, mount, nextId } from '../core/dom.js';
 import { formatAge, formatDate, lang, t } from '../core/i18n.js';
 import { go, pageUrl } from '../core/paths.js';
 import {
-  ageParts, dateOfBirthProblem, formatSaudiMobile, isValidName, MIN_DATE_OF_BIRTH, normaliseName, normaliseSaudiMobile, requiredConsentTypes,
+  ageParts, dateOfBirthProblem, formatSaudiMobile, isValidName, normaliseName, normaliseSaudiMobile, requiredConsentTypes,
 } from '../core/rules.js';
 import { alertBox, birthMonthField, choiceGroup, errorMessage, field, setBusy, validate } from '../core/ui.js';
 import { branchName, isCustomer } from './common.js';
@@ -49,6 +49,7 @@ export default async function render({ app, session }) {
     accepted: new Set(),
     pack: null, // Phase 9 Milestone 2: the signed consent pack choices (pilot)
     collectionMethod: 'wareed_branch', // Package 2C (approved B2 values)
+    homeLocation: null, // 7 Dec 2026: Wareed home visit location (kept in memory only, never in the saved draft)
     homeKitHandover: null,
     q: { sample: null, residence: null, lifestyle: null, lifestyleSkipped: false }, // Part C questionnaire (pack mode)
     noticeRead: false,
@@ -155,12 +156,13 @@ export default async function render({ app, session }) {
     const summary = h('div');
     const first = field({ label: t('reg.firstName'), name: 'given-name', autocomplete: state.relationship === 'self' ? 'given-name' : 'off', value: state.patient.firstName, maxlength: 100 });
     const last = field({ label: t('reg.lastName'), name: 'family-name', autocomplete: state.relationship === 'self' ? 'family-name' : 'off', value: state.patient.lastName, maxlength: 100 });
-    // Phase 9 (pilot only): birth month + year without a day when the server says so; otherwise the full date.
+    // Birth date as selects: day + month + year (full date; owner decision 7 Dec 2026), or month + year only when the
+    // server still asks for month precision.
     const monthMode = config.rules.birthPrecision === 'month';
-    const dob = monthMode
-      ? birthMonthField({ label: t('reg.dobMonth'), hint: t('reg.dobMonthHint'), value: state.patient.dateOfBirth, today: config.rules.today })
-      : field({ label: t('reg.dob'), name: 'bday', type: 'date', autocomplete: state.relationship === 'self' ? 'bday' : 'off', value: state.patient.dateOfBirth, min: MIN_DATE_OF_BIRTH, max: config.rules.today });
-    const dobValue = () => (monthMode ? dob.value : dob.input.value);
+    const dob = birthMonthField(monthMode
+      ? { label: t('reg.dobMonth'), hint: t('reg.dobMonthHint'), value: state.patient.dateOfBirth, today: config.rules.today }
+      : { label: t('reg.dob'), hint: t('reg.dobHint'), value: state.patient.dateOfBirth, today: config.rules.today, withDay: true });
+    const dobValue = () => dob.value;
     const ageOut = h('p', { class: 'p-age', 'aria-live': 'polite', hidden: true });
     const gender = choiceGroup({
       legend: t('reg.gender'), name: 'gender', value: state.patient.gender, inline: true,
@@ -179,7 +181,7 @@ export default async function render({ app, session }) {
       ageOut.hidden = !a;
       ageOut.textContent = a ? t('reg.age', { age: formatAge(a) }) + (a.approximate ? ` ${t('reg.ageApproxNote')}` : '') : '';
     };
-    for (const el of [dob.input, dob.year].filter(Boolean)) { el.addEventListener('input', updateAge); el.addEventListener('change', updateAge); }
+    for (const el of [dob.day, dob.month, dob.year].filter(Boolean)) { el.addEventListener('input', updateAge); el.addEventListener('change', updateAge); }
     updateAge();
 
     // Package 2C: choose someone registered before (fills the fields; the server reuses that person's record).
@@ -194,8 +196,7 @@ export default async function render({ app, session }) {
         if (!p) return;
         first.input.value = p.firstName;
         last.input.value = p.lastName;
-        if (monthMode) { dob.year.value = p.dateOfBirth.slice(0, 4); dob.input.value = p.dateOfBirth.slice(5, 7); }
-        else if (!monthMode) dob.input.value = /^\d{4}-\d{2}-\d{2}$/.test(p.dateOfBirth) ? p.dateOfBirth : '';
+        dob.setValue(p.dateOfBirth);
         gender.wrap.querySelectorAll('input').forEach((i) => { i.checked = i.value === p.gender; });
         state.savedPersonId = p.id;
         updateAge();
@@ -277,9 +278,12 @@ export default async function render({ app, session }) {
       options: ['wareed_dropoff', 'dhl', 'aramex'].map((v) => ({ value: v, label: t(`orders.handover.${v}`) })),
     });
     const handoverBox = h('div', { class: 'p-mt-m', hidden: method.value !== 'home_kit' }, handover.wrap);
+    const loc = homeLocationBox(state.homeLocation);
+    const locationBox = h('div', { class: 'p-mt-m', hidden: method.value !== 'wareed_home' }, loc.wrap);
     const methodNote = h('div', { class: 'p-mt-s' });
     const drawNote = (v) => {
       handoverBox.hidden = v !== 'home_kit';
+      locationBox.hidden = v !== 'wareed_home';
       mount(methodNote, v && v !== 'wareed_branch' ? alertBox('info', null, t(`orders.method.${v}Note`)) : null);
     };
     method.onChange((v) => { method.clearError(); drawNote(v); });
@@ -291,7 +295,7 @@ export default async function render({ app, session }) {
         h('dt', {}, t('reg.product')), h('dd', {}, t('reg.productValue')),
         h('dt', {}, t('reg.sampleType')), h('dd', {}, t('reg.sampleValue')),
         h('dt', {}, t('reg.country')), h('dd', {}, t('reg.countryValue'))),
-      h('div', { class: 'p-mt-m' }, method.wrap), methodNote, handoverBox,
+      h('div', { class: 'p-mt-m' }, method.wrap), methodNote, handoverBox, locationBox,
       minor ? h('p', { class: 'p-hint p-mt-s' }, t('orders.noHomeKitMinor')) : null,
       h('div', { class: 'p-mt-m' }, h('p', { class: 'p-hint' }, t('reg.branchHint')), h('div', { class: 'p-mt-s' }, branch.wrap)),
       row,
@@ -300,14 +304,77 @@ export default async function render({ app, session }) {
       if (!validate(summary, [
         [method, m ? (m === 'wareed_home' && !state.contact.phone ? t('orders.v.homeMobile') : null) : t('v.requiredChoice')],
         ...(m === 'home_kit' ? [[handover, handover.value ? null : t('v.requiredChoice')]] : []),
+        ...(m === 'wareed_home' ? [[loc, loc.problem()]] : []),
         [branch, branch.value ? null : t('v.branch')],
       ])) return;
       state.collectionMethod = m;
       state.homeKitHandover = m === 'home_kit' ? handover.value : null;
+      state.homeLocation = m === 'wareed_home' ? loc.value() : null;
       state.branchId = branch.value;
       show('consent');
     });
     shell(title('collection'), f);
+  }
+
+  /**
+   * 7 Dec 2026: home location for a Wareed home visit. "Use my current location" (browser location, only after the
+   * customer allows it) or a pasted Google Maps / Apple Maps link, plus optional address and directions. The server
+   * validates again and stores it encrypted.
+   */
+  function homeLocationBox(saved) {
+    let pin = saved && saved.latitude != null ? { latitude: saved.latitude, longitude: saved.longitude, accuracyM: saved.accuracyM ?? null } : null;
+    const status = h('p', { class: 'p-small', 'aria-live': 'polite' });
+    const useBtn = h('button', { type: 'button', class: 'p-btn p-btn--ghost' }, t('loc.useCurrent'));
+    const clearBtn = h('button', { type: 'button', class: 'p-linkbtn', hidden: true }, t('loc.clear'));
+    const link = field({ label: t('loc.mapUrl'), name: 'map-link', type: 'url', inputmode: 'url', dir: 'ltr', required: false, hint: t('loc.mapUrlHint'), value: saved?.mapUrl || '', maxlength: 500 });
+    const dirId = nextId('directions');
+    const directions = h('textarea', { class: 'p-input', id: dirId, rows: 2, maxlength: 500 });
+    directions.value = saved?.directions || '';
+    const drawPin = () => {
+      clearBtn.hidden = !pin;
+      status.textContent = pin ? (pin.accuracyM ? t('loc.captured', { m: pin.accuracyM }) : t('loc.capturedNoAcc')) : '';
+    };
+    useBtn.addEventListener('click', () => {
+      if (!('geolocation' in navigator)) { status.textContent = t('loc.unsupported'); return; }
+      status.textContent = t('loc.locating');
+      setBusy(useBtn, true);
+      navigator.geolocation.getCurrentPosition((p) => {
+        setBusy(useBtn, false);
+        pin = { latitude: Math.round(p.coords.latitude * 1e6) / 1e6, longitude: Math.round(p.coords.longitude * 1e6) / 1e6, accuracyM: Math.round(p.coords.accuracy || 0) || null };
+        f.clearError();
+        drawPin();
+      }, (err) => {
+        setBusy(useBtn, false);
+        status.textContent = t(err && err.code === 1 ? 'loc.denied' : 'loc.unavailable');
+      }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+    });
+    clearBtn.addEventListener('click', () => { pin = null; drawPin(); });
+    link.input.addEventListener('input', () => f.clearError());
+    const error = h('p', { class: 'p-error', id: `${dirId}-locerr`, hidden: true });
+    const wrap = h('fieldset', { class: 'p-field p-review-section' },
+      h('legend', { class: 'p-label' }, t('loc.title')),
+      h('p', { class: 'p-hint' }, t('loc.lead')),
+      h('div', { class: 'p-actions' }, useBtn, clearBtn), status,
+      link.wrap,
+      h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: dirId }, t('loc.directionsLabel')), h('p', { class: 'p-hint' }, t('loc.directionsHint')), directions),
+      h('p', { class: 'p-small p-muted' }, t('loc.privacy')), error);
+    const validLink = (v) => /^https:\/\/((www\.)?google\.[a-z.]{2,6}\/maps|maps\.google\.[a-z.]{2,6}\/|maps\.app\.goo\.gl\/|goo\.gl\/maps|maps\.apple\.com\/)/i.test(v);
+    const f = {
+      wrap, input: useBtn,
+      setError(msg) { error.textContent = msg; error.hidden = false; },
+      clearError() { error.hidden = true; error.textContent = ''; },
+      problem() {
+        const v = link.input.value.trim();
+        if (v && !validLink(v)) return t('loc.linkInvalid');
+        return pin || v ? null : t('loc.required');
+      },
+      value() {
+        const v = link.input.value.trim();
+        return { ...(pin || {}), mapUrl: v || null, directions: directions.value.trim() || null };
+      },
+    };
+    drawPin();
+    return f;
   }
 
   /**
@@ -475,6 +542,7 @@ export default async function render({ app, session }) {
     const summary = h('div');
     const life = lifestyleQuestionnaire(config.consentPack, state.q.lifestyleSkipped ? null : state.q.lifestyle);
     const { row } = nav();
+    // 7 Dec 2026 (owner): "Skip the questionnaire" sits at the top, before the questions.
     const skip = h('button', { type: 'button', class: 'p-btn p-btn--ghost' }, t('pack.q.skipOptional'));
     skip.addEventListener('click', () => {
       state.q.lifestyle = null;
@@ -482,7 +550,7 @@ export default async function render({ app, session }) {
       state.dirty = true;
       show('review');
     });
-    const f = form([summary, h('div', {}, life.wrap), h('div', { class: 'p-actions' }, skip), row], () => {
+    const f = form([summary, h('div', { class: 'p-actions' }, skip), h('div', { class: 'p-mt-m' }, life.wrap), row], () => {
       const v = life.value();
       const any = Object.values(v).some(Boolean);
       state.q.lifestyle = any ? v : null;
@@ -540,6 +608,8 @@ export default async function render({ app, session }) {
         [t('reg.sampleType'), t('reg.sampleValue')],
         [t('reg.country'), t('reg.countryValue')],
         [t('orders.method'), t(`orders.method.${state.collectionMethod}`) + (state.homeKitHandover ? ` · ${t(`orders.handover.${state.homeKitHandover}`)}` : '')],
+        ...(state.collectionMethod === 'wareed_home' && state.homeLocation ? [[t('loc.title'),
+          [state.homeLocation.latitude != null ? t('loc.summaryDevice') : t('loc.summaryLink'), state.homeLocation.directions].filter(Boolean).join(' · ')]] : []),
         [t('reg.branch'), dirBranch ? h('span', {}, h('span', { dir: 'rtl', lang: 'ar' }, dirBranch.nameAr), ' · ', t('reg.dir.previewBadge')) : branch ? branchName(branch) : ''],
       ]),
       block(title('consent'), 'consent', pack && state.pack ? [[t('pack.statusLabel'), t('pack.status.signed')], ...packReviewRows(config.consentPack, state.pack)]
@@ -572,6 +642,7 @@ export default async function render({ app, session }) {
         ...(packMode() ? { consentDocumentIds: [], consentPack: state.pack } : { consentDocumentIds: [...state.accepted] }),
         collectionMethod: state.collectionMethod,
         homeKitHandover: state.collectionMethod === 'home_kit' ? state.homeKitHandover : null,
+        ...(state.collectionMethod === 'wareed_home' ? { homeLocation: state.homeLocation } : {}),
         ...(packMode() ? { questionnaire: { sample: state.q.sample, residence: state.q.residence, lifestyle: state.q.lifestyle } } : {}),
         saveToProfile: state.saveToProfile,
       };

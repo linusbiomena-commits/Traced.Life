@@ -10,6 +10,9 @@ export function yearsAgo(years: number, extraDays = 0): string {
 }
 
 /** A valid registration body for the given relationship (defaults: a 7-year-old child). */
+/** Synthetic home location (a public landmark in Riyadh, not a home) sent with every Wareed home-visit order. */
+export const TEST_HOME_LOCATION = { latitude: 24.711667, longitude: 46.674167, accuracyM: 25, mapUrl: null, directions: 'Synthetic test location' };
+
 export async function registrationBody(c: TestClient, overrides: Record<string, unknown> = {}) {
   const f = (await c.get('/me/registration-form?locale=en')).body as { branches: { id: string }[]; consents: { id: string; type: string }[] };
   const relationship = (overrides.relationship as string) ?? 'child';
@@ -45,6 +48,7 @@ export async function registrationBody(c: TestClient, overrides: Record<string, 
     branchId: (f.branches[0] ?? (f as { directory?: { id: string }[] }).directory?.[0])!.id,
     ...consents,
     ...questionnaire,
+    ...(overrides.collectionMethod === 'wareed_home' && !('homeLocation' in overrides) ? { homeLocation: TEST_HOME_LOCATION } : {}),
     ...overrides,
   };
 }

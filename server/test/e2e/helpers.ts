@@ -41,6 +41,14 @@ export async function latestMailFile(to: string, template: string, ext: '.html' 
 }
 
 /** YYYY-MM-DD for someone `years` years and `months` months old today (Asia/Riyadh). */
+/** Fills the date-of-birth selects (day, month, year; 7 Dec 2026) from 'YYYY-MM-DD'. */
+export async function fillDob(page: import('@playwright/test').Page, iso: string, locale: 'en' | 'ar' = 'en'): Promise<void> {
+  const [y, m, d] = locale === 'ar' ? ['سنة الميلاد', 'شهر الميلاد', 'يوم الميلاد'] : ['Birth year', 'Birth month', 'Day of birth'];
+  await page.getByLabel(y, { exact: true }).selectOption(iso.slice(0, 4));
+  await page.getByLabel(m, { exact: true }).selectOption(iso.slice(5, 7));
+  await page.getByLabel(d, { exact: true }).selectOption(iso.slice(8, 10));
+}
+
 export function dobFor(years: number, months = 0): string {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date());
   const [y, m, d] = today.split('-').map(Number) as [number, number, number];

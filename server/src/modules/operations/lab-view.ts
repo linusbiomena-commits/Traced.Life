@@ -66,7 +66,7 @@ export async function labQuestionnaireView(deps: Deps, sampleId: string) {
     // Birth information is restricted for the laboratory: the age is shown in the sample view instead.
     { key: 'date_of_birth', question: q1('date_of_birth'), answer: null, state: 'restricted' },
     { key: 'collection_date', question: q1('collection_date'), answer: plain(collectedOn), state: 'answered' },
-    { key: 'postal_code', question: q1('postal_code'), answer: s ? plain(s.postalCode) : null, state: s ? 'answered' : 'unanswered' },
+    { key: 'postal_code', question: q1('postal_code'), answer: s?.postalCode ? plain(s.postalCode) : null, state: s?.postalCode ? 'answered' : 'unanswered' }, // optional since 7 Dec 2026
     { key: 'hair_treatments_4w', question: q1('hair_treatments_4w'), answer: treatments(), state: s ? 'answered' : 'unanswered' },
     { key: 'hair_products_48h', question: q1('hair_products_48h'), answer: s ? opt('hair_products_48h', s.hairProducts48h) : null, state: s ? 'answered' : 'unanswered' },
     { key: 'collection_area', question: q1('collection_area'), answer: (() => { const a = opt('collection_area', r.collection_area ?? undefined); return a && r.collection_area_note ? { en: `${a.en} ${r.collection_area_note}`, ar: `${a.ar} ${r.collection_area_note}` } : a; })(),

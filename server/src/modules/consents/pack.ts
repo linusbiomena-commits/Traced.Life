@@ -73,7 +73,8 @@ export type ConsentPackInput = {
   required: Record<(typeof REQUIRED_ITEMS)[number], true>;
   optional: Record<(typeof OPTIONAL_ITEMS)[number], boolean>;
   declaration: true;
-  signatureName: string;
+  /** Optional since 7 Dec 2026 (owner decision): without it the signed-in account confirms ('account_confirmation'). */
+  signatureName?: string;
   guardian?: { relationship: 'father' | 'mother' | 'legal_guardian'; childAgreement?: 'yes' | 'not_applicable' | null } | null;
 };
 
@@ -89,7 +90,7 @@ export async function checkPackConsent(
   if (input.packVersionId !== v.id || input.contentSha256 !== v.contentSha256) {
     throw new AppError(409, 'CONSENT_OUTDATED', 'The consent text has changed. Please review and accept the current version.');
   }
-  if (fold(input.signatureName) !== fold(order.signerFullName)) {
+  if (input.signatureName !== undefined && fold(input.signatureName) !== fold(order.signerFullName)) {
     throw invalid('SIGNATURE_MISMATCH', 'Type your full name exactly as entered in the form to sign.', { fields: [{ path: 'consentPack.signatureName', code: 'mismatch' }] });
   }
   const minor = order.patientAgeYears < 18;
@@ -112,8 +113,10 @@ export async function checkPackConsent(
 /** Stores the signed consent of a new order with a hash over everything that was signed. */
 export async function recordPackConsent(
   tx: Queryable, v: PackVersion, input: ConsentPackInput,
-  ctx: { registrationId: string; trackingId: string; userId: string; patientId: string; locale: 'en' | 'ar'; relationship: string; ip: string | null; userAgent: string | null },
+  ctx: { registrationId: string; trackingId: string; userId: string; patientId: string; locale: 'en' | 'ar'; relationship: string; ip: string | null; userAgent: string | null; signerFullName: string },
 ): Promise<string> {
+  const method = input.signatureName !== undefined ? 'typed_name' : 'account_confirmation';
+  const signerName = (input.signatureName ?? ctx.signerFullName).trim().replace(/\s+/g, ' ');
   const customerCode = (await tx.query<{ customer_code: string | null }>('SELECT customer_code FROM users WHERE id = $1', [ctx.userId])).rows[0]?.customer_code ?? null;
   const signedAt = new Date().toISOString();
   const signerRole = ctx.relationship === 'self' ? 'customer' : 'guardian';
@@ -121,7 +124,7 @@ export async function recordPackConsent(
     pack: { id: v.id, reference: v.reference, version: v.version, contentSha256: v.contentSha256 },
     order: { registrationId: ctx.registrationId, orderId: ctx.trackingId, customerId: customerCode, patientId: ctx.patientId, accountUserId: ctx.userId },
     required: input.required, optional: input.optional, declarationItems: DECLARATION_ITEMS,
-    signer: { role: signerRole, name: input.signatureName, method: 'typed_name', guardian: input.guardian ?? null },
+    signer: { role: signerRole, name: signerName, method, guardian: input.guardian ?? null },
     locale: ctx.locale, signedAt, ip: ctx.ip, userAgent: ctx.userAgent,
   };
   const evidenceSha = createHash('sha256').update(JSON.stringify(evidence), 'utf8').digest();
@@ -129,10 +132,10 @@ export async function recordPackConsent(
     `INSERT INTO order_consents (registration_id, user_id, patient_id, pack_version_id, customer_code, tracking_id, locale, signer_role,
                                  guardian_relationship, child_agreement, c1, c2, c3, c4, o1, o2, o3, declaration_items,
                                  signature_name, signature_method, signed_at, ip, user_agent, evidence_sha256)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,true,true,true,true,$11,$12,$13,$14,$15,'typed_name',$16,$17,$18,$19) RETURNING id`,
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,true,true,true,true,$11,$12,$13,$14,$15,$20,$16,$17,$18,$19) RETURNING id`,
     [ctx.registrationId, ctx.userId, ctx.patientId, v.id, customerCode, ctx.trackingId, ctx.locale, signerRole,
       input.guardian?.relationship ?? null, input.guardian?.childAgreement ?? null, input.optional.O1, input.optional.O2, input.optional.O3,
-      DECLARATION_ITEMS, input.signatureName, signedAt, ctx.ip, ctx.userAgent, evidenceSha],
+      DECLARATION_ITEMS, signerName, signedAt, ctx.ip, ctx.userAgent, evidenceSha, method],
   );
   return rows[0]!.id;
 }
@@ -142,14 +145,14 @@ export async function recordPackConsent(
 type ConsentRow = {
   id: string; registration_id: string; pack_version_id: string; version: string; reference: string; pack_status: string;
   customer_code: string | null; tracking_id: string; locale: string; signer_role: string; guardian_relationship: string | null;
-  child_agreement: string | null; o1: boolean; o2: boolean; o3: boolean; declaration_items: string[]; signature_name: string;
+  child_agreement: string | null; o1: boolean; o2: boolean; o3: boolean; declaration_items: string[]; signature_name: string; signature_method: string;
   signed_at: Date; evidence_sha256: Buffer;
 };
 
 export type ConsentState = {
   id: string; packVersion: string; packReference: string; packStatus: string; draft: boolean;
   customerId: string | null; orderId: string; locale: string; signedAt: string;
-  signer: { role: string; name: string; method: 'typed_name'; guardianRelationship: string | null; childAgreement: string | null };
+  signer: { role: string; name: string; method: string; guardianRelationship: string | null; childAgreement: string | null };
   declarationItems: string[]; evidenceSha256: string;
   items: Record<ConsentItem, { value: boolean; changedAt: string | null; channel: string | null }>;
   requiredWithdrawn: ConsentItem[];
@@ -160,7 +163,7 @@ export async function consentState(db: Queryable, registrationId: string): Promi
   const row = (await db.query<ConsentRow>(
     `SELECT oc.id, oc.registration_id, oc.pack_version_id, v.version, v.reference, v.status AS pack_status, oc.customer_code, oc.tracking_id,
             oc.locale, oc.signer_role, oc.guardian_relationship, oc.child_agreement, oc.o1, oc.o2, oc.o3, oc.declaration_items,
-            oc.signature_name, oc.signed_at, oc.evidence_sha256
+            oc.signature_name, oc.signature_method, oc.signed_at, oc.evidence_sha256
        FROM order_consents oc JOIN consent_pack_versions v ON v.id = oc.pack_version_id WHERE oc.registration_id = $1`, [registrationId])).rows[0];
   if (!row) return null;
   const events = (await db.query<{ item: ConsentItem; value: boolean; created_at: Date; actor_role: string; channel: string }>(
@@ -174,7 +177,7 @@ export async function consentState(db: Queryable, registrationId: string): Promi
   return {
     id: row.id, packVersion: row.version, packReference: row.reference, packStatus: row.pack_status, draft: row.pack_status !== 'approved',
     customerId: row.customer_code, orderId: row.tracking_id, locale: row.locale, signedAt: row.signed_at.toISOString(),
-    signer: { role: row.signer_role, name: row.signature_name, method: 'typed_name', guardianRelationship: row.guardian_relationship, childAgreement: row.child_agreement },
+    signer: { role: row.signer_role, name: row.signature_name, method: row.signature_method, guardianRelationship: row.guardian_relationship, childAgreement: row.child_agreement },
     declarationItems: row.declaration_items, evidenceSha256: row.evidence_sha256.toString('hex'), items,
     requiredWithdrawn: REQUIRED_ITEMS.filter((k) => !items[k].value),
     history: events.map((e) => ({ item: e.item, value: e.value, at: e.created_at.toISOString(), byRole: e.actor_role, channel: e.channel })),
@@ -219,8 +222,9 @@ const TREATMENT_KINDS = QUESTIONNAIRE.section1.treatmentOptions.kinds.map((k) =>
 export function normaliseSample(a: SampleAnswers, country = 'SA'): SampleAnswers {
   const raw = toAsciiDigits(a.postalCode ?? '').trim();
   const postalCode = country === 'SA' ? raw.replace(/\s/g, '') : raw.toUpperCase().replace(/\s+/g, ' ');
-  if (country === 'SA' ? !/^\d{5}$/.test(postalCode) : postalCode !== '' && !/^[A-Z0-9][A-Z0-9 -]{0,10}[A-Z0-9]$/.test(postalCode)) {
-    throw invalid('VALIDATION_FAILED', country === 'SA' ? 'Enter a 5-digit postal code.' : 'Enter a valid postal code or leave it empty.', { fields: [{ path: 'answers.postalCode', code: 'invalid' }] });
+  // 7 Dec 2026 (owner): optional everywhere; when entered it must still be valid (5 digits in Saudi Arabia).
+  if (postalCode !== '' && (country === 'SA' ? !/^\d{5}$/.test(postalCode) : !/^[A-Z0-9][A-Z0-9 -]{0,10}[A-Z0-9]$/.test(postalCode))) {
+    throw invalid('VALIDATION_FAILED', country === 'SA' ? 'Enter a 5-digit postal code or leave it empty.' : 'Enter a valid postal code or leave it empty.', { fields: [{ path: 'answers.postalCode', code: 'invalid' }] });
   }
   const t = a.hairTreatments4w;
   if (t.answer === 'yes') {

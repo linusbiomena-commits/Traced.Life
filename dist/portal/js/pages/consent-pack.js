@@ -55,7 +55,8 @@ export function noticePanel(pack, { open = false } = {}) {
 
 /**
  * Registration step: key facts, privacy notice, C1-C4, O1-O3 (Yes/No, nothing preselected), the declaration,
- * the guardian section (customer under 18 or a dependent) and a typed-name signature.
+ * the guardian section (customer under 18 or a dependent). Owner decision 7 Dec 2026: no typed-name signature (the
+ * signed-in account confirms); one "Agree to all" button ticks C1–C4, each box stays visible and can be unticked.
  * `ctx`: { relationship, ageYears, signerName }. Returns { wrap, check(summary) -> boolean, value() }.
  */
 export function packConsentStep(pack, saved, ctx) {
@@ -116,7 +117,9 @@ export function packConsentStep(pack, saved, ctx) {
     }
   }
 
-  const sign = field({ label: t('pack.signLabel'), name: 'signature', value: saved?.signatureName ?? '', maxlength: 200, autocomplete: 'off', hint: t('pack.signHint', { name: ctx.signerName }) });
+  // One explicit action ticks every required consent (the customer can still untick any of them).
+  const agreeAll = h('button', { type: 'button', class: 'p-btn p-btn--ghost p-mt-s' }, t('pack.agreeAll'));
+  agreeAll.addEventListener('click', () => { for (const r of required) { r.input.checked = true; r.clearError(); } });
 
   const wrap = h('div', {},
     h('h2', { class: 'p-h2' }, TITLE.consent()),
@@ -126,6 +129,7 @@ export function packConsentStep(pack, saved, ctx) {
     h('div', { class: 'p-mt-m' }, noticePanel(pack)),
     h('h3', { class: 'p-h3 p-mt-m' }, tx(form.requiredTitle)),
     h('p', { class: 'p-muted p-small' }, tx(form.requiredIntro)),
+    agreeAll,
     required.map((r) => r.wrap),
     h('h3', { class: 'p-h3 p-mt-m' }, tx(form.optionalTitle)),
     h('p', { class: 'p-muted p-small' }, tx(form.optionalIntro)),
@@ -139,9 +143,8 @@ export function packConsentStep(pack, saved, ctx) {
       h('div', { class: 'p-mt-m' }, relationship.wrap),
       childAgreement ? h('div', { class: 'p-mt-m' }, childAgreement.wrap) : null,
       h('p', { class: 'p-muted p-small p-mt-s' }, t('pack.guardianIdNote'))) : null,
-    h('div', { class: 'p-mt-m' }, sign.wrap));
+    h('p', { class: 'p-muted p-small p-mt-m' }, t('pack.confirmedBy', { name: ctx.signerName })));
 
-  const fold = (s) => s.normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('en');
   return {
     wrap,
     check(summary) {
@@ -151,7 +154,6 @@ export function packConsentStep(pack, saved, ctx) {
         [declaration, declInput.checked ? null : t('pack.v.declaration')],
         ...(relationship ? [[relationship, relationship.value ? null : t('v.requiredChoice')]] : []),
         ...(childAgreement ? [[childAgreement, childAgreement.value ? null : (childAge ? t('pack.v.childAgreement') : t('v.requiredChoice'))]] : []),
-        [sign, fold(sign.input.value) === fold(ctx.signerName) ? null : t('pack.v.signature', { name: ctx.signerName })],
       ]);
     },
     value() {
@@ -160,7 +162,6 @@ export function packConsentStep(pack, saved, ctx) {
         required: { C1: true, C2: true, C3: true, C4: true },
         optional: Object.fromEntries(optional.map((o) => [o.key, o.value === 'yes'])),
         declaration: true,
-        signatureName: sign.input.value.trim().replace(/\s+/g, ' '),
         guardian: isGuardian ? { relationship: relationship.value, childAgreement: childAgreement ? childAgreement.value : null } : null,
       };
     },
@@ -175,7 +176,7 @@ export function packReviewRows(pack, v) {
     ...f.optional.map((o) => [`${o.key} · ${tx(o.title)}`, v.optional[o.key] ? tx(f.yes) : tx(f.no)]),
     [tx(f.declarationTitle), t('reg.accepted')],
     ...(v.guardian ? [[t('pack.guardianRelationship'), tx(f.guardianRelationships.find((r) => r.value === v.guardian.relationship)?.text)]] : []),
-    [t('pack.signLabel'), v.signatureName],
+    [t('pack.confirmedByLabel'), t('pack.confirmedByValue')],
   ];
 }
 

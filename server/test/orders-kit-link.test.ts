@@ -62,6 +62,18 @@ describe('customer orders', () => {
     expect((await register(cu.c, { collectionMethod: 'home_kit', homeKitHandover: 'dhl' })).body.error.code).toBe('HOME_KIT_NOT_FOR_MINORS'); // default: a 7-year-old
     const home = await register(cu.c, { collectionMethod: 'wareed_home' });
     expect(home.body.registration.collectionMethod).toBe('wareed_home');
+    // 7 Dec 2026: a home visit needs the home location (device pin or Google/Apple Maps link); other methods refuse one.
+    expect((await register(cu.c, { collectionMethod: 'wareed_home', homeLocation: null })).body.error.code).toBe('HOME_LOCATION_REQUIRED');
+    expect((await register(cu.c, { collectionMethod: 'wareed_home', homeLocation: { directions: 'Near the mosque' } })).body.error.code).toBe('HOME_LOCATION_REQUIRED');
+    expect((await register(cu.c, { collectionMethod: 'wareed_home', homeLocation: { mapUrl: 'https://evil.example/maps/x' } })).body.error.code).toBe('HOME_LOCATION_LINK_INVALID');
+    expect((await register(cu.c, { collectionMethod: 'wareed_home', homeLocation: { mapUrl: 'http://maps.app.goo.gl/abc' } })).body.error.code).toBe('HOME_LOCATION_LINK_INVALID');
+    expect((await register(cu.c, { ...ADULT, homeLocation: { mapUrl: 'https://maps.app.goo.gl/abc' } })).body.error.code).toBe('VALIDATION_FAILED');
+    const linkOnly = await register(cu.c, { collectionMethod: 'wareed_home', homeLocation: { mapUrl: 'https://maps.app.goo.gl/AbCdEf123', directions: 'Building 4, second floor' } });
+    expect(linkOnly.status, JSON.stringify(linkOnly.body)).toBe(201);
+    const enc = (await t.db.query<{ source: string; location_enc: string }>('SELECT source, location_enc FROM home_visit_locations WHERE registration_id = $1', [home.body.registration.id])).rows[0]!;
+    expect(enc.source).toBe('device');
+    expect(enc.location_enc).not.toMatch(/24\.71|46\.67|Synthetic/); // encrypted at rest
+    expect((await t.db.query('SELECT source FROM home_visit_locations WHERE registration_id = $1', [linkOnly.body.registration.id])).rows[0]).toEqual({ source: 'map_link' });
     t.config.registrationPhase9 = true; // pilot: optional mobile, but a home visit still needs one
     try {
       const noPhone = await register(cu.c, { ...ADULT, contact: { fullName: 'Fatimah Al-Harbi', phone: null }, collectionMethod: 'wareed_home' });
@@ -69,7 +81,7 @@ describe('customer orders', () => {
     } finally { t.config.registrationPhase9 = false; }
     // Multiple orders, newest first, current orders tracked.
     const list = (await cu.c.get('/me/registrations')).body.items;
-    expect(list.length).toBe(3);
+    expect(list.length).toBe(4);
     expect(list.every((o: { orderId: string; customerId: string }) => /^TRC-SA-/.test(o.orderId) && o.customerId === def.body.registration.customerId)).toBe(true);
   });
 

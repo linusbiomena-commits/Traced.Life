@@ -1,6 +1,6 @@
 # TRACED: Continuation Checkpoint
 
-**Last updated:** 2026-12-07 ~02:00 Riyadh. Pilot backend `traced-api:763c1af` (revised report workflow, migration 0032), `traced_preview` 0001–0032, production 0001–0011 untouched. Two-step optional for every role. Website `dpl_2wsJnA2WcL2wU1wKv9jKYgGjLNT2` adds the Phase 4 operational shell (`a1368c2`). Live checks 248/248, 22/22, 21/21. Newer commits (operational corrections) are pushed but **not deployed** — Oracle sign-in needed.
+**Last updated:** 2026-12-07 ~02:00 Riyadh. Pilot backend `traced-api:763c1af` (revised report workflow, migration 0032), `traced_preview` 0001–0032, production 0001–0011 untouched. Two-step optional for every role. Website `dpl_2wsJnA2WcL2wU1wKv9jKYgGjLNT2` adds the Phase 4 operational shell (`a1368c2`). Live checks 248/248, 22/22, 21/21. Operational corrections `698be9d` deployed 7 Dec (backend `traced-api:698be9d`, website `dpl_hLVC6vYhTMBzjCAUbJfALQub7UuT`).
 
 | Item | State |
 |---|---|
@@ -56,6 +56,10 @@ Before each push: GitHub API 0 deployments / 0 environments for `Traced.Life`; n
 - Enabled so far (free): Artifact Registry API plus the default APIs Google enables on new projects. No budget, service account, secret, database, bucket or repository exists yet.
 
 ## Exact next action
+**7 Dec ~11:30 Riyadh: owner's order-form changes committed, NOT deployed.** Full birth date; home location for a Wareed home visit (pin or map link + directions, encrypted, migration **0033**: `home_visit_locations` + `account_confirmation` consent method); typed signature removed with **Agree to all** for C1–C4; postal code optional; skip-questionnaire at the top. Local: vitest 532/532, Playwright 39/39, pilot form walked through on a throwaway stack. To deploy: `vm_22` backup → `vm_41` restore check → `vm_02_migrate.sh <vault> <ref> traced_preview` (applies 0033 and re-applies `production-roles.sql`, which grants `home_visit_locations`) → `vm_23` → re-upload `deploy/oci/e2e/phase9-registration-journey.mjs` (expects `birthPrecision: 'day'`) → Vercel → `vm_13`/`vm_28`/`vm_64`. Needs Oracle sign-in. Owner/DPO to review: the approved privacy notice still lists the postal code as required and does not mention the home location; the consent method changed from a typed name to account confirmation.
+
+**7 Dec ~09:40 Riyadh: `698be9d` DEPLOYED.** Backup `traced_preview-20261207T054834Z` + isolated restore check (audit chain intact) → image `traced-api:698be9d` (no new migration; 0001–0032) → website `dpl_hLVC6vYhTMBzjCAUbJfALQub7UuT`. Live: `vm_13` 248/248, `vm_28` 21/21, `vm_64` 22/22 (rerun in a fresh 15-minute sign-in window; limits unchanged). Rollback: `vm_23 763c1af` + Vercel `dpl_2wsJnA2WcL2wU1wKv9jKYgGjLNT2`. Next: owner-requested registration-form changes (birth day, home location for Wareed home visit, signature removed, "Agree to all", optional postal code, skip-questionnaire first).
+
 **7 Dec ~03:40 Riyadh: live checks complete on `763c1af`; operational corrections committed, NOT deployed (Oracle session ended).**
 
 - **Live (before the Oracle session reached its hard maximum, 23:34:53 UTC):** `vm_13` 248/248, `vm_64` 22/22, `vm_28` 21/21. Each run retired its own accounts and deleted its captured mail. Rate limits unchanged. `oci session refresh` cannot extend past the original session lifetime, so the next Oracle step needs the owner's browser sign-in.

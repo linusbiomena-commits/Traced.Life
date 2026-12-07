@@ -2,7 +2,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { decodeQrPng } from '../helpers/registration.ts';
-import { dobFor, latestMailFile, mailLink, noHorizontalScroll, PASSWORD, shot, signUpAndSignIn, uniqueEmail } from './helpers.ts';
+import { dobFor, fillDob, latestMailFile, mailLink, noHorizontalScroll, PASSWORD, shot, signUpAndSignIn, uniqueEmail } from './helpers.ts';
 
 test.describe('existing TRACED site', () => {
   // Bilingual site (owner, 5 Dec 2026; reverses the 29 Nov Arabic-only landing): both landings are full pages with the
@@ -137,14 +137,14 @@ test('English: sign up, verify, sign in, empty dashboard, register a child, conf
   await expect(page.getByRole('heading', { name: 'Child’s information' })).toBeVisible();
   await page.getByLabel('First name').fill('Layla');
   await page.getByLabel('Last name').fill('Al-Harbi');
-  await page.getByLabel('Date of birth').fill('2999-01-01');
+  await fillDob(page, '2018-02-31'); // no 31 February
   await page.getByLabel('Female').check();
   await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.locator('.p-error-summary')).toContainText('The date of birth cannot be in the future.');
-  await page.getByLabel('Date of birth').fill(dobFor(25));
+  await expect(page.locator('.p-error-summary')).toContainText('Enter a valid date of birth.');
+  await fillDob(page, dobFor(25));
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.locator('.p-error-summary')).toContainText('A child must be under 18.');
-  await page.getByLabel('Date of birth').fill(dobFor(7, 3));
+  await fillDob(page, dobFor(7, 3));
   await expect(page.locator('.p-age')).toHaveText('Age: 7 years, 3 months');
   await shot(page, '07-register-step2-patient-en');
   await page.getByRole('button', { name: 'Continue' }).click();
@@ -256,11 +256,11 @@ test('Arabic: right-to-left interface, Arabic messages, register myself with an 
   await page.getByRole('button', { name: 'متابعة' }).click();
   await page.getByLabel('الاسم الأول').fill('عمر');
   await page.getByLabel('اسم العائلة').fill('الصالح');
-  await page.getByLabel('تاريخ الميلاد').fill(dobFor(16));
+  await fillDob(page, dobFor(16), 'ar');
   await page.getByLabel('ذكر').check();
   await page.getByRole('button', { name: 'متابعة' }).click();
   await expect(page.locator('.p-error-summary')).toContainText('يجب أن يكون عمرك 18 عامًا أو أكثر');
-  await page.getByLabel('تاريخ الميلاد').fill(dobFor(34));
+  await fillDob(page, dobFor(34), 'ar');
   await expect(page.locator('.p-age')).toContainText('العمر');
   await shot(page, '17-register-step2-ar');
   await page.getByRole('button', { name: 'متابعة' }).click();
@@ -408,7 +408,7 @@ test('double-clicking submit creates exactly one registration; another customer 
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByLabel('First name').fill('Noura');
   await page.getByLabel('Last name').fill('Otaibi');
-  await page.getByLabel('Date of birth').fill(dobFor(29));
+  await fillDob(page, dobFor(29));
   await page.getByLabel('Female').check();
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByLabel('Your full name').fill('Noura Otaibi');

@@ -10,6 +10,7 @@ import { requirePermission, requireVerifiedEmail } from '../../middleware/rbac.t
 import { audit } from '../audit/audit.service.ts';
 import { patientInitials } from '../identifiers/identifiers.service.ts';
 import { PART_D } from '../../content/consent-pack/lbm-trc-con-001-v1.0-r1.ts';
+import { readHomeLocation } from '../registrations/home-location.ts';
 import {
   assignHomeKit, customerOrderProgress, reassessHairProducts, homeKitState, homeVisitState, paymentStatus, receiveReturnedHomeKit, recordHomeKitAdmin, recordHomeKitCustomer,
   recordHomeVisit, recordPayment, staffHomeVisits, staffIdentityCheck,
@@ -175,7 +176,8 @@ export function adminOperationRoutes(deps: Deps) {
     await audit(db, { ...actorFrom(c), action: 'registration.operations_viewed', outcome: 'success', targetType: 'registration', targetId: id });
     return c.json({
       payment: { current: await paymentStatus(db, id), history: payments.map((p) => ({ status: p.status, paidAt: iso(p.paid_at), reference: p.reference, note: p.note, at: iso(p.created_at), by: p.email, role: p.actor_role })) },
-      homeVisit: { current: await homeVisitState(db, id), history: visits.map((v) => ({ status: v.status, appointmentAt: iso(v.appointment_at), assignee: v.assignee, note: v.note, at: iso(v.created_at), role: v.actor_role })) },
+      homeVisit: { current: await homeVisitState(db, id), history: visits.map((v) => ({ status: v.status, appointmentAt: iso(v.appointment_at), assignee: v.assignee, note: v.note, at: iso(v.created_at), role: v.actor_role })),
+        location: await readHomeLocation(db, deps, id) },
       homeKit: await homeKitState(db, id),
       identity: identity.map((v) => ({ subject: v.subject, method: v.method, status: v.status, documentType: v.document_type, failureReason: v.failure_reason, at: iso(v.created_at), by: v.email })),
       dataRightsRequests: requests.length ? (await adminRequests(deps, false)).filter((q) => requests.some((x) => x.id === q!.id)) : [],

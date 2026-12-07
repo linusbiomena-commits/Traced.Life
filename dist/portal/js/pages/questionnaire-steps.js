@@ -78,7 +78,8 @@ export function residenceFields(pack, saved) {
   const regionText = field({ label: t('pack.res.regionText'), name: 'res-region-text', value: r0.regionText ?? '', maxlength: 100, required: false, autocomplete: 'address-level1' });
   const cityText = field({ label: tx(R.fields.city), name: 'res-city-text', value: r0.country !== 'SA' ? (r0.cityText ?? '') : '', maxlength: 100, autocomplete: 'address-level2' });
   const district = field({ label: tx(R.fields.district), name: 'res-district', value: r0.district ?? '', maxlength: 100, required: false, autocomplete: 'off', hint: t('pack.res.districtHint') });
-  const postal = field({ label: tx(postalItem.text), name: 'postal-code', value: saved?.postalCode ?? '', inputmode: 'numeric', maxlength: 12, autocomplete: 'postal-code', dir: 'ltr' });
+  // 7 Dec 2026 (owner): the home postal code is optional in every country (checked only when entered).
+  const postal = field({ label: tx(postalItem.text), name: 'postal-code', value: saved?.postalCode ?? '', inputmode: 'numeric', maxlength: 12, autocomplete: 'postal-code', dir: 'ltr', required: false });
   const postalLabel = postal.wrap.querySelector('label');
 
   const saBox = h('div', {}, region.wrap, city.wrap, otherCity.wrap);
@@ -95,9 +96,9 @@ export function residenceFields(pack, saved) {
     const sa = country.value === 'SA';
     saBox.hidden = !sa;
     foreignBox.hidden = sa || !country.value;
-    postalLabel.textContent = sa ? tx(postalItem.text) : `${tx(R.fields.postalCode)} ${t('pack.res.optional')}`;
+    postalLabel.textContent = `${sa ? tx(postalItem.text) : tx(R.fields.postalCode)} ${t('pack.res.optional')}`;
     postal.input.inputMode = sa ? 'numeric' : 'text';
-    postal.input.toggleAttribute('required', sa);
+    postal.input.removeAttribute('required');
   };
   region.set(geo.saRegions.map((x) => ({ value: x.id, label: pick(x) })).sort((a, b) => a.label.localeCompare(b.label, lang)), r0.country === 'SA' ? r0.regionId : null, t('pack.res.chooseRegion'));
   drawCities(r0.country === 'SA' ? (r0.cityId ?? (r0.cityText ? OTHER : null)) : null);
@@ -125,7 +126,7 @@ export function residenceFields(pack, saved) {
           [region, region.value ? null : t('pack.res.v.region')],
           [city, city.value ? null : t('pack.res.v.city')],
           ...(city.value === OTHER ? [[otherCity, clean(otherCity.input.value).length >= 2 ? null : t('pack.res.v.otherCity')]] : []),
-          [postal, /^\d{5}$/.test(pc.replace(/\s/g, '')) ? null : t('pack.v.postal')],
+          [postal, !pc || /^\d{5}$/.test(pc.replace(/\s/g, '')) ? null : t('pack.v.postal')],
         ] : country.value ? [
           [cityText, clean(cityText.input.value).length >= 2 ? null : t('pack.res.v.cityText')],
           [postal, !pc || /^[A-Za-z0-9][A-Za-z0-9 -]{0,10}[A-Za-z0-9]$/.test(pc) ? null : t('pack.res.v.postalForeign')],

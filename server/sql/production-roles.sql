@@ -77,7 +77,7 @@ GRANT SELECT, INSERT ON kit_dispatches, kit_label_prints TO traced_app;
 GRANT SELECT, INSERT, UPDATE ON consent_pack_versions TO traced_app;
 GRANT SELECT, INSERT ON order_consents, consent_choice_events, questionnaire_answers TO traced_app;
 -- Phase 9 Milestone 4 (0020): payment, home visit, home kit and data-rights records are append-only.
-GRANT SELECT, INSERT ON order_payment_events, home_visit_events, home_kit_events, data_rights_requests, data_rights_events TO traced_app;
+GRANT SELECT, INSERT ON order_payment_events, home_visit_events, home_visit_locations, home_kit_events, data_rights_requests, data_rights_events TO traced_app;
 -- Migration 0025: LinusBio MENA central inventory and international shipments.
 GRANT SELECT ON central_locations TO traced_app;
 GRANT SELECT, INSERT, UPDATE ON lab_shipments, lab_shipment_items TO traced_app;

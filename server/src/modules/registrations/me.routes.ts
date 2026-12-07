@@ -53,7 +53,7 @@ export const registrationBody = z.strictObject({
     required: z.strictObject({ C1: z.literal(true), C2: z.literal(true), C3: z.literal(true), C4: z.literal(true) }),
     optional: z.strictObject({ O1: z.boolean(), O2: z.boolean(), O3: z.boolean() }),
     declaration: z.literal(true),
-    signatureName: name(200),
+    signatureName: name(200).optional(), // 7 Dec 2026: no typed name in the form; older clients may still send one
     guardian: z.strictObject({
       relationship: z.enum(['father', 'mother', 'legal_guardian']),
       childAgreement: z.enum(['yes', 'not_applicable']).nullable().optional(),
@@ -62,6 +62,11 @@ export const registrationBody = z.strictObject({
   // Package 2C: collection method (approved B2 values) and the home-kit hand-over (B13).
   collectionMethod: z.enum(['wareed_branch', 'wareed_home', 'home_kit']).optional(),
   homeKitHandover: z.enum(['wareed_dropoff', 'dhl', 'aramex']).nullable().optional(),
+  // 7 Dec 2026: home location for a Wareed home visit (device pin or map link, optional directions).
+  homeLocation: z.strictObject({
+    latitude: z.number().min(-90).max(90).nullable().optional(), longitude: z.number().min(-180).max(180).nullable().optional(),
+    accuracyM: z.number().min(0).max(100000).nullable().optional(), mapUrl: z.string().trim().max(500).nullable().optional(), directions: z.string().max(500).nullable().optional(),
+  }).nullable().optional(),
   // Milestone 4 correction: the Part C questionnaire is completed in the order wizard (required with the consent pack).
   questionnaire: z.strictObject({
     sample: z.strictObject({ postalCode: z.string().max(20), hairTreatments4w: z.union([z.strictObject({ answer: z.literal('no') }), z.strictObject({ answer: z.literal('yes'), kinds: z.array(z.enum(['dye', 'henna', 'bleach', 'keratin'])).min(1).max(4) })]), hairProducts48h: z.enum(['no', 'yes']) }),
@@ -144,8 +149,9 @@ export function meRoutes(deps: Deps) {
       profile: { email: s.email, fullName: profile.rows[0]?.full_name ?? null, phone: profile.rows[0]?.phone ?? null },
       rules: {
         today: riyadhToday(), minDateOfBirth: MIN_DATE_OF_BIRTH, ageOfMajority: AGE_OF_MAJORITY,
-        // Phase 9 Stage B (pilot only): birth month + year, optional mobile. Production: full date, mobile required.
-        birthPrecision: deps.config.registrationPhase9 ? 'month' : 'day',
+        // Owner decision 7 Dec 2026: the form always asks for the full date of birth (day, month, year). Month-only
+        // records created earlier in the pilot stay valid. Phase 9 (pilot only) keeps the mobile number optional.
+        birthPrecision: 'day',
         mobileRequired: !deps.config.registrationPhase9,
       },
     });

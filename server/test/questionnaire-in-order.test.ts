@@ -50,7 +50,7 @@ describe('the required questionnaire cannot be bypassed', () => {
 
   it.each([
     ['missing hair-treatment kinds', { sample: { ...SAMPLE, hairTreatments4w: { answer: 'yes', kinds: [] } } }],
-    ['Saudi postal code not 5 digits', { sample: { ...SAMPLE, postalCode: '1228' } }],
+    ['Saudi postal code entered but not 5 digits', { sample: { ...SAMPLE, postalCode: '1228' } }],
     ['unknown country', { residence: { ...RES, country: 'XX' } }],
     ['unknown region', { residence: { ...RES, regionId: 'SA-13' } }],
     ['city of another region', { residence: { ...RES, regionId: 'SA-02' } }],
@@ -61,6 +61,14 @@ describe('the required questionnaire cannot be bypassed', () => {
     const o = await order(q(over));
     expect(o.res.status, JSON.stringify(o.res.body)).toBe(422);
     expect((await t.db.query('SELECT 1 FROM registrations WHERE account_user_id = $1', [o.userId])).rowCount).toBe(0);
+  });
+
+  it('the home postal code is optional (7 Dec 2026): an order without one is accepted and section 1 is complete', async () => {
+    const o = await order(q({ sample: { ...SAMPLE, postalCode: '' } }));
+    expect(o.res.status, JSON.stringify(o.res.body)).toBe(201);
+    const view = (await o.c.get(`/me/registrations/${o.reg.id}/questionnaire`)).body;
+    expect(view.answers.sample.answers.postalCode).toBe('');
+    expect(view.checks.sampleQuestionnaire).toBe('complete');
   });
 
   it('stores the order-specific snapshot: sample, residence (with dataset version) and lifestyle; skipped lifestyle = no row', async () => {
