@@ -114,9 +114,9 @@ else ok "Caddy (the only public entry) reaches the pilot API but not $C"; fi
 h=$(inapi "$C" "fetch('http://127.0.0.1:8080/api/v1/health').then(async r=>console.log(r.status, await r.text()))" 2>&1 || true)
 [[ "$h" == "200 "* ]] && ok "production health $h (the server only starts on a database marked 'production')" || bad "production health: $h"
 lg=$(docker logs "$C" 2>&1 | tail -n 100 || true); [[ "$lg" == *'"mail":"resend"'* ]] && ok "started with mail transport resend" || echo "INFO  start-up log line not found (log format)"
-envs=$(inapi "$C" "const e=process.env;const out=[];for(const k of ['NODE_ENV','MAIL_TRANSPORT','TRUSTED_PROXY_HOPS','AUTO_MIGRATE','CUSTOMER_STATUS_EMAILS','DEV_IDENTITY_VERIFICATION'])out.push(k+'='+e[k]);for(const k of ['PILOT_REPORTS','PILOT_REPORT_RELEASE','PILOT_CONSENT_PACK','PILOT_BRANCH_DIRECTORY','PILOT_REGISTRATION_PHASE9','PILOT_RELEASE_POLICY','PILOT_MFA_OPTIONAL','MAIL_CAPTURE_DOMAINS','SERVE_STATIC','TRUST_PROXY'])if(k in e)out.push(k+'=SET');console.log(out.join(' '))")
+envs=$(inapi "$C" "const e=process.env;const out=[];for(const k of ['NODE_ENV','MAIL_TRANSPORT','TRUSTED_PROXY_HOPS','AUTO_MIGRATE','CUSTOMER_STATUS_EMAILS','DEV_IDENTITY_VERIFICATION','SERVE_STATIC'])out.push(k+'='+e[k]);for(const k of ['PILOT_REPORTS','PILOT_REPORT_RELEASE','PILOT_CONSENT_PACK','PILOT_BRANCH_DIRECTORY','PILOT_REGISTRATION_PHASE9','PILOT_RELEASE_POLICY','PILOT_MFA_OPTIONAL','MAIL_CAPTURE_DOMAINS','TRUST_PROXY'])if(k in e)out.push(k+'=SET');console.log(out.join(' '))")
 echo "INFO  $envs"
-[[ "$envs" == *"NODE_ENV=production"* && "$envs" != *"=SET"* ]] && ok "NODE_ENV=production and no pilot/development switch set" || bad "unexpected settings: $envs"
+[[ "$envs" == *"NODE_ENV=production"* && "$envs" != *"=SET"* && "$envs" != *"SERVE_STATIC=true"* ]] && ok "NODE_ENV=production, SERVE_STATIC not true (the image sets false), no pilot/development switch set" || bad "unexpected settings: $envs"
 for k in TOKEN_HMAC_KEY DATA_ENCRYPTION_KEY AUDIT_CHECKPOINT_KEY; do
   a=$(docker exec traced-api printenv "$k" | sha256sum | cut -c1-64); b=$(docker exec "$C" printenv "$k" | sha256sum | cut -c1-64)
   [ "$a" != "$b" ] && ok "$k differs from the pilot's (values not shown)" || bad "$k is the SAME as the pilot's"
