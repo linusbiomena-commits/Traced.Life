@@ -50,7 +50,7 @@ export function menaRoutes(deps: Deps) {
     const { code } = await parseBody(c, z.strictObject({ code: z.string().trim().min(1).max(300) }));
     const s = c.get('session')!;
     await enforceRateLimit(db, { key: `mena_scan:user:${s.userId}`, limit: 240, windowSeconds: 3600 });
-    const kit = await resolveKit(db, deps, code);
+    const kit = await resolveKit(db, deps, code, { allowTypedPilotRange: true }); // read-only logistics lookup
     if (!kit) throw new AppError(404, 'KIT_NOT_RECOGNISED', 'This is not a recognised TRACED kit label.');
     let sample;
     try { sample = (await resolveSample(db, deps, code)).sample; } catch {

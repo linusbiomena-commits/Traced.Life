@@ -44,6 +44,12 @@ const schema = z.object({
   COLLECTION_AREA_POLICY: z.enum(['required', 'not_collected']).default('required'),
   // Cloud Run: keep the per-instance pool small (Cloud SQL f1-micro allows few connections).
   DB_POOL_MAX: z.coerce.number().int().min(1).max(50).default(5),
+  // Owner decision 7 Dec 2026 (pilot Kit ID retirement): production Kit IDs restart at TRC-SA-00001, so numbers up to the last
+  // pilot kit (TRC-SA-00187) exist twice in the world. In production, such a Kit ID may NOT be typed for an identity-critical
+  // step (a valid production QR is required), and the printed pilot numbers are not issued until the owner confirms the
+  // physical labels are retired (PILOT_LABELS_RETIRED=true, set only after that confirmation).
+  PILOT_KIT_SEQ_MAX: z.coerce.number().int().min(0).max(1000000).optional(),
+  PILOT_LABELS_RETIRED: bool.default(false),
   // Shared secret for the scheduled outbox run (Cloud Scheduler → /api/v1/internal/outbox/run).
   INTERNAL_CRON_SECRET: z.string().min(32).optional(),
   SERVE_STATIC: bool.default(false),
@@ -119,6 +125,10 @@ export type Config = {
   /** Staff 'area of collection' (Part C §1): required (approved document) or not collected (only after an approved amendment). */
   collectionAreaPolicy?: 'required' | 'not_collected';
   dbPoolMax?: number;
+  /** Kit IDs up to this sequence number also existed in the pilot: typed entry refused for identity-critical steps (null = off). */
+  pilotKitSeqMax?: number | null;
+  /** Refuse issuing the printed pilot Kit IDs until their physical retirement is confirmed. */
+  pilotPrintedKitGuard?: boolean;
   internalCronSecret?: string;
   serveStatic: boolean;
   autoMigrate: boolean;
@@ -207,6 +217,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     devIdentityVerification: e.NODE_ENV !== 'production' && e.DEV_IDENTITY_VERIFICATION,
     collectionAreaPolicy: e.COLLECTION_AREA_POLICY,
     dbPoolMax: e.DB_POOL_MAX,
+    pilotKitSeqMax: e.PILOT_KIT_SEQ_MAX ?? (e.NODE_ENV === 'production' ? 187 : null),
+    pilotPrintedKitGuard: e.NODE_ENV === 'production' && !e.PILOT_LABELS_RETIRED,
     internalCronSecret: e.INTERNAL_CRON_SECRET,
     serveStatic: e.SERVE_STATIC,
     autoMigrate: e.AUTO_MIGRATE,

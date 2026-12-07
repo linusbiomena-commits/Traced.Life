@@ -287,7 +287,7 @@ export async function kitRecord(db: Queryable, kitId: string) {
 
 /** Admin scan: resolves the QR or typed Kit ID, then returns the record (audited by the route). */
 export async function scanKit(db: Queryable, deps: Deps, code: string) {
-  const k = await resolveKit(db, deps, code);
+  const k = await resolveKit(db, deps, code, { allowTypedPilotRange: true }); // read-only administrator lookup
   if (!k) throw new AppError(404, 'KIT_NOT_RECOGNISED', 'This is not a recognised TRACED kit label.');
   return { kit: k, record: await kitRecord(db, k.id) };
 }

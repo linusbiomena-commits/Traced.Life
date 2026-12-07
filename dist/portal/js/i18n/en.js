@@ -290,7 +290,7 @@ export default {
   "instr.1home": "Keep this QR code ready, on your phone or printed. Wareed will contact you to arrange the visit, and their staff will scan it at your home.",
   "instr.1": "Bring this QR code to the collection branch, on your phone or printed.",
   "instr.2": "The patient must attend in person. A child must be accompanied by the parent or guardian who registered them.",
-  "instr.3": "Partner staff at the branch will check the QR code and complete identity verification before collecting the hair sample.",
+  "instr.3": "Partner staff at the branch will check the QR code before collecting the hair sample.",
   "detail.regenerateTitle": "Lost or shared your QR code?",
   "detail.regenerateBody": "Replace it with a new QR code. The old one stops working immediately.",
   "detail.regenerate": "Replace QR code",
@@ -2796,4 +2796,6 @@ export default {
   "shell.portal.admin": "LinusBio MENA ERP",
   "shell.portal.lab": "Laboratory",
   "shell.portal.staff": "Partner Portal",
+  "error.KIT_QR_SCAN_REQUIRED": "This Kit ID number was also used in the closed TRACED pilot. Scan the QR code on the kit; typing this Kit ID is not accepted here.",
+  "error.PILOT_LABEL_RETIREMENT_PENDING": "This batch would issue Kit IDs that exist on printed pilot labels. Generate a smaller batch, or confirm the physical retirement of the pilot labels first.",
 };

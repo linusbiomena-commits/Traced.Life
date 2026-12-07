@@ -18,6 +18,12 @@ export const PRODUCTION_KIT_TOKEN_PREFIX = 'k2_';
 export const kitTokenPrefix = (config: { env: string }) => (config.env === 'production' ? PRODUCTION_KIT_TOKEN_PREFIX : KIT_TOKEN_PREFIX);
 const KIT_TOKEN_RE = /^k[12]_[A-Za-z0-9_-]{43}$/;
 export const pilotQrRefusal = () => new AppError(409, 'PILOT_QR_NOT_VALID', 'This QR code is from the closed TRACED pilot and is not valid. Do not use this kit or order and do not type its ID; set it aside and contact LinusBio MENA.');
+/** Pilot kit labels with a RECORDED print (vm_72, 7 Dec 2026). Not issued in production until physical retirement is confirmed. */
+export const PRINTED_PILOT_KIT_IDS = ['TRC-SA-00090', 'TRC-SA-00091', 'TRC-SA-00092', 'TRC-SA-00093', 'TRC-SA-00094', 'TRC-SA-00095',
+  'TRC-SA-00096', 'TRC-SA-00097', 'TRC-SA-00098', 'TRC-SA-00099', 'TRC-SA-00177', 'TRC-SA-00182'] as const;
+const kitSeqOf = (code: string) => Number(code.slice('TRC-SA-'.length));
+export const qrScanRequired = () => new AppError(409, 'KIT_QR_SCAN_REQUIRED',
+  'This Kit ID number was also used in the closed TRACED pilot. Scan the QR code on the kit; typing this Kit ID is not accepted here.');
 /** Typed Kit ID (fallback when a label can't be scanned). Distinct from Order IDs (which contain "/"). */
 export const KIT_CODE_RE = /^TRC-SA-\d{5,}$/;
 export const kitCode = (seq: number | bigint) => `TRC-SA-${BigInt(seq) < 100000n ? String(seq).padStart(5, '0') : String(seq)}`;
@@ -46,6 +52,14 @@ export async function generateKits(deps: Deps, actorUserId: string, quantity: nu
   return withTx(deps.db, async (tx) => {
     const range = (await tx.query<{ first_seq: string; last_seq: string }>('SELECT first_seq, last_seq FROM allocate_kit_range($1)', [quantity])).rows[0]!;
     const first = Number(range.first_seq); const last = Number(range.last_seq);
+    // Owner decision 7 Dec 2026: the printed pilot numbers are issued only after their physical retirement is confirmed.
+    // Refusing rolls the whole transaction back, so the counter is not advanced.
+    if (deps.config.pilotPrintedKitGuard) {
+      const blocked = PRINTED_PILOT_KIT_IDS.filter((c) => kitSeqOf(c) >= first && kitSeqOf(c) <= last);
+      if (blocked.length) {
+        throw new AppError(409, 'PILOT_LABEL_RETIREMENT_PENDING', `This batch would issue Kit IDs that exist on printed pilot labels (${blocked.join(', ')}). Generate a smaller batch, or confirm the physical retirement of the pilot labels first.`, { blocked, nextKitId: kitCode(first) });
+      }
+    }
     const batch = (await tx.query<{ id: string }>('INSERT INTO kit_batches (first_seq, last_seq, note, created_by) VALUES ($1, $2, $3, $4) RETURNING id',
       [first, last, note, actorUserId])).rows[0]!;
     const ids: string[] = []; const seqs: number[] = []; const codes: string[] = []; const hmacs: Buffer[] = []; const encs: string[] = [];
@@ -66,14 +80,21 @@ export async function generateKits(deps: Deps, actorUserId: string, quantity: nu
   });
 }
 
-/** Resolves a scanned QR or typed Kit ID. Unknown and malformed codes look the same. */
-export async function resolveKit(db: Queryable, deps: Deps, code: string) {
+/**
+ * Resolves a scanned QR or typed Kit ID. Unknown and malformed codes look the same.
+ * Production (owner decision 7 Dec 2026): a TYPED Kit ID within the pilot range is refused (KIT_QR_SCAN_REQUIRED) unless the
+ * caller is a read-only administrator/MENA lookup (`allowTypedPilotRange`). A scanned production QR is always accepted.
+ */
+export async function resolveKit(db: Queryable, deps: Deps, code: string, opts: { allowTypedPilotRange?: boolean } = {}) {
   const parsed = parseKitCode(code);
   if (!parsed) return null;
   if (parsed.kind === 'token' && deps.config.env === 'production' && parsed.value.startsWith(KIT_TOKEN_PREFIX)) throw pilotQrRefusal();
   const { rows } = parsed.kind === 'token'
     ? await db.query<{ id: string; kit_code: string; status: string }>('SELECT id, kit_code, status FROM kits WHERE token_hmac = $1', [kitTokenHmac(deps, parsed.value)])
     : await db.query<{ id: string; kit_code: string; status: string }>('SELECT id, kit_code, status FROM kits WHERE kit_code = $1', [parsed.value]);
+  if (rows[0] && parsed.kind === 'kit_id' && !opts.allowTypedPilotRange && deps.config.pilotKitSeqMax != null && kitSeqOf(rows[0].kit_code) <= deps.config.pilotKitSeqMax) {
+    throw qrScanRequired();
+  }
   return rows[0] ? { ...rows[0], identifiedBy: parsed.kind } : null;
 }
 

@@ -48,12 +48,12 @@ const INSTRUCTIONS = {
   en: [
     'Bring this QR code to the collection branch, on your phone or printed.',
     'The patient must attend in person. A child must be accompanied by the parent or guardian who registered them.',
-    'Collection staff will check the QR code and complete identity verification before collecting the hair sample.',
+    'Collection staff will check the QR code before collecting the hair sample.',
   ],
   ar: [
     'أحضر رمز QR هذا إلى فرع جمع العينة، على هاتفك أو مطبوعًا.',
     'يجب حضور المريض شخصيًا، ويجب أن يرافق الطفلَ وليُّ أمره أو الوصي الذي سجّله.',
-    'سيتحقق موظفو جمع العينات من رمز QR ويُكملون التحقق من الهوية قبل جمع عينة الشعر.',
+    'سيتحقق موظفو جمع العينات من رمز QR قبل جمع عينة الشعر.',
   ],
 };
 

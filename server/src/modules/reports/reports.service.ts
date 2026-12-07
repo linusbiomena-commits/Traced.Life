@@ -121,6 +121,9 @@ export async function createUpload(deps: Deps, actor: SessionInfo, input: Upload
   // typed from the label. Only this sample's own Kit ID matches; nothing else (no sample ID) is accepted.
   const scannedKit = /k[12]_/.test(input.confirmKitId) ? await resolveKit(deps.db, deps, input.confirmKitId) : null;
   const typed = scannedKit ? scannedKit.kit_code : input.confirmKitId.trim().toUpperCase();
+  if (!scannedKit && deps.config.pilotKitSeqMax != null && s.kit_code && Number(s.kit_code.slice('TRC-SA-'.length)) <= deps.config.pilotKitSeqMax) {
+    throw new AppError(409, 'KIT_QR_SCAN_REQUIRED', 'This Kit ID number was also used in the closed TRACED pilot. Confirm the kit by scanning its QR code.');
+  }
   if (typed !== s.kit_code) {
     await audit(deps.db, { ...meta, action: 'report.kit_mismatch', outcome: 'failure', targetType: 'sample', targetId: s.id });
     throw new AppError(422, 'KIT_ID_MISMATCH', 'The Kit ID you typed does not match this sample.');
