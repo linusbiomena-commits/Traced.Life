@@ -83,7 +83,7 @@ export async function labQuestionnaireView(deps: Deps, sampleId: string) {
     { key: 'hair_treatments_4w', question: q1('hair_treatments_4w'), answer: treatments(), state: s ? 'answered' : 'unanswered' },
     { key: 'hair_products_48h', question: q1('hair_products_48h'), answer: s ? opt('hair_products_48h', s.hairProducts48h) : null, state: s ? 'answered' : 'unanswered' },
     { key: 'collection_area', question: q1('collection_area'), answer: (() => { const a = opt('collection_area', r.collection_area ?? undefined); return a && r.collection_area_note ? { en: `${a.en} ${r.collection_area_note}`, ar: `${a.ar} ${r.collection_area_note}` } : a; })(),
-      state: r.collection_area ? 'answered' : r.collection_mode === 'customer_declared' ? 'not_applicable' : 'unanswered' },
+      state: r.collection_area ? 'answered' : r.collection_mode === 'customer_declared' || r.collection_mode === 'kit_received' ? 'not_applicable' : 'unanswered' },
   ] as Item[]).map((i): Item => (production && !LAB_C3_ITEMS.includes(i.key) ? { ...i, answer: null, state: 'restricted' } : i));
   if (production) {
     return {

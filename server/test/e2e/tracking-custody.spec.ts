@@ -113,9 +113,15 @@ async function collectInBrowser(page: Page, qrText: string, kit: { kitId: string
   await page.getByLabel('Kit QR or Kit ID').fill(kit.qr); // the scanned QR content (USB scanner or paste)
   await page.getByRole('button', { name: 'Link kit' }).click();
   await expect(page.getByText(`Linked: Kit ${kit.kitId} and Partner ID`)).toBeVisible();
-  // Only the collection checklist (no identity check since 7 Dec 2026).
-  for (const box of await page.getByRole('group', { name: 'Collection checklist' }).getByRole('checkbox').all()) await box.check();
-  await page.getByRole('button', { name: 'Confirm sample collected' }).click();
+  // 8 Dec 2026 (owner): the partner records PHYSICAL KIT RECEIPT (no clinical instructions or hair-collection checklist).
+  const receipt = page.locator('[data-card="kit-receipt"]');
+  await expect(receipt.getByRole('button', { name: 'Acknowledge kit receipt' })).toBeDisabled();
+  await receipt.getByLabel('Intact').check();
+  await receipt.getByRole('checkbox', { name: `I physically received kit ${kit.kitId} for order` }).check();
+  await page.screenshot({ path: `test-results/kit-receipt/ready-${kit.kitId}.png`, fullPage: true });
+  await receipt.getByRole('button', { name: 'Acknowledge kit receipt' }).click();
+  await expect(page.getByRole('heading', { name: 'Kit received' })).toBeVisible();
+  await page.screenshot({ path: `test-results/kit-receipt/done-${kit.kitId}.png`, fullPage: true });
   await expect(page.getByText('The permanent kit label already on the tube is the sample’s only label.')).toBeVisible();
   await expect(page.getByRole('link', { name: /Print sample label/ })).toHaveCount(0);
   return (await page.locator('strong.p-ltr').last().textContent())!;

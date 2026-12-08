@@ -453,11 +453,13 @@ export async function applyStatus(tx: Queryable, deps: Deps, sampleId: string, r
   }
 }
 
-export async function recordInitialCustody(tx: Queryable, sample: { id: string; registrationId: string; branchId: string }, staffId: string) {
+/** First custody event at the branch. A physical kit receipt also records the package condition and optional notes. */
+export async function recordInitialCustody(tx: Queryable, sample: { id: string; registrationId: string; branchId: string }, staffId: string,
+  receipt?: { condition: 'intact' | 'damaged'; remarks: string | null }) {
   await tx.query(
-    `INSERT INTO custody_events (sample_id, registration_id, event_type, from_status, to_status, recorded_by, actor_role, location_type, branch_id, identified_by)
-     VALUES ($1, $2, 'transition', NULL, 'collected', $3, 'collection_staff', 'branch', $4, 'collection_session')`,
-    [sample.id, sample.registrationId, staffId, sample.branchId]);
+    `INSERT INTO custody_events (sample_id, registration_id, event_type, from_status, to_status, recorded_by, actor_role, location_type, branch_id, identified_by, condition, remarks)
+     VALUES ($1, $2, 'transition', NULL, 'collected', $3, 'collection_staff', 'branch', $4, 'collection_session', $5, $6)`,
+    [sample.id, sample.registrationId, staffId, sample.branchId, receipt?.condition ?? null, receipt?.remarks ?? null]);
 }
 
 // ---- Administration: corrections and recollection -----------------------------------------

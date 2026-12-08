@@ -150,6 +150,9 @@ test('full collection with the simulated camera: scan → age/gender only → ve
   await expect(page.locator('[data-requirement="identity"]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Check identity' })).toHaveCount(0);
   await expect(page.locator('[data-reason="KIT_NOT_LINKED"]')).toHaveText('Permanent kit has not been linked.');
+  // 8 Dec 2026 (owner): kit receipt is the primary card; clinical collection by staff is a separate, collapsed section.
+  await expect(page.getByRole('button', { name: 'Acknowledge kit receipt' })).toBeDisabled();
+  await page.locator('[data-card="clinical"] > summary').click();
   await expect(page.getByRole('button', { name: 'Confirm sample collected' })).toBeDisabled();
   await shot(page, '04-scan-result-en');
 

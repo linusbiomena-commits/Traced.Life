@@ -6,7 +6,7 @@ import { check, parseBody } from '../../lib/validate.ts';
 import { enforceRateLimit } from '../../middleware/rate-limit.ts';
 import { requirePermission } from '../../middleware/rbac.ts';
 import {
-  assignedBranches, collectionHistory, confirmCollection, recordDevVerification, scanCustomerQr, sessionView, staffDashboard,
+  assignedBranches, collectionHistory, confirmCollection, confirmKitReceipt, recordDevVerification, scanCustomerQr, sessionView, staffDashboard,
 } from '../collection/collection.service.ts';
 
 const uuid = z.uuid();
@@ -76,6 +76,16 @@ export function staffRoutes(deps: Deps) {
     const body = await parseBody(c, z.strictObject({ instructionsId: uuid, checklist: z.array(z.string().regex(/^[a-z_]{1,40}$/)).max(20), collectionArea: z.enum(['back_of_head', 'other']).optional(), collectionAreaNote: z.string().trim().max(200).optional() }));
     await enforceRateLimit(db, { key: `collect:user:${s.userId}`, limit: 60, windowSeconds: 3600 });
     return c.json({ collection: await confirmCollection(deps, s, id, body, actorFrom(c)) });
+  });
+
+  // Owner decision 8 Dec 2026: physical kit receipt at the branch (no clinical collection, no collection instructions).
+  r.post('/collection-sessions/:id/receive-kit', collect, async (c) => {
+    const s = c.get('session')!;
+    const id = c.req.param('id');
+    if (!uuid.safeParse(id).success) throw new AppError(404, 'NOT_FOUND', 'Not found.');
+    const body = await parseBody(c, z.strictObject({ kitId: z.string().trim().min(3).max(40), kitCondition: z.enum(['intact', 'damaged']), notes: z.string().trim().max(500).optional() }));
+    await enforceRateLimit(db, { key: `collect:user:${s.userId}`, limit: 60, windowSeconds: 3600 });
+    return c.json({ collection: await confirmKitReceipt(deps, s, id, body, actorFrom(c)) });
   });
 
   r.get('/history', scan, async (c) => {

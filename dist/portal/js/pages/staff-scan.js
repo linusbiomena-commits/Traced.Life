@@ -20,6 +20,7 @@ export default async function render({ app }) {
   const stage = h('div', { class: 'p-stack p-mt-m' });
   const video = h('video', { class: 'p-scanner__video', playsinline: true, muted: true, 'aria-label': t('scan.videoLabel') });
   let busy = false; // a scan is being checked: ignore further detections (no duplicate requests)
+  let clinicalOpen = false; // the clinical collection section stays open across the order card's refreshes
   const scanner = new QrScanner(video, (text) => handleScanned(text));
 
   // Release the camera whenever the page is left or hidden.
@@ -30,6 +31,7 @@ export default async function render({ app }) {
   // ---- Idle / scanning ----------------------------------------------------------------------
   function scanStage(message) {
     busy = false;
+    clinicalOpen = false; // a new customer starts on the kit receipt view
     const status = h('div', { 'aria-live': 'polite' }, message || null);
     const start = h('button', { type: 'button', class: 'p-btn p-btn--dark p-btn--lg' }, t('scan.start'));
     const stop = h('button', { type: 'button', class: 'p-btn p-btn--ghost', hidden: true }, t('scan.stop'));
@@ -141,11 +143,62 @@ export default async function render({ app }) {
       v.crossBranch ? alertBox('info', null, t('staff.crossBranchNotice')) : null);
 
     // Eligibility comes from the server's order view (the same conditions the collection endpoint enforces).
-    const elig = { eligible: false, known: false };
+    const elig = { eligible: false, known: false, kitId: null };
+    const sessionError = (err) => (err.code === 'QR_REPLACED' || err.code === 'SESSION_EXPIRED' || err.code === 'ALREADY_COLLECTED' ? h('div', { class: 'p-actions' }, againButton()) : null);
 
-    // Instructions + checklist.
+    // ---- Physical kit receipt (owner decision 8 Dec 2026) -------------------------------------------------------------
+    // The partner portal's primary job: the customer hands over the kit; staff link the Partner ID and the permanent kit
+    // (order card), then acknowledge receipt. No clinical instructions or hair-collection checklist: staff did not collect
+    // the sample. Package condition is recorded on the first custody event.
+    const condName = nextId('cond');
+    const condRadios = ['intact', 'damaged'].map((c) => {
+      const id = nextId('cond');
+      const input = h('input', { type: 'radio', name: condName, id, value: c });
+      return { input, row: h('label', { class: 'p-check', for: id }, input, h('span', {}, t(`kitrx.cond.${c}`))) };
+    });
+    const rxNotes = h('textarea', { class: 'p-input', id: nextId('rxn'), maxlength: 500, rows: 2 });
+    const rxAckId = nextId('rxa');
+    const rxAck = h('input', { type: 'checkbox', id: rxAckId });
+    const rxAckText = h('span', {}, t('kitrx.ack', { kit: '–', order: v.trackingId }));
+    const rxBtn = h('button', { type: 'button', class: 'p-btn p-btn--dark p-btn--lg p-btn--block', 'data-action': 'receive-kit' }, t('kitrx.confirm'));
+    const rxGate = h('p', { class: 'p-small p-muted', 'aria-live': 'polite' });
+    const condition = () => condRadios.find((c) => c.input.checked)?.input.value ?? null;
+    const refreshRx = () => {
+      const ok = v.sampleStatus === 'awaiting_sample_collection' && elig.eligible && Boolean(elig.kitId) && Boolean(condition()) && rxAck.checked;
+      rxBtn.disabled = !ok;
+      rxBtn.setAttribute('aria-disabled', String(!ok));
+      rxGate.textContent = !elig.known ? '' : !elig.eligible ? t('elig.notEligible') : !condition() ? t('kitrx.needCondition') : !rxAck.checked ? t('kitrx.needAck') : '';
+    };
+    condRadios.forEach((c) => c.input.addEventListener('change', refreshRx));
+    rxAck.addEventListener('change', refreshRx);
+    let receiving = false;
+    rxBtn.addEventListener('click', async () => {
+      if (rxBtn.disabled || receiving) return;
+      receiving = true;
+      setBusy(rxBtn, true, t('kitrx.confirming'));
+      try {
+        const res = await api('POST', `/staff/collection-sessions/${v.collectionSessionId}/receive-kit`, {
+          kitId: elig.kitId, kitCondition: condition(), ...(rxNotes.value.trim() ? { notes: rxNotes.value.trim() } : {}),
+        });
+        doneStage(res.collection);
+      } catch (err) {
+        receiving = false;
+        setBusy(rxBtn, false);
+        refreshRx();
+        mount(status, alertBox('error', errorMessage(err)), sessionError(err));
+      }
+    });
+    const rxCard = h('section', { class: 'p-card', 'aria-labelledby': 'rx-title', 'data-card': 'kit-receipt' },
+      h('h2', { class: 'p-h3', id: 'rx-title' }, t('kitrx.title')),
+      h('p', { class: 'p-muted p-small p-mt-s' }, t('kitrx.lead')),
+      h('fieldset', { class: 'p-mt-m' }, h('legend', {}, t('kitrx.condition')), h('div', { class: 'p-stack' }, condRadios.map((c) => c.row))),
+      h('div', { class: 'p-field p-mt-m' }, h('label', { class: 'p-label', for: rxNotes.id }, t('kitrx.notes')), rxNotes),
+      h('label', { class: 'p-check p-mt-m', for: rxAckId }, rxAck, rxAckText),
+      h('div', { class: 'p-mt-m' }, rxBtn, rxGate));
+
+    // ---- Clinical collection (staff collect the hair sample): approved instructions + checklist are mandatory ---------
     const ins = v.collectionInstructions;
-    const checks = ins.checklist.map((item) => {
+    const checks = !ins ? [] : ins.checklist.map((item) => {
       const id = nextId('chk');
       const input = h('input', { type: 'checkbox', id, value: item.id });
       return { item, input, row: h('label', { class: 'p-check', for: id }, input, h('span', {}, item.label)) };
@@ -186,11 +239,15 @@ export default async function render({ app }) {
         collecting = false;
         setBusy(confirm, false);
         refreshGate();
-        mount(status, alertBox('error', errorMessage(err)), err.code === 'QR_REPLACED' || err.code === 'SESSION_EXPIRED' || err.code === 'ALREADY_COLLECTED' ? h('div', { class: 'p-actions' }, againButton()) : null);
+        mount(status, alertBox('error', errorMessage(err)), sessionError(err));
       }
     });
 
-    const insCard = h('section', { class: 'p-card', 'aria-labelledby': 'ins-title' },
+    const insCard = !ins ? h('section', { class: 'p-card', 'aria-labelledby': 'ins-title', 'data-card': 'clinical-unavailable' },
+      h('h2', { class: 'p-h3', id: 'ins-title' }, t('kitrx.clinicalTitle')),
+      alertBox('info', null, t('kitrx.clinicalUnavailable'))) : h('details', { class: 'p-card', 'data-card': 'clinical', open: clinicalOpen, ontoggle: (e) => { clinicalOpen = e.currentTarget.open; } },
+      h('summary', {}, h('span', { class: 'p-h3' }, t('kitrx.clinicalTitle'))),
+      h('p', { class: 'p-muted p-small p-mt-s' }, t('kitrx.clinicalLead')),
       h('div', { class: 'p-row p-row--between' }, h('h2', { class: 'p-h3', id: 'ins-title' }, t('scan.instructions')),
         ins.provisional ? h('span', { class: 'p-badge p-badge--warning' }, t('scan.notApproved')) : null),
       h('p', { class: 'p-muted p-small p-mt-s' }, ins.title, ' · ', t('scan.version', { v: ins.version })),
@@ -199,9 +256,14 @@ export default async function render({ app }) {
       areaOn ? h('div', { class: 'p-field p-mt-m' }, h('label', { class: 'p-label', for: 'collection-area' }, t('m4.area.label')), area) : null, areaOn ? areaNoteBox : null,
       h('div', { class: 'p-mt-m' }, confirm, gate));
 
-    const onEligibility = (eligible) => { elig.eligible = eligible; elig.known = true; refreshGate(); };
-    mount(stage, status, details, orderCard(v, onEligibility), insCard, h('div', { class: 'p-actions' }, h('button', { type: 'button', class: 'p-btn p-btn--ghost', onclick: () => scanStage() }, t('scan.again'))));
+    const onEligibility = (eligible, kitId) => {
+      elig.eligible = eligible; elig.known = true; elig.kitId = kitId || null;
+      rxAckText.textContent = t('kitrx.ack', { kit: elig.kitId || '–', order: v.trackingId });
+      refreshGate(); refreshRx();
+    };
+    mount(stage, status, details, orderCard(v, onEligibility), rxCard, insCard, h('div', { class: 'p-actions' }, h('button', { type: 'button', class: 'p-btn p-btn--ghost', onclick: () => scanStage() }, t('scan.again'))));
     refreshGate();
+    refreshRx();
     focusStage();
   }
 
@@ -276,7 +338,7 @@ export default async function render({ app }) {
       const i = o.indicators;
       const open = v.sampleStatus === 'awaiting_sample_collection';
       const blocked = o.collection.blockedReasons;
-      onEligibility(open && o.collection.eligible);
+      onEligibility(open && o.collection.eligible, o.identifiers.kitId);
 
       // Single linking action: Partner ID (1), Kit QR / Kit ID (2), Link kit (3).
       const ref = h('input', { class: 'p-input p-ltr', id: nextId('pref'), autocomplete: 'off', dir: 'ltr', maxlength: 40, value: o.identifiers.partnerRef || '' });
@@ -361,8 +423,8 @@ export default async function render({ app }) {
 
   function doneStage(c) {
     mount(stage, h('section', { class: 'p-card p-stack', 'aria-labelledby': 'done-title' },
-      h('h2', { class: 'p-h2', id: 'done-title' }, t('done.title')),
-      alertBox('success', null, t('done.body', { id: c.trackingId, branch: branchLabel(c.branch) })),
+      h('h2', { class: 'p-h2', id: 'done-title' }, t(c.collectionMode === 'kit_received' ? 'kitrx.done.title' : 'done.title')),
+      alertBox('success', null, t(c.collectionMode === 'kit_received' ? 'kitrx.done.body' : 'done.body', { id: c.trackingId, branch: branchLabel(c.branch) })),
       h('p', { class: 'p-muted p-small' }, formatDateTime(c.collectedAt)),
       // D10: the permanent kit label already on the tube is the only physical label; nothing else is printed.
       c.sample?.kitId ? h('p', {}, `${t('m4.kitId')}: `, h('strong', { class: 'p-ltr', dir: 'ltr' }, c.sample.kitId)) : null,

@@ -36,12 +36,20 @@ export type StaffScanView =
       sampleType: 'hair';
       sampleStatus: string;
       branch: BranchView;
-      collectionInstructions: CollectionInstructions;
+      /**
+       * The approved clinical collection instructions for the staff member's language, or null when none are approved.
+       * Null never blocks the scan, the Partner ID / kit link or the physical kit receipt (owner decision 8 Dec 2026);
+       * it only means staff may not perform a clinical hair collection.
+       */
+      collectionInstructions: CollectionInstructions | null;
+      clinicalCollectionAvailable: boolean;
       identityVerification: { status: VerificationStatus; method: string | null };
       devVerificationAvailable: boolean;
       /** Phase 9 Milestone 2: consent pack + questionnaire status flags only (never the answers). */
       orderChecks: Pick<OrderChecks, 'consentPack' | 'consent' | 'sampleQuestionnaire' | 'hairProducts48h' | 'kitLinked' | 'paymentEligible' | 'problems'>;
       canCollect: boolean;
+      /** Same order conditions as canCollect, without the clinical instructions: physical kit receipt at the branch. */
+      canReceiveKit: boolean;
       collectionAreaRequired: boolean;
     };
 
@@ -100,16 +108,19 @@ async function latestVerification(db: Queryable, sessionId: string, patientId: s
 
 const areaRequired = (deps: Deps) => deps.config.collectionAreaPolicy !== 'not_collected';
 
-function instructionsFor(all: CollectionInstructions[], locale: 'en' | 'ar'): CollectionInstructions {
-  const doc = all.find((i) => i.locale === locale) ?? all[0];
-  if (!doc) throw new AppError(503, 'INSTRUCTIONS_NOT_CONFIGURED', 'Collection instructions are not available yet.');
-  return doc;
+/**
+ * The clinical collection instructions to show, or null when none are available. Owner decision (8 Dec 2026): the partner
+ * portal's primary job is physical kit receipt, identification and chain of custody, so missing clinical instructions
+ * must not block the scan; they are enforced only where staff actually collect the hair sample (confirmCollection).
+ */
+function instructionsFor(all: CollectionInstructions[], locale: 'en' | 'ar'): CollectionInstructions | null {
+  return all.find((i) => i.locale === locale) ?? all[0] ?? null;
 }
 
 /** The only function that builds what staff see after a valid scan (explicit allowlist). */
 function toScanView(
   deps: Deps, r: Pick<ScanRow, 'tracking_id' | 'status' | 'sample_type' | 'date_of_birth' | 'gender'>, sessionId: string,
-  branch: BranchView, instructions: CollectionInstructions, verification: { status: VerificationStatus; method: string | null }, checks: OrderChecks,
+  branch: BranchView, instructions: CollectionInstructions | null, verification: { status: VerificationStatus; method: string | null }, checks: OrderChecks,
   devSimulation = false,
 ): StaffScanView {
   const age = ageParts(r.date_of_birth, riyadhToday())!;
@@ -123,13 +134,15 @@ function toScanView(
     sampleStatus: r.status,
     branch,
     collectionInstructions: instructions,
+    clinicalCollectionAvailable: Boolean(instructions),
     identityVerification: { status: verification.status, method: verification.method },
     // identity-simulation guard: shown only when the development flag is on AND the order belongs to a synthetic test account.
     devVerificationAvailable: devSimulation,
     // Required exactly when the server requires it at collection (consent-pack orders, policy 'required').
     collectionAreaRequired: areaRequired(deps) && checks.consentPack,
     orderChecks: { consentPack: checks.consentPack, consent: checks.consent, sampleQuestionnaire: checks.sampleQuestionnaire, hairProducts48h: checks.hairProducts48h, kitLinked: checks.kitLinked, paymentEligible: checks.paymentEligible, problems: checks.problems },
-    canCollect: r.status === 'awaiting_sample_collection' && checks.canCollect && Boolean(checks.kitLinked), // no identity check since 7 Dec 2026; a linked kit is still required
+    canCollect: Boolean(instructions) && r.status === 'awaiting_sample_collection' && checks.canCollect && Boolean(checks.kitLinked), // no identity check since 7 Dec 2026; a linked kit is still required
+    canReceiveKit: r.status === 'awaiting_sample_collection' && checks.canCollect && Boolean(checks.kitLinked),
   };
 }
 
@@ -312,15 +325,38 @@ export async function recordDevVerification(deps: Deps, staff: SessionInfo, sess
   return sessionView(deps, staff, sessionId, meta);
 }
 
+type ClinicalInput = { instructionsId: string; checklist: string[]; collectionArea?: 'back_of_head' | 'other'; collectionAreaNote?: string };
+/** Physical kit receipt: the Kit ID shown to staff (must still be the order's linked kit) and the package condition. */
+type KitReceiptInput = { kitId: string; kitCondition: 'intact' | 'damaged'; notes?: string };
+type BranchRecord = { trackingId: string; status: 'sample_collected'; collectedAt: string; branch: BranchView; sample: { id: string; kitId: string }; collectionMode: 'staff_collected' | 'kit_received' };
+
 /**
- * Confirms collection in ONE transaction that re-checks everything: session ownership and
- * expiry, staff still active with collect permission, branch assignment, QR token still the
- * active one, registration still awaiting collection, no live sample, identity verified for this
- * session and unchanged patient, and the complete checklist of the current instructions.
+ * CLINICAL collection (staff collect the hair sample) in ONE transaction that re-checks everything: session ownership and
+ * expiry, staff still active with collect permission, branch assignment, QR token still the active one, registration
+ * still awaiting collection, no live sample, the order checks and the complete checklist of the current APPROVED
+ * instructions (mandatory whenever staff perform a clinical collection).
  */
-export async function confirmCollection(
-  deps: Deps, staff: SessionInfo, sessionId: string, input: { instructionsId: string; checklist: string[]; collectionArea?: 'back_of_head' | 'other'; collectionAreaNote?: string }, meta: AuditMeta,
-): Promise<{ trackingId: string; status: 'sample_collected'; collectedAt: string; branch: BranchView; sample: { id: string; kitId: string } }> {
+export async function confirmCollection(deps: Deps, staff: SessionInfo, sessionId: string, input: ClinicalInput, meta: AuditMeta): Promise<BranchRecord> {
+  return recordAtBranch(deps, staff, sessionId, { mode: 'staff_collected', ...input }, meta);
+}
+
+/**
+ * PHYSICAL KIT RECEIPT at the branch (owner decision 8 Dec 2026): the customer presents the order QR and hands over the
+ * kit; staff link the Partner ID and the permanent kit (existing "Link kit" step), then acknowledge receipt here. Same
+ * transaction and re-checks as a clinical collection (session, permission, branch authorisation, single-use QR, consent,
+ * required questionnaire and the 48-hour hair-product rule, Partner ID, linked kit, home-kit refusal) EXCEPT the clinical
+ * instructions and checklist, because staff did not collect the sample. Starts the same chain of custody (kit consumed,
+ * custody event at the branch, order status sample_collected) so LinusBio MENA pickup, MENA receipt and laboratory
+ * shipment work unchanged.
+ */
+export async function confirmKitReceipt(deps: Deps, staff: SessionInfo, sessionId: string, input: KitReceiptInput, meta: AuditMeta): Promise<BranchRecord> {
+  return recordAtBranch(deps, staff, sessionId, { mode: 'kit_received', ...input }, meta);
+}
+
+async function recordAtBranch(
+  deps: Deps, staff: SessionInfo, sessionId: string, input: ({ mode: 'staff_collected' } & ClinicalInput) | ({ mode: 'kit_received' } & KitReceiptInput), meta: AuditMeta,
+): Promise<BranchRecord> {
+  const clinical = input.mode === 'staff_collected';
   try {
     return await withTx(deps.db, async (tx) => {
       const s0 = await ownSession(tx, staff.userId, sessionId);
@@ -363,7 +399,7 @@ export async function confirmCollection(
       // Milestone 4: a home self-collection kit is never collected by staff (its sample is customer-declared).
       if (reg.collection_method === 'home_kit') throw new AppError(409, 'COLLECTION_METHOD_HOME_KIT', 'This order is a home self-collection kit: receive the returned kit instead.');
       if (checks.consentPack) {
-        // The staff-entered area of collection is validated at collection.
+        // The staff-entered area of collection is validated at a clinical collection.
         // Partner ID: saved together with the kit by the single "Link kit" action.
         const partner = (await tx.query<{ partner_id: string | null; ref: boolean }>(
           `SELECT b.partner_id, EXISTS (SELECT 1 FROM order_partner_refs o WHERE o.registration_id = $1 AND o.superseded_at IS NULL) AS ref
@@ -373,19 +409,25 @@ export async function confirmCollection(
         }
         // Area of collection (LBM-TRC-CON-001 v1.0 Part C §1, staff, REQUIRED). Only an approved amendment may switch the
         // policy to 'not_collected'; then nothing is stored (never a default such as "Back of head").
-        if (areaRequired(deps)) {
+        if (input.mode === 'staff_collected' && areaRequired(deps)) {
           if (!input.collectionArea) throw new AppError(422, 'COLLECTION_AREA_REQUIRED', 'Record the area of collection.');
           if (input.collectionArea === 'other' && (input.collectionAreaNote?.trim().length ?? 0) < 2) throw new AppError(422, 'COLLECTION_AREA_NOTE_REQUIRED', 'Describe the other area of collection.');
         }
       }
-      const area = areaRequired(deps) ? input.collectionArea ?? null : null;
+      // Kit receipt: staff did not collect the sample, so no area of collection is recorded (never a default).
+      const area = input.mode === 'staff_collected' && areaRequired(deps) ? input.collectionArea ?? null : null;
 
-      const instructions = (await currentInstructions(tx, deps.config)).find((i) => i.id === input.instructionsId);
-      if (!instructions) throw new AppError(409, 'INSTRUCTIONS_OUTDATED', 'The collection instructions have changed. Please review the current version.');
-      const required = instructions.checklist.map((c) => c.id).sort();
-      const given = [...new Set(input.checklist)].sort();
-      if (required.length !== given.length || required.some((id, i) => id !== given[i])) {
-        throw new AppError(422, 'CHECKLIST_INCOMPLETE', 'Complete every item on the collection checklist.', { required });
+      // Clinical collection only: the current APPROVED instructions and their complete checklist are mandatory.
+      let instructions: CollectionInstructions | null = null;
+      let given: string[] = [];
+      if (input.mode === 'staff_collected') {
+        instructions = (await currentInstructions(tx, deps.config)).find((i) => i.id === input.instructionsId) ?? null;
+        if (!instructions) throw new AppError(409, 'INSTRUCTIONS_OUTDATED', 'The collection instructions have changed. Please review the current version.');
+        const required = instructions.checklist.map((c) => c.id).sort();
+        given = [...new Set(input.checklist)].sort();
+        if (required.length !== given.length || required.some((id, i) => id !== given[i])) {
+          throw new AppError(422, 'CHECKLIST_INCOMPLETE', 'Complete every item on the collection checklist.', { required });
+        }
       }
 
       // D10 (final, 1 Dec 2026): the permanent Kit ID is the sample's only physical identifier. A sample can only be
@@ -393,41 +435,47 @@ export async function confirmCollection(
       // (never reused) in this transaction.
       const kit = await activeKit(tx, reg.id);
       if (!kit) throw new AppError(409, 'KIT_REQUIRED', 'Scan the permanent kit QR to link the kit to this order before collecting the sample.');
+      // Kit receipt: the kit in the staff member's hands (shown on their screen) must still be the order's linked kit.
+      if (input.mode === 'kit_received' && input.kitId.trim().toUpperCase() !== kit.kit_code.toUpperCase()) {
+        throw new AppError(409, 'KIT_MISMATCH', 'This kit is not the kit linked to this order. Scan the order QR again and check the kit.');
+      }
       const sample = await tx.query<{ id: string; collected_at: Date }>(
-        `INSERT INTO samples (registration_id, branch_id, collected_by, collection_session_id, identity_verification_id, instructions_id, checklist, kit_ref, collection_area, collection_area_note)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id, collected_at`,
-        [reg.id, s.branch_id, staff.userId, s.id, null, instructions.id, JSON.stringify(given), kit.kit_id, area,
-          area === 'other' ? input.collectionAreaNote!.trim().slice(0, 200) : null],
+        `INSERT INTO samples (registration_id, branch_id, collected_by, collection_session_id, identity_verification_id, instructions_id, checklist, kit_ref, collection_area, collection_area_note, collection_mode)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id, collected_at`,
+        [reg.id, s.branch_id, staff.userId, s.id, null, instructions?.id ?? null, JSON.stringify(given), kit.kit_id, area,
+          input.mode === 'staff_collected' && area === 'other' ? input.collectionAreaNote!.trim().slice(0, 200) : null, input.mode],
       );
       const sampleRowId = sample.rows[0]!.id;
       await consumeKit(tx, kit, staff.userId, meta.actorRole);
       if (reg.collection_method === 'wareed_home') {
         await tx.query(`INSERT INTO home_visit_events (registration_id, status, actor_user_id, actor_role) VALUES ($1, 'completed', $2, 'collection_staff')`, [reg.id, staff.userId]);
       }
-      await recordInitialCustody(tx, { id: sampleRowId, registrationId: reg.id, branchId: s.branch_id }, staff.userId);
+      await recordInitialCustody(tx, { id: sampleRowId, registrationId: reg.id, branchId: s.branch_id }, staff.userId,
+        input.mode === 'kit_received' ? { condition: input.kitCondition, remarks: input.notes?.trim() || null } : undefined);
       await tx.query(`UPDATE registrations SET status = 'sample_collected' WHERE id = $1`, [reg.id]);
       await tx.query(
         `INSERT INTO registration_status_history (registration_id, from_status, to_status, changed_by, actor_role, reason)
-         VALUES ($1, 'awaiting_sample_collection', 'sample_collected', $2, 'collection_staff', 'sample collected at branch')`,
-        [reg.id, staff.userId],
+         VALUES ($1, 'awaiting_sample_collection', 'sample_collected', $2, 'collection_staff', $3)`,
+        [reg.id, staff.userId, clinical ? 'sample collected at branch' : 'kit received at branch'],
       );
       // The customer QR has done its job: it can never authorise another collection.
       await tx.query(`UPDATE customer_qr_tokens SET status = 'used', used_at = now() WHERE id = $1`, [s.qr_token_id]);
       await tx.query('UPDATE collection_sessions SET completed_at = now() WHERE id = $1', [s.id]);
       const actualPartner = (await tx.query<{ partner_id: string | null }>('SELECT partner_id FROM collection_branches WHERE id = $1', [s.branch_id])).rows[0]?.partner_id ?? null;
       await audit(tx, {
-        ...meta, action: 'sample.collected', outcome: 'success', targetType: 'registration', targetId: reg.id,
+        ...meta, action: clinical ? 'sample.collected' : 'sample.kit_received', outcome: 'success', targetType: 'registration', targetId: reg.id,
         metadata: {
           trackingId: reg.tracking_id, kitId: kit.kit_code, branchId: s.branch_id, actualBranchId: s.branch_id, preferredBranchId: reg.branch_id,
           crossBranch: s.branch_id !== reg.branch_id, partnerId: actualPartner, previousStatus: 'awaiting_sample_collection', newStatus: 'sample_collected',
-          collectionSessionId: s.id, instructionsVersion: instructions.version, identityCheck: 'not_required',
+          collectionSessionId: s.id, collectionMode: input.mode, instructionsVersion: instructions?.version ?? null, identityCheck: 'not_required',
+          ...(input.mode === 'kit_received' ? { clinicalCollection: false, kitCondition: input.kitCondition } : {}),
         },
       });
       const branch = (await tx.query<{ id: string; name_en: string; name_ar: string; city_en: string; city_ar: string }>(
         'SELECT id, name_en, name_ar, city_en, city_ar FROM collection_branches WHERE id = $1', [s.branch_id])).rows[0]!;
       return {
         trackingId: reg.tracking_id, status: 'sample_collected' as const, collectedAt: sample.rows[0]!.collected_at.toISOString(), branch: branchView(branch),
-        sample: { id: sampleRowId, kitId: kit.kit_code },
+        sample: { id: sampleRowId, kitId: kit.kit_code }, collectionMode: input.mode,
       };
     });
   } catch (err) {
@@ -436,7 +484,7 @@ export async function confirmCollection(
       throw new AppError(409, 'ALREADY_COLLECTED', 'This sample has already been collected.');
     }
     if (err instanceof AppError && err.status !== 422) {
-      await auditSafe(deps.db, { ...meta, action: 'sample.collect_refused', outcome: 'failure', metadata: { reason: err.code, collectionSessionId: sessionId } });
+      await auditSafe(deps.db, { ...meta, action: clinical ? 'sample.collect_refused' : 'sample.kit_receipt_refused', outcome: 'failure', metadata: { reason: err.code, collectionSessionId: sessionId } });
     }
     throw err;
   }

@@ -18,7 +18,7 @@ afterAll(async () => {
   await t.close();
 });
 
-const SCAN_KEYS = ['branch', 'canCollect', 'collectionAreaRequired', 'collectionInstructions', 'collectionSessionId', 'crossBranch', 'devVerificationAvailable', 'identityVerification', 'orderChecks', 'patientAge', 'patientGender', 'qrValid', 'sampleStatus', 'sampleType', 'trackingId'];
+const SCAN_KEYS = ['branch', 'canCollect', 'canReceiveKit', 'clinicalCollectionAvailable', 'collectionAreaRequired', 'collectionInstructions', 'collectionSessionId', 'crossBranch', 'devVerificationAvailable', 'identityVerification', 'orderChecks', 'patientAge', 'patientGender', 'qrValid', 'sampleStatus', 'sampleType', 'trackingId'];
 const HISTORY_KEYS = ['branch', 'collectedAt', 'collectedByMe', 'patientAge', 'patientGender', 'sampleStatus', 'sampleType', 'trackingId'];
 
 async function staffAt(codes: string[], name = 'Sara Collector') {
@@ -270,7 +270,7 @@ describe('sample collection confirmation', () => {
     const ready = await readyToCollect(s.c, text);
     const res = await collect(s.c, ready.collectionSessionId, ready);
     expect(res.status).toBe(200);
-    expect(Object.keys(res.body.collection).sort()).toEqual(['branch', 'collectedAt', 'sample', 'status', 'trackingId']);
+    expect(Object.keys(res.body.collection).sort()).toEqual(['branch', 'collectedAt', 'collectionMode', 'sample', 'status', 'trackingId']);
     // D10: the sample carries the linked permanent Kit ID; no separate sample ID or sample QR exists.
     expect(Object.keys(res.body.collection.sample).sort()).toEqual(['id', 'kitId']);
     expect(res.body.collection.sample.kitId).toBe(ready.kit.kitId);

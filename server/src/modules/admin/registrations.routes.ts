@@ -109,10 +109,12 @@ export async function adminRegistrationDetail(deps: Deps, id: string) {
     db.query(`SELECT q.status, q.created_at, q.revoked_at, q.revoke_reason, q.used_at, q.last_validated_at, cu.email AS created_by_email, ru.email AS revoked_by_email
                 FROM customer_qr_tokens q LEFT JOIN users cu ON cu.id = q.created_by LEFT JOIN users ru ON ru.id = q.revoked_by
                WHERE q.registration_id = $1 ORDER BY q.created_at`, [id]),
-    db.query(`SELECT s.id AS sample_row_id, s.status, s.collected_at, k.kit_code, b.code, b.name_en, b.name_ar, u.email AS staff_email, u.full_name AS staff_name,
+    // LEFT JOINs: samples without an identity check (since 0034), home kits and branch kit receipts (0041) have no
+    // identity verification and/or no collection instructions, and must still be listed.
+    db.query(`SELECT s.id AS sample_row_id, s.status, s.collected_at, s.collection_mode, k.kit_code, b.code, b.name_en, b.name_ar, u.email AS staff_email, u.full_name AS staff_name,
                      ci.version AS instructions_version, ci.status AS instructions_status, v.method, v.status AS idv_status
                 FROM samples s JOIN collection_branches b ON b.id = s.branch_id JOIN users u ON u.id = s.collected_by LEFT JOIN kits k ON k.id = s.kit_ref
-                JOIN collection_instructions ci ON ci.id = s.instructions_id JOIN identity_verifications v ON v.id = s.identity_verification_id
+                LEFT JOIN collection_instructions ci ON ci.id = s.instructions_id LEFT JOIN identity_verifications v ON v.id = s.identity_verification_id
                WHERE s.registration_id = $1 ORDER BY s.collected_at`, [id]),
     db.query(`SELECT v.status, v.method, v.created_at, u.email AS staff_email FROM identity_verifications v LEFT JOIN users u ON u.id = v.performed_by
                WHERE v.registration_id = $1 ORDER BY v.id`, [id]),
@@ -156,7 +158,8 @@ export async function adminRegistrationDetail(deps: Deps, id: string) {
     },
     collection: sample.rows.map((s) => ({
       id: s.sample_row_id, status: s.status, collectedAt: iso(s.collected_at), kitId: s.kit_code, branch: { code: s.code, nameEn: s.name_en, nameAr: s.name_ar },
-      collectedBy: { email: s.staff_email, name: s.staff_name }, instructionsVersion: s.instructions_version, instructionsProvisional: s.instructions_status !== 'approved',
+      collectedBy: { email: s.staff_email, name: s.staff_name }, collectionMode: s.collection_mode, instructionsVersion: s.instructions_version,
+      instructionsProvisional: s.instructions_version ? s.instructions_status !== 'approved' : false,
       identityVerification: { method: s.method, status: s.idv_status },
     })),
     identityVerifications: idv.rows.map((v) => ({ status: v.status, method: v.method, at: iso(v.created_at), performedBy: v.staff_email })),

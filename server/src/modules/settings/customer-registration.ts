@@ -66,7 +66,8 @@ export async function registrationReadiness(deps: Deps) {
   const blockers: string[] = [];
   if (!consentReady) blockers.push('consent_documents');
   if (branches === 0) blockers.push('active_branch');
-  // Registration does not need them, but no sample can be collected until both languages exist.
+  // Registration does not need them. They block CLINICAL collection by staff only (both languages needed); physical kit
+  // receipt at a partner branch never depends on them (owner decision 8 Dec 2026).
   const collectionBlockers = instructionsReady ? [] : ['collection_instructions'];
   return {
     environment: config.env === 'production' ? 'production' : 'non_production',
