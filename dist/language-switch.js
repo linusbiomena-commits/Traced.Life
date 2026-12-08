@@ -18,13 +18,7 @@
   const label = isArabic ? 'English' : 'العربية';
   const header = document.querySelector('header');
   if (!header) return;
-  const isClearStrand = /^\/(?:ar\/)?clearstrand-asd(?:\/|$)/.test(location.pathname);
-  if (isClearStrand) header.classList.add('clearstrand-language-header');
-  // Product contact links live inside dropdowns; use the primary start actions.
-  let contacts = isClearStrand
-    ? [...header.querySelectorAll('a[href]')].filter(a =>
-        /\/start\/?$/.test(new URL(a.href).pathname) && !a.closest('[x-show]'))
-    : [...header.querySelectorAll('a[href]')].filter(a => /\/(?:contact|contact-us)\/?$/.test(new URL(a.href).pathname));
+  let contacts = [...header.querySelectorAll('a[href]')].filter(a => /\/(?:contact|contact-us)\/?$/.test(new URL(a.href).pathname));
   if (!contacts.length) contacts = [...header.querySelectorAll('a[href]')].filter(a => /\/start\/?$/.test(new URL(a.href).pathname));
   const usesNavFallback = !contacts.length;
   if (usesNavFallback) {
@@ -66,12 +60,6 @@
       return;
     }
     contact.parentElement.classList.add('language-switch-row');
-    if (isClearStrand) {
-      contact.parentElement.classList.add('clearstrand-language-actions');
-      if (!contact.classList.contains('btn--primary')) {
-        contact.parentElement.classList.add('clearstrand-language-actions--mobile');
-      }
-    }
     contact.insertAdjacentElement('afterend', link);
   });
   [{ lang: 'en', path: englishPath }, { lang: 'ar-SA', path: arabicPath }].forEach(option => {

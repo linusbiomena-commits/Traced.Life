@@ -2,7 +2,7 @@
 // often ignores touch scrolling until it is laid out again. After a rotation or resize, briefly
 // re-apply overflow on the open menus so Safari recalculates them and they scroll again.
 (function () {
-  var SELECTOR = 'header.layout--header, header.clearstrand-language-header [class~="mdm:static"], div.header [id^="dropdown-panel-"]';
+  var SELECTOR = 'header.layout--header, div.header [id^="dropdown-panel-"]';
   var timer;
   function refresh() {
     var els = document.querySelectorAll(SELECTOR);
