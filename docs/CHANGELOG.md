@@ -1,6 +1,6 @@
 # TRACED: Changelog
 
-## 2026-12-08: URL structure by country, then language (LOCAL; not deployed)
+## 2026-12-08: URL structure by country, then language (LIVE: website tracedlife-3fb76v1p0, API traced-api:42b890f)
 - Owner's request: tracedmena.life stays the regional domain. `/` is the country and language selector (Saudi Arabia only for now); pages live under `/sa/ar/` (Arabic) and `/sa/en/` (English); future markets follow the same pattern (`/ae/ar/`, `/ae/en/`). The `/traced/` segment is dropped (e.g. `/sa/ar/products/test/`).
 - Files: `dist/traced/**` moved to `dist/sa/en/**`, `dist/ar/traced/**` to `dist/sa/ar/**` (git mv, history kept); all internal links, canonical/og/hreflang URLs, portal shells, header/footer links rewritten. `dist/index.html` is the selector (remembers the visitor's choice; `/?choose` shows it again). `dist/ar/index.html` removed.
 - Redirects: `middleware.ts` `legacyPath()` sends every old URL with a permanent **301** to its new equivalent, query kept (browsers keep the #fragment): `/traced/<x>` → `/sa/en/<x>`, `/ar/traced/<x>` → `/sa/ar/<x>`, `/ar/` → `/sa/ar/`. Customer QR codes (`/traced/c/#c1_…`), printed kit labels (`/traced/k/#k1_…`), sample labels and links in emails already sent keep working. Former pilot-access links go to the new paths.
