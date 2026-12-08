@@ -48,6 +48,19 @@ describe('dispatch to the whole organisation (no branch)', () => {
     expect(a.metadata).toMatchObject({ kits: 2, scope: 'all_branches' });
   });
 
+  it('dispatches with "Wareed – All Branches" chosen explicitly, and refuses it for kits of one branch', async () => {
+    const kits = await pooled(2);
+    const sent = await admin.c.post('/admin/kits/dispatch', { kitIds: kits.map((k) => k.id), organizationCode: 'WAREED' });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+    for (const k of kits) expect(await kitRow(k.id)).toEqual({ status: 'dispatched', branch_id: null });
+    const b = await admin.c.post('/admin/kits/batches', { quantity: 1, note: 'synthetic test batch' });
+    const [one] = (await admin.c.get(`/admin/kits?batchId=${b.body.batchId}`)).body.items as { id: string }[];
+    await admin.c.post('/admin/kits/allocate', { kitIds: [one!.id], branchId: branch['DEV-RUH-01'] });
+    expect((await admin.c.post('/admin/kits/dispatch', { kitIds: [one!.id], organizationCode: 'WAREED' })).body.error.code).toBe('KIT_ALLOCATED_TO_BRANCH');
+    expect((await admin.c.post('/admin/kits/dispatch', { kitIds: [one!.id], organizationCode: 'TESTPART' })).body.error.code).toBe('PARTNER_NOT_SELECTABLE');
+    expect(await kitRow(one!.id)).toEqual({ status: 'allocated', branch_id: branch['DEV-RUH-01'] });
+  });
+
   it('still dispatches to one chosen branch when a branch is given', async () => {
     const [k] = await pooled(1);
     expect((await admin.c.post('/admin/kits/dispatch', { kitIds: [k!.id], branchId: branch['DEV-DMM-01'] })).status).toBe(200);

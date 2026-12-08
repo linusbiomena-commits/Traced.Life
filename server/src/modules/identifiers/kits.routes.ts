@@ -152,9 +152,9 @@ export function adminKitRoutes(deps: Deps) {
     return c.json(await unallocateKits(deps, c.get('session')!, body.kitIds, body.reason, actorFrom(c)));
   });
   r.post('/kits/dispatch', manage, async (c) => {
-    const body = await parseBody(c, z.strictObject({ kitIds, shipmentRef: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9/._ -]{1,59}$/).optional(), note: z.string().trim().max(500).optional(), branchId: uuid.optional() }));
+    const body = await parseBody(c, z.strictObject({ kitIds, shipmentRef: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9/._ -]{1,59}$/).optional(), note: z.string().trim().max(500).optional(), branchId: uuid.optional(), organizationCode: z.string().trim().regex(/^[A-Z0-9-]{2,32}$/).optional() }));
     await limit(c, 'dispatch');
-    return c.json(await dispatchKits(deps, c.get('session')!, body.kitIds, body.shipmentRef ?? null, body.note || null, actorFrom(c), body.branchId ?? null));
+    return c.json(await dispatchKits(deps, c.get('session')!, body.kitIds, body.shipmentRef ?? null, body.note || null, actorFrom(c), body.branchId ?? null, body.organizationCode ?? null));
   });
   r.post('/kits/mark', manage, async (c) => {
     const body = await parseBody(c, z.strictObject({ kitIds, status: z.enum(['damaged', 'missing', 'revoked']), reason }));

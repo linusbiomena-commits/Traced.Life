@@ -89,7 +89,7 @@ export default async function render({ app }) {
   const shipNote = input({ maxlength: 500 });
   const shipDest = select([['', t('kit.destinationKeep')]], '');
   const dispatchBtn = h('button', { type: 'button', class: 'p-btn p-btn--dark' }, t('kit.dispatch'));
-  dispatchBtn.addEventListener('click', () => run(dispatchBtn, '/admin/kits/dispatch', { ...(shipRef.value.trim() ? { shipmentRef: shipRef.value.trim() } : {}), ...(shipNote.value.trim() ? { note: shipNote.value.trim() } : {}), ...(shipDest.value ? { branchId: shipDest.value } : {}) }, 'kit.done.dispatched'));
+  dispatchBtn.addEventListener('click', () => run(dispatchBtn, '/admin/kits/dispatch', { ...(shipRef.value.trim() ? { shipmentRef: shipRef.value.trim() } : {}), ...(shipNote.value.trim() ? { note: shipNote.value.trim() } : {}), ...(shipDest.value.startsWith('org:') ? { organizationCode: shipDest.value.slice(4) } : shipDest.value ? { branchId: shipDest.value } : {}) }, 'kit.done.dispatched'));
   const moveTo = select([['', t('kit.chooseBranch')]], '');
   const moveReason = input({ maxlength: 500 });
   const moveBtn = h('button', { type: 'button', class: 'p-btn p-btn--dark' }, t('kit.transfer'));
@@ -183,7 +183,9 @@ export default async function render({ app }) {
     const opt = ([v, l]) => h('option', { value: v }, l);
     mount(allocBranch, [opt(['', t('kit.chooseTarget')]), ...orgs.map((o) => opt([`org:${o.code}`, orgLabel(o.code)])),
       h('optgroup', { label: t('kit.oneBranch') }, opts.map(opt))]);
-    mount(shipDest, [['', t('kit.destinationKeep')], ...opts].map(opt));
+    // Owner (8 Dec 2026): "Wareed – All Branches" first (like allocation), then the branch as allocated, then one branch.
+    mount(shipDest, [...orgs.map((o) => opt([`org:${o.code}`, orgLabel(o.code)])), opt(['', t('kit.destinationKeep')]),
+      h('optgroup', { label: t('kit.oneBranch') }, opts.map(opt))]);
     mount(moveTo, [['', t('kit.chooseBranch')], ...opts].map(opt));
     mount(fBranch, [['', t('admin.filter.any')], ...opts].map(opt));
   } catch { /* the allocation list stays empty; the server refuses unauthorised branches anyway */ }

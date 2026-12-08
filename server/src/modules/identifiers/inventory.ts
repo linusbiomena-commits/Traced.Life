@@ -145,11 +145,19 @@ export async function unallocateKits(deps: Deps, actor: SessionInfo, kitIds: str
 }
 
 /** Dispatches allocated kits of ONE branch as one consignment (optional manual shipment reference). */
-export async function dispatchKits(deps: Deps, actor: SessionInfo, kitIds: string[], shipmentRef: string | null, note: string | null, meta: AuditMeta, destinationBranchId: string | null = null) {
+export async function dispatchKits(deps: Deps, actor: SessionInfo, kitIds: string[], shipmentRef: string | null, note: string | null, meta: AuditMeta, destinationBranchId: string | null = null, organizationCode: string | null = null) {
   return withTx(deps.db, async (tx) => {
     const kits = await lockKits(tx, kitIds);
     const bad = kits.filter((k) => k.status !== 'allocated');
     if (bad.length) throw conflict('KIT_NOT_DISPATCHABLE', 'Only allocated kits can be dispatched.', bad);
+    // Owner (8 Dec 2026): "Wareed – All Branches" chosen explicitly at dispatch: every kit must be in that organisation's pool.
+    if (organizationCode) {
+      if (destinationBranchId || !(KIT_ORGANIZATIONS as readonly string[]).includes(organizationCode)) throw new AppError(422, 'PARTNER_NOT_SELECTABLE', 'Choose Wareed Medical Laboratories.');
+      const p = (await tx.query<{ id: string }>('SELECT id FROM partners WHERE code = $1 AND active', [organizationCode])).rows[0];
+      if (!p) throw new AppError(422, 'PARTNER_UNKNOWN', 'Choose an existing partner organisation.');
+      const one = kits.filter((k) => k.branch_id || k.partner_id !== p.id);
+      if (one.length) throw conflict('KIT_ALLOCATED_TO_BRANCH', 'Some kits are allocated to one branch (or another organisation): dispatch them with "Branch as allocated".', one);
+    }
     // Migration 0038: kits allocated to the whole organisation get their physical branch now (same organisation only).
     const pooled = kits.filter((k) => !k.branch_id);
     if (pooled.length && !destinationBranchId) {
