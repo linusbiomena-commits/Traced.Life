@@ -58,7 +58,7 @@ Commits on `feature/traced-portal` (not merged into main): `e81b56b` (change), `
 Taken in the pilot by the synthetic account `uat-mena` (role `mena_inventory`; identity checked before any
 screenshot): central inventory EN/AR, Partner Pickups awaiting / picked-up-and-arrived EN, scanner section EN,
 Partner Pickups AR, mobile 375 px (no horizontal scrolling). Stored in the private evidence folder
-`../TRACED Audit Evidence (private)/screenshots/d16-live-2026-12-06/` (they show synthetic staff addresses, so they are
+`../TRACED MENA/Audit-Evidence-Private/screenshots/d16-live-2026-12-06/` (they show synthetic staff addresses, so they are
 not committed). Committed, sanitised local screenshots of the complete flow: `docs/phase-6/screenshots/b03-*`
 (including `b03-partner-ready-for-mena-pickup.png`, `b03-mena-pickup-scanned.png`, `b03-mena-pickup-confirmed.png`,
 `b03-partner-handover-acknowledged.png`, `b03-mena-pickups-ar.png`).
