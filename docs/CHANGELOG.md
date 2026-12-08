@@ -1,5 +1,14 @@
 # TRACED: Changelog
 
+## 2026-12-08: Production pilot access gate REMOVED (owner-authorised)
+- Owner's instruction: remove the Pilot Access password from the customer-facing portal completely (frontend, backend, deployment configuration), not just hide it; this supersedes "keep the website access password enabled".
+- `middleware.ts`: no gate, no pilot cookie, no `/api/pilot/access`; only the same-origin API rewrite remains (a leftover pilot cookie is stripped before the API). Old links to `/traced/pilot-access/` get a 308 to the same-site page in `?next=`, else the TRACED home page.
+- Removed: the access pages (EN/AR), `traced-pilot.css/js`, `scripts/build-pilot-pages.mjs`, API `POST /api/v1/pilot/attempt` and its test. `scripts/build-public-site.mjs` no longer needs a pilot password or launch switches for a production portal build (only `middleware.ts`).
+- Vercel: `TRACED_PILOT_PASSWORD` to be removed from Production after the deploy (TRACED_PILOT_GATE / TRACED_LAUNCH_APPROVED were never set).
+- Unchanged: each portal's own sign-in, roles and server-side permissions; two-step verification optional (owner policy); registration, consent pack v1.0, Kit ID/QR validation, the 101 authorised Wareed branches.
+- Wareed production state (same day): 102 branches imported (vm_77), 101 activated and authorised for collection + drop-off by the owner's decision "All 101, not Hail 2" (vm_79, audited per branch); WAR-087 Hail Branch 2 inactive.
+- Tests: `server/test/vercel-middleware.test.ts` rewritten (no gate; old-link redirect is same-site only).
+
 ## 2026-12-08: Wareed branch network, organisation-wide staff access, cross-branch collection, kit pool and transfers (LOCAL ONLY, not deployed)
 - Owner's request (sections 1–15). Report: `docs/wareed/WAREED-INTEGRATION-REPORT.md`; deployment and rollback: `docs/wareed/DEPLOY-AND-ROLLBACK.md`; directory and verification: `docs/wareed/`.
 - Migration 0038 (additive): branch directory fields, `staff_partner_assignments` (no delete; history kept), view `staff_effective_branches`, `kit_events.from_branch_id`, permission `branch.authorize`. Grants in `server/sql/production-roles.sql`.

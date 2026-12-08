@@ -19,22 +19,13 @@ const OUT = path.join(ROOT, '.vercel-public');
 // scripts/build-portal-pages.mjs starts with one of these; not imported because that
 // script regenerates files when loaded).
 const portalTop = ['account', 'staff', 'admin', 'lab', 'c', 's', 'k'];
-// TRACED_BUILD_PORTAL=1 keeps the operational portal pages. A Vercel PRODUCTION build includes them only when
-// they are protected or launch is approved: either the pilot gate is on with TRACED_PILOT_PASSWORD (12+) and
-// middleware.ts present, or BOTH TRACED_PILOT_GATE=off and TRACED_LAUNCH_APPROVED=yes are set (final release).
-// A refused build leaves the current live deployment in place.
+// TRACED_BUILD_PORTAL=1 keeps the operational portal pages. Owner decision 8 Dec 2026: the restricted-pilot gate is
+// removed, so a production build no longer needs a pilot password or launch switches; it only needs middleware.ts
+// (the same-origin API rewrite). Each portal keeps TRACED's own sign-in, roles and permissions.
 const includePortal = process.env.TRACED_BUILD_PORTAL === '1';
-if (includePortal && process.env.VERCEL_ENV === 'production') {
-  const pw = process.env.TRACED_PILOT_PASSWORD ?? '';
-  const mw = existsSync(path.join(ROOT, 'middleware.ts'));
-  const launched = process.env.TRACED_PILOT_GATE === 'off' && process.env.TRACED_LAUNCH_APPROVED === 'yes';
-  const gateReady = mw && (launched || pw.length >= 12);
-  if (!gateReady) {
-    // Reports only presence/length checks, never the value.
-    console.error(`Refusing to build the portal for production: pilot gate not configured (password set: ${pw.length > 0 ? 'yes' : 'no'}, 12+ characters: ${pw.length >= 12 ? 'yes' : 'no'}, middleware.ts present: ${mw ? 'yes' : 'no'}, launch approved: ${launched ? 'yes' : 'no'}).`);
-    process.exit(1);
-  }
-  console.log(launched ? 'Portal build: LAUNCH mode (pilot gate off by approval).' : 'Portal build: restricted pilot (gate on).');
+if (includePortal && process.env.VERCEL_ENV === 'production' && !existsSync(path.join(ROOT, 'middleware.ts'))) {
+  console.error('Refusing to build the portal for production: middleware.ts (same-origin API) is missing.');
+  process.exit(1);
 }
 const excluded = new Set(includePortal ? [] : [path.join(DIST, 'portal')]);
 if (!includePortal) {
