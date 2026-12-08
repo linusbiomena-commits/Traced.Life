@@ -10,21 +10,28 @@ import type pg from 'pg';
 import { type Queryable, withTx } from '../../db/pool.ts';
 import { packSource } from '../../content/consent-pack/index.ts';
 import { FINAL_VALUES } from '../../content/consent-pack/lbm-trc-con-001-v1.0.ts';
+import { CHANGES_FROM_V10 } from '../../content/consent-pack/lbm-trc-con-001-v1.1.ts';
+
+/** Revisions that can be published as approved (the r2 pilot draft never can). */
+export type PublishableRevision = 'v1.0' | 'v1.1';
 import { audit } from '../audit/audit.service.ts';
 import { packContent, packContentSha256 } from './pack.ts';
 import { ReleaseError, type Target } from './publish.ts';
 
 /** Stored when the owner confirms the legal approval but keeps its reference confidential (never invented). */
-export const withheldReference = (on: Date) =>
-  `Legal approval confirmed by the owner; approval reference withheld by the owner as confidential. Publication of v1.0 with its final values approved by the owner on 2026-12-08 (recorded ${on.toISOString().slice(0, 10)})`;
+export const withheldReference = (on: Date, revision: PublishableRevision = 'v1.0') =>
+  revision === 'v1.0'
+    ? `Legal approval confirmed by the owner; approval reference withheld by the owner as confidential. Publication of v1.0 with its final values approved by the owner on 2026-12-08 (recorded ${on.toISOString().slice(0, 10)})`
+    : `Legal approval confirmed by the owner; approval reference withheld by the owner as confidential. Publication of v1.1 (v1.0 with the owner's changes of 2026-12-08: no staff ID-check row; "gender" instead of "sex at birth") approved by the owner (recorded ${on.toISOString().slice(0, 10)})`;
 
 export type PackPlan = {
-  target: Target; database: string; publisher: { id: string; mfa: boolean };
+  target: Target; database: string; publisher: { id: string; mfa: boolean }; revision: PublishableRevision;
   reference: string; version: string; sourceVersion: string; sourceSha256: string; contentSha256: string; approvalReference: string;
 };
 
-export async function planPackPublish(db: Queryable, opts: { publisherEmail: string; target: Target; approvalReference: string }): Promise<PackPlan> {
-  const src = packSource('v1.0');
+export async function planPackPublish(db: Queryable, opts: { publisherEmail: string; target: Target; approvalReference: string; revision?: PublishableRevision }): Promise<PackPlan> {
+  const revision = opts.revision ?? 'v1.0';
+  const src = packSource(revision);
   const problems: string[] = [];
   const database = (await db.query<{ db: string }>('SELECT current_database() AS db')).rows[0]!.db;
   if (opts.target === 'production' && database !== 'traced') problems.push(`target production requires the production database "traced" (connected to "${database}")`);
@@ -54,28 +61,29 @@ export async function planPackPublish(db: Queryable, opts: { publisherEmail: str
 
   if (problems.length) throw new ReleaseError(problems);
   return {
-    target: opts.target, database, publisher: { id: u!.id, mfa: u!.mfa },
+    target: opts.target, database, publisher: { id: u!.id, mfa: u!.mfa }, revision,
     reference: src.PACK.reference, version: src.PACK.version, sourceVersion: src.PACK.sourceVersion, sourceSha256: src.PACK.sourceSha256,
     contentSha256: sha, approvalReference: ref,
   };
 }
 
 export async function publishPack(pool: pg.Pool, plan: PackPlan): Promise<{ id: string; approvedAt: string }> {
-  const src = packSource('v1.0');
+  const src = packSource(plan.revision);
   return withTx(pool, async (tx) => {
     const { rows } = await tx.query<{ id: string; approved_at: Date }>(
       `INSERT INTO consent_pack_versions (reference, version, source_version, status, source_sha256, content, content_sha256, change_history,
                                           approval_reference, approved_by, approved_at, published_by)
-       VALUES ($1, $2, $3, 'approved', $4, $5, $6, '[]'::jsonb, $7, $8, now(), $8) RETURNING id, approved_at`,
+       VALUES ($1, $2, $3, 'approved', $4, $5, $6, $9, $7, $8, now(), $8) RETURNING id, approved_at`,
       [plan.reference, plan.version, plan.sourceVersion, Buffer.from(plan.sourceSha256, 'hex'), JSON.stringify(packContent(src)),
-        Buffer.from(plan.contentSha256, 'hex'), plan.approvalReference, plan.publisher.id],
+        Buffer.from(plan.contentSha256, 'hex'), plan.approvalReference, plan.publisher.id, JSON.stringify(src.CHANGE_HISTORY)],
     );
     const row = rows[0]!;
     await audit(tx, {
       action: 'consent_pack.published', outcome: 'success', actorUserId: plan.publisher.id, actorRole: 'super_admin',
       targetType: 'consent_pack_version', targetId: row.id, userAgent: 'publish-consent-pack-cli',
       metadata: { reference: plan.reference, version: plan.version, sourceSha256: plan.sourceSha256, contentSha256: plan.contentSha256, approvalReference: plan.approvalReference, target: plan.target, publisherMfaEnrolled: plan.publisher.mfa,
-                  finalValues: FINAL_VALUES.map((v) => ({ field: v.field, pdf: v.pdf.en, final: v.final.en })) },
+                  finalValues: FINAL_VALUES.map((v) => ({ field: v.field, pdf: v.pdf.en, final: v.final.en })),
+                  ...(plan.revision === 'v1.1' ? { basedOn: '1.0', changesFromV10: CHANGES_FROM_V10.map((c) => c.change) } : {}) },
     });
     return { id: row.id, approvedAt: row.approved_at.toISOString() };
   });

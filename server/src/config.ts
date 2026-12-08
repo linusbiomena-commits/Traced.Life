@@ -76,7 +76,7 @@ const schema = z.object({
   PILOT_CONSENT_PACK: bool.default(false),
   // 8 Dec 2026: which pack revision the pilot serves (v1.0 = the approved text; r2 = the earlier internal draft).
   // Production always serves v1.0, and only after it has been published with its approval record.
-  PILOT_CONSENT_PACK_REVISION: z.enum(['v1.0', 'r2']).default('v1.0'),
+  PILOT_CONSENT_PACK_REVISION: z.enum(['v1.0', 'v1.1', 'r2']).default('v1.0'),
   // Phase 9 Milestone 5 (restricted pilot only): LinusBio MENA report review, physician review, local personalisation,
   // authorised release and customer/partner delivery of SYNTHETIC reports. Refused in production (no approved release policy).
   PILOT_REPORT_RELEASE: bool.default(false),
@@ -147,8 +147,8 @@ export type Config = {
    * production since 8 Dec 2026 (approved v1.0 only, published by a Super Administrator); pilot: PILOT_CONSENT_PACK.
    */
   consentPack?: boolean;
-  /** Pack revision served (production: always 'v1.0'). */
-  consentPackRevision?: 'v1.0' | 'r2';
+  /** Pack revision served outside production (production serves the newest published approved revision: v1.1, else v1.0). */
+  consentPackRevision?: 'v1.0' | 'v1.1' | 'r2';
   /** Phase 9 Milestone 5: report review, release and delivery (pilot only; needs `reports`). */
   reportRelease?: boolean;
   releasePolicy?: 'two_person' | 'synthetic_single_reviewer';

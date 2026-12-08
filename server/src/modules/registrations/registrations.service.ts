@@ -8,7 +8,7 @@ import type { AuditMeta } from '../accounts/accounts.service.ts';
 import { audit } from '../audit/audit.service.ts';
 import { currentConsentDocuments } from '../consents/consents.service.ts';
 import { hasResidence } from '../../content/consent-pack/index.ts';
-import { activePackSource, checkPackConsent, normaliseLifestyle, normaliseResidence, normaliseSample, recordPackConsent, saveAnswers, type ConsentPackInput, type LifestyleAnswers, type PackVersion, type SampleAnswers } from '../consents/pack.ts';
+import { checkPackConsent, servedPackSource, normaliseLifestyle, normaliseResidence, normaliseSample, recordPackConsent, saveAnswers, type ConsentPackInput, type LifestyleAnswers, type PackVersion, type SampleAnswers } from '../consents/pack.ts';
 import { enqueueEmail } from '../mail/outbox.ts';
 import { issueCustomerQr } from '../qr/qr.service.ts';
 import { allocateTrackingId } from '../tracking/tracking.ts';
@@ -122,7 +122,7 @@ export async function createRegistration(
   let answers: { sample: SampleAnswers; residence: ReturnType<typeof normaliseResidence> | null; lifestyle: { answers: LifestyleAnswers; complete: boolean } | null } | null = null;
   if (deps.config.consentPack) {
     if (!input.questionnaire) throw invalid('QUESTIONNAIRE_REQUIRED', 'Complete the required customer questionnaire before confirming the order.', { fields: [{ path: 'questionnaire', code: 'required' }] });
-    const askResidence = hasResidence(activePackSource(deps.config));
+    const askResidence = hasResidence(await servedPackSource(deps.db, deps.config));
     if (askResidence && !input.questionnaire.residence) throw invalid('QUESTIONNAIRE_REQUIRED', 'Complete the required customer questionnaire before confirming the order.', { fields: [{ path: 'questionnaire.residence', code: 'required' }] });
     if (!askResidence && input.questionnaire.residence) throw invalid('VALIDATION_FAILED', 'This consent form has no residence section.', { fields: [{ path: 'questionnaire.residence', code: 'invalid' }] });
     const residence = askResidence ? normaliseResidence(input.questionnaire.residence!) : null;

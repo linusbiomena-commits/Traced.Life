@@ -23,9 +23,22 @@ export type ConsentItem = (typeof REQUIRED_ITEMS)[number] | (typeof OPTIONAL_ITE
 export const CHILD_AGREEMENT_AGE = 7;
 
 type PackConfig = Pick<Config, 'env' | 'consentPackRevision'>;
-/** The revision this environment serves: always the approved v1.0 in production. */
+/** The configured revision outside production (production: see servedPackSource). */
 export const packRevision = (config: PackConfig): PackRevision => (config.env === 'production' ? 'v1.0' : config.consentPackRevision ?? 'v1.0');
 export const activePackSource = (config: PackConfig): PackSource => packSource(packRevision(config));
+/** Production serves the newest revision this build knows that is published (approved, identical text): v1.1, else v1.0. */
+export const PRODUCTION_REVISIONS: readonly PackRevision[] = ['v1.1', 'v1.0'];
+export async function servedPackSource(db: Queryable, config: PackConfig): Promise<PackSource> {
+  if (config.env !== 'production') return activePackSource(config);
+  for (const rev of PRODUCTION_REVISIONS) {
+    const src = packSource(rev);
+    const ok = await db.query(
+      `SELECT 1 FROM consent_pack_versions WHERE reference = $1 AND version = $2 AND status = 'approved' AND content_sha256 = $3`,
+      [src.PACK.reference, src.PACK.version, Buffer.from(packContentSha256(src), 'hex')]);
+    if (ok.rowCount) return src;
+  }
+  return packSource('v1.0');
+}
 /** Declaration items of a revision (v1.0: 1, 2, 3, 4; the r2 draft: 1, 2, 4). */
 export const declarationItems = (src: PackSource): string[] => src.CONSENT_FORM.declaration.map((d) => d.num);
 
@@ -36,7 +49,7 @@ export function packContent(src: PackSource) {
     reference: PACK.reference, version: PACK.version, sourceVersion: PACK.sourceVersion,
     // The r2 draft's stored text carries its draft marker (unchanged, so existing pilot rows still match); v1.0's
     // approval is recorded on its row (approval reference, publisher, time), not inside the text.
-    ...(PACK.version === '1.0' ? {} : { status: PACK.status }),
+    ...(PACK.version === '1.0' || PACK.version === '1.1' ? {} : { status: PACK.status }),
     privacyNotice: src.PRIVACY_NOTICE, consentForm: src.CONSENT_FORM, questionnaire: src.QUESTIONNAIRE,
   };
 }
@@ -57,7 +70,7 @@ const notConfigured = () => new AppError(503, 'CONSENT_NOT_CONFIGURED', 'Registr
  * holds different text, nothing is served: a changed wording must be a new revision.
  */
 export async function currentPackVersion(db: Queryable, config: PackConfig): Promise<PackVersion> {
-  const src = activePackSource(config);
+  const src = await servedPackSource(db, config);
   const { PACK } = src;
   const sha = packContentSha256(src);
   const production = config.env === 'production';
@@ -86,7 +99,7 @@ export async function currentPackVersion(db: Queryable, config: PackConfig): Pro
 
 /** Read-only: is the approved text this environment needs published? (registration readiness; stores nothing). */
 export async function packReadiness(db: Queryable, config: PackConfig) {
-  const src = activePackSource(config);
+  const src = await servedPackSource(db, config);
   const row = (await db.query<{ status: string; same: boolean; approved_at: Date | null }>(
     `SELECT status, content_sha256 = $3 AS same, approved_at FROM consent_pack_versions WHERE reference = $1 AND version = $2`,
     [src.PACK.reference, src.PACK.version, Buffer.from(packContentSha256(src), 'hex')])).rows[0];
@@ -100,7 +113,7 @@ export async function packReadiness(db: Queryable, config: PackConfig) {
 /** What the registration form needs: the full bilingual pack text, its identity and change history. */
 export async function packForForm(db: Queryable, config: PackConfig) {
   const v = await currentPackVersion(db, config);
-  const src = activePackSource(config);
+  const src = await servedPackSource(db, config);
   return {
     id: v.id, reference: v.reference, version: v.version, sourceVersion: src.PACK.sourceVersion, status: v.status,
     draft: v.status !== 'approved', contentSha256: v.contentSha256, sourceSha256: v.sourceSha256,

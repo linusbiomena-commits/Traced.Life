@@ -13,6 +13,7 @@ import type { Queryable } from '../../db/pool.ts';
 import { AppError } from '../../lib/errors.ts';
 import { QUESTIONNAIRE as V10_QUESTIONNAIRE, type T } from '../../content/consent-pack/lbm-trc-con-001-v1.0.ts';
 import { QUESTIONNAIRE as R2_QUESTIONNAIRE } from '../../content/consent-pack/lbm-trc-con-001-v1.0-r1.ts';
+import { QUESTIONNAIRE as V11_QUESTIONNAIRE } from '../../content/consent-pack/lbm-trc-con-001-v1.1.ts';
 import { readAnswers, residenceText, type LifestyleAnswers, type SampleAnswers } from '../consents/pack.ts';
 import { patientInitials } from '../identifiers/identifiers.service.ts';
 
@@ -53,7 +54,7 @@ export async function labQuestionnaireView(deps: Deps, sampleId: string) {
   const initials = production ? null : patientInitials(r.first_name, r.last_name);
   if (!r.pack) return { identifiers: ids, patientInitials: initials, questionnaire: null };
   // Question wording of the revision this order was signed on (v1.0: "Sex at birth"; the r2 draft: "Gender").
-  const QUESTIONNAIRE = r.pack_version === '1.0' || !r.pack_version ? V10_QUESTIONNAIRE : R2_QUESTIONNAIRE;
+  const QUESTIONNAIRE = r.pack_version === '1.1' ? V11_QUESTIONNAIRE : r.pack_version === '1.0' || !r.pack_version ? V10_QUESTIONNAIRE : R2_QUESTIONNAIRE;
   const S1 = QUESTIONNAIRE.section1;
   const q1 = (key: string) => S1.items.find((i) => i.key === key)!.text;
 
