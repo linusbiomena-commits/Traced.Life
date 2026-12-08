@@ -186,6 +186,10 @@ export default async function render({ app }) {
     // Owner (8 Dec 2026): "Wareed – All Branches" first (like allocation), then the branch as allocated, then one branch.
     mount(shipDest, [...orgs.map((o) => opt([`org:${o.code}`, orgLabel(o.code)])), opt(['', t('kit.destinationKeep')]),
       h('optgroup', { label: t('kit.oneBranch') }, opts.map(opt))]);
+    // Pre-selected: "Branch as allocated". It dispatches both kinds of kit correctly (organisation-pool kits stay with the
+    // organisation, branch kits go to their branch); pre-selecting the organisation made Dispatch refuse branch-allocated
+    // kits (KIT_ALLOCATED_TO_BRANCH) unless the admin changed it.
+    shipDest.value = '';
     mount(moveTo, [['', t('kit.chooseBranch')], ...opts].map(opt));
     mount(fBranch, [['', t('admin.filter.any')], ...opts].map(opt));
   } catch { /* the allocation list stays empty; the server refuses unauthorised branches anyway */ }

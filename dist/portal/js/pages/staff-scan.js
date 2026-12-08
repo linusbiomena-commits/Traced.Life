@@ -278,14 +278,20 @@ export default async function render({ app }) {
     const camBtn = h('button', { type: 'button', class: 'p-btn p-btn--ghost' }, t('staffkit.scanKit'));
     const stopBtn = h('button', { type: 'button', class: 'p-btn p-btn--ghost', hidden: true }, t('scan.stop'));
     let kscanner = null;
+    // The scanned QR's opaque token, kept (never shown) while the field still shows the Kit ID it resolved to. Link kit sends
+    // the TOKEN, not the displayed Kit ID: production refuses a typed Kit ID in the reused pilot range (KIT_QR_SCAN_REQUIRED),
+    // so sending the displayed text made every scanned production kit TRC-SA-00001…00197 fail (8 Dec 2026).
+    let scanned = null;
     const stopCam = () => { kscanner?.stop(); frame.hidden = true; stopBtn.hidden = true; camBtn.hidden = false; };
     const accept = async (text) => {
       const code = kitCodeFrom(text);
+      scanned = null;
       if (!code) { mount(feedback, alertBox('error', t('kit.notALabel'))); return; }
       if (!/^k[12]_/.test(code)) { input.value = code; mount(feedback); return; }
       input.value = code; // stays a valid code while the Kit ID is looked up (Link kit accepts either)
       try {
         const res = await api('POST', '/staff/kits/lookup', { code });
+        scanned = { token: code, kitId: res.kit.kitId };
         input.value = res.kit.kitId;
         mount(feedback, alertBox('success', t('staffkit.scanOk', { kit: res.kit.kitId, status: kitStatus(res.kit.status) })));
       } catch (err) { mount(feedback, alertBox('error', errorMessage(err))); }
@@ -304,10 +310,13 @@ export default async function render({ app }) {
     // USB scanners type the QR content and press Enter: resolve it in place (Enter never submits the link).
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (input.value.trim()) accept(input.value); } });
     input.addEventListener('change', () => { if (/k[12]_/.test(input.value)) accept(input.value); });
+    // Any edit that changes the shown Kit ID drops the scanned token: what is sent is then what was typed.
+    input.addEventListener('input', () => { if (scanned && input.value.trim().toUpperCase() !== scanned.kitId) scanned = null; });
+    const current = () => (scanned && input.value.trim().toUpperCase() === scanned.kitId ? scanned.token : kitCodeFrom(input.value));
     const el = h('div', { class: 'p-field' },
       h('label', { class: 'p-label', for: id }, t('staffkit.code')), h('p', { class: 'p-hint', id: `${id}-hint` }, t('staffkit.kitHint')),
       input, h('div', { class: 'p-actions' }, camBtn, stopBtn), frame, feedback);
-    return { el, input, stop: stopCam, value: () => kitCodeFrom(input.value) };
+    return { el, input, stop: stopCam, value: current };
   }
 
   // ---- Order: identifiers, single Partner ID + kit link, eligibility with its open requirements ---------------

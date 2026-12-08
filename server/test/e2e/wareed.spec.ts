@@ -128,11 +128,11 @@ test('Wareed network: admin branches, staff organisation access, kits, working b
 
   // 3. Admin → Kits: "Wareed – All Branches" or one branch; transfer; dispatch destination (EN, AR)
   await admin.page.goto('/sa/en/admin/kits/');
-  await expect(admin.page.locator('option', { hasText: 'Wareed Medical Laboratories – All Branches' })).toHaveCount(1);
+  await expect(admin.page.locator('option', { hasText: 'Wareed Medical Laboratories – All Branches' })).toHaveCount(2); // allocation + dispatch (8 Dec 2026)
   await admin.page.getByText('Transfer to another branch').click();
   await shot(admin.page, 'w05-admin-kits-en');
   await admin.page.goto('/sa/ar/admin/kits/');
-  await expect(admin.page.locator('option', { hasText: 'مختبرات وريد الطبية – جميع الفروع' })).toHaveCount(1);
+  await expect(admin.page.locator('option', { hasText: 'مختبرات وريد الطبية – جميع الفروع' })).toHaveCount(2); // allocation + dispatch (8 Dec 2026)
   await shot(admin.page, 'w06-admin-kits-ar');
 
   // 4. Staff portal: working branch (primary first), organisation notice, "Change branch" with filters (EN, AR)

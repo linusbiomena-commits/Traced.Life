@@ -501,3 +501,39 @@ test('kit inventory: generate, print labels, allocate, dispatch, partner receipt
   await shot(admin.page, 'k04-admin-kit-scan');
   for (const c of [admin, staff]) await c.ctx.close();
 });
+
+// Production incident (8 Dec 2026): staff scanned a production Kit QR, the portal showed its Kit ID and "Link kit" then sent
+// the DISPLAYED Kit ID text. Production refuses a typed Kit ID up to TRC-SA-00197 (reused pilot range, KIT_QR_SCAN_REQUIRED),
+// so every production kit failed. The scanned QR must be what is sent. Checked on the request itself (the local server does
+// not apply the production pilot range), in English and Arabic.
+test('scanned Kit QR: Link kit sends the scanned QR, not the displayed Kit ID (EN and AR)', async ({ browser }) => {
+  const staff = await signedIn(browser, ['collection_staff'], 'Scan Linker', ['DEV-RUH-01']);
+  const admin = await signedIn(browser, ['admin'], 'Kit Admin Two');
+  for (const locale of ['en', 'ar'] as const) {
+    const cust = await customerRegistration(browser, locale === 'en' ? 'Hind' : 'Amal');
+    const kit = await receivedKit(admin.page, staff.page);
+    const page = staff.page;
+    await page.goto(`/sa/${locale}/staff/scan/`);
+    const manual = page.locator('form.p-mt-s').filter({ has: page.locator('input.p-input') });
+    await manual.locator('input.p-input').fill(cust.qrText); // order QR content (manual entry / USB scanner)
+    await manual.locator('button[type=submit]').click();
+    const form = page.locator('.p-review-section').filter({ has: page.locator('[data-action="link-kit"]') });
+    await expect(form).toBeVisible();
+    await form.locator('input').first().fill(`WRD-SCAN-${locale.toUpperCase()}${kit.kitId.slice(-4)}`);
+    const kitInput = form.locator('input[placeholder="TRC-SA-00000"]');
+    await kitInput.fill(kit.qr);
+    await kitInput.press('Enter'); // USB scanner: QR content + Enter → looked up and shown as the Kit ID
+    await expect(kitInput).toHaveValue(kit.kitId);
+    await expect(form.locator('.p-alert--success')).toContainText(kit.kitId);
+    const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/link'));
+    await form.locator('[data-action="link-kit"]').click();
+    const body = (await sent).postDataJSON() as { code: string };
+    expect(body.code).toMatch(/^k[12]_[A-Za-z0-9_-]{43}$/);
+    expect(body.code).not.toBe(kit.kitId);
+    await expect(page.locator('[data-identifiers]')).toContainText(kit.kitId);
+    await expect(page.locator('[data-card="kit-receipt"] [data-action="receive-kit"]')).toBeVisible();
+    await cust.ctx.close();
+  }
+  await staff.ctx.close();
+  await admin.ctx.close();
+});
