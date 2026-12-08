@@ -1,6 +1,6 @@
 # TRACED: Changelog
 
-## 2026-12-08: Every website image served from tracedmena.life (LIVE: website tracedlife-6mab9hcxr, owner approved "yes deploy it")
+## 2026-12-08: Every website image served from tracedmena.life (LIVE: website tracedlife-fn273az6w from 6a1281e, with the Privacy Notice v1.1 pages)
 - Owner's request: "move all images to tracedmena.life". 33 images that the public pages loaded from traced.life, Shopify's CDN (cdn.shopify.com), Okendo review photos and Reelup video thumbnails are copied into `dist/media/` (Vercel, ~11 MB, public marketing images, no personal data); all 318 references in 56 public pages (EN + AR) are rewritten. Page images use `/media/<file>`; meta tags (og:image), schema.org and widget JSON use the absolute `https://www.tracedmena.life/media/<file>`.
 - `scripts/localize-external-images.mjs`: copies are named by the SHA-256 of their source URL and by their real format (the store serves some ".png" URLs as JPEG); accepted only with HTTP 200, an image content type, ≤ 20 MB and matching file magic (SVG without scripts). `scripts/external-images.json` records source → copy, hash and size. `--check` (now part of `npm run check:portal`) fails if a page references an external image again.
 - Deliberately left: the Reelup tracking pixel (`cdn-v2.reelup.io/track.png`, not a picture) and the Okendo widget's icon font (`oke-widget-icons.*.svg`). Videos and widget scripts are not images and still load from their providers.
