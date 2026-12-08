@@ -344,7 +344,7 @@ describe('digital Part D: withdrawal and data-rights requests', () => {
     const o = await order(ADULT);
     const form = (await o.c.get('/me/data-rights/form')).body.form;
     expect(form.requests.map((r: { value: string }) => r.value)).toEqual(['withdraw_required', 'withdraw_o1', 'stop_news_offers', 'access', 'copy', 'correct', 'destroy']);
-    expect(form.intro.en).toContain('[privacy email ●]'); // placeholder kept, not invented
+    expect(form.intro.en).toContain('Data Protection Officer at support@tracedmena.life.'); // owner-approved final value (8 Dec 2026)
     const submit = (body: Record<string, unknown>) => o.c.post('/me/data-rights', { requesterRole: 'customer', replyChannel: 'account_email', signatureName: 'Noura Al-Qahtani', confirm: true, ...body });
     expect((await submit({ requests: ['withdraw_required'] })).body.error.code).toBe('ORDER_REQUIRED');
     expect((await submit({ registrationId: o.reg.id, requests: ['access'], signatureName: 'Someone Else' })).body.error.code).toBe('SIGNATURE_MISMATCH');

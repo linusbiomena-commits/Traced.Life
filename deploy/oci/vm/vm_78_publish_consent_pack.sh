@@ -3,8 +3,9 @@
 # Usage (root): vm_78_publish_consent_pack.sh <publisher-email> <dry-run|publish>
 #   The owner confirmed the legal approval and keeps its reference confidential, so the stored approval reference is
 #   the fixed statement "Legal approval confirmed by the owner; approval reference withheld by the owner as
-#   confidential (recorded <date>)" (--approval-reference-withheld; nothing is invented). The text is the image's own
-#   v1.0 transcription. Connects as the least-privilege traced_app role. "dry-run" writes nothing.
+#   confidential. Publication of v1.0 with its final values approved by the owner on 2026-12-08 (recorded <date>)"
+#   (--approval-reference-withheld; nothing is invented). The text is the image's own v1.0 transcription with the three
+#   owner-approved final values (FINAL_VALUES). Connects as the least-privilege traced_app role. "dry-run" writes nothing.
 set -euo pipefail
 PUBLISHER="$1"; ACTION="$2"
 [[ "$PUBLISHER" =~ ^[^@[:space:]]+@[^@[:space:]]+$ ]] || { echo "invalid publisher email"; exit 2; }

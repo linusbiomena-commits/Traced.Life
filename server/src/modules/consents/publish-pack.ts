@@ -9,13 +9,14 @@
 import type pg from 'pg';
 import { type Queryable, withTx } from '../../db/pool.ts';
 import { packSource } from '../../content/consent-pack/index.ts';
+import { FINAL_VALUES } from '../../content/consent-pack/lbm-trc-con-001-v1.0.ts';
 import { audit } from '../audit/audit.service.ts';
 import { packContent, packContentSha256 } from './pack.ts';
 import { ReleaseError, type Target } from './publish.ts';
 
 /** Stored when the owner confirms the legal approval but keeps its reference confidential (never invented). */
 export const withheldReference = (on: Date) =>
-  `Legal approval confirmed by the owner; approval reference withheld by the owner as confidential (recorded ${on.toISOString().slice(0, 10)})`;
+  `Legal approval confirmed by the owner; approval reference withheld by the owner as confidential. Publication of v1.0 with its final values approved by the owner on 2026-12-08 (recorded ${on.toISOString().slice(0, 10)})`;
 
 export type PackPlan = {
   target: Target; database: string; publisher: { id: string; mfa: boolean };
@@ -72,7 +73,8 @@ export async function publishPack(pool: pg.Pool, plan: PackPlan): Promise<{ id: 
     await audit(tx, {
       action: 'consent_pack.published', outcome: 'success', actorUserId: plan.publisher.id, actorRole: 'super_admin',
       targetType: 'consent_pack_version', targetId: row.id, userAgent: 'publish-consent-pack-cli',
-      metadata: { reference: plan.reference, version: plan.version, sourceSha256: plan.sourceSha256, contentSha256: plan.contentSha256, approvalReference: plan.approvalReference, target: plan.target },
+      metadata: { reference: plan.reference, version: plan.version, sourceSha256: plan.sourceSha256, contentSha256: plan.contentSha256, approvalReference: plan.approvalReference, target: plan.target,
+                  finalValues: FINAL_VALUES.map((v) => ({ field: v.field, pdf: v.pdf.en, final: v.final.en })) },
     });
     return { id: row.id, approvedAt: row.approved_at.toISOString() };
   });

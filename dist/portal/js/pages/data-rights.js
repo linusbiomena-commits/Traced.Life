@@ -5,7 +5,7 @@ import { pageUrl } from '../core/paths.js';
 import { alertBox, choiceGroup, errorMessage, field, loading, pageHeading, setBusy, validate } from '../core/ui.js';
 import { tx } from './consent-pack.js';
 
-// Phase 9 Milestone 4: digital Part D (pack page 15, exact wording; the "[privacy email ●]" placeholder is kept).
+// Phase 9 Milestone 4: digital Part D (pack page 15, exact wording; the privacy email is the owner-approved support@tracedmena.life).
 // Withdrawal choices take effect at once; other requests go to LinusBio MENA (reply within 30 days).
 export default async function render({ app }) {
   const host = h('div', {}, loading());

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.ts';
 import { packSource } from '../src/content/consent-pack/index.ts';
-import { CHANGE_HISTORY, CONSENT_FORM, PACK, PRIVACY_NOTICE, QUESTIONNAIRE } from '../src/content/consent-pack/lbm-trc-con-001-v1.0.ts';
+import { CHANGE_HISTORY, CONSENT_FORM, FINAL_VALUES, PACK, PART_D, PRIVACY_NOTICE, QUESTIONNAIRE } from '../src/content/consent-pack/lbm-trc-con-001-v1.0.ts';
 import * as R2 from '../src/content/consent-pack/lbm-trc-con-001-v1.0-r1.ts';
 import { orderChecks, packContentSha256 } from '../src/modules/consents/pack.ts';
 import { describePackPlan, planPackPublish, publishPack, withheldReference } from '../src/modules/consents/publish-pack.ts';
@@ -29,6 +29,10 @@ afterAll(async () => t.close());
 const asProd = (c: TestClient) => { const p = new TestClient(prodApp, '198.51.100.230'); p.cookie = c.cookie; p.csrf = c.csrf; return p; };
 const all = (o: unknown) => JSON.stringify(o);
 /** Every customer-facing text value ({ en, ar }) of a structure, without keys or identifiers. */
+/** The text with the three owner-approved final values put back to the PDF's placeholders (per language). */
+const unfill = (o: unknown): unknown => (typeof o !== 'object' || o === null ? o : Array.isArray(o) ? o.map(unfill)
+  : Object.fromEntries(Object.entries(o).map(([k, v]) => [k, (k === 'en' || k === 'ar') && typeof v === 'string'
+    ? FINAL_VALUES.reduce((acc, f) => acc.split(f.final[k]).join(f.pdf[k]), v) : unfill(v)])));
 const texts = (o: unknown): string[] => (typeof o !== 'object' || o === null ? [] : Object.entries(o).flatMap(([k, v]) => ((k === 'en' || k === 'ar') && typeof v === 'string' ? [v] : texts(v))));
 
 describe('approved v1.0 text (transcription of the approved PDF, unmodified)', () => {
@@ -56,10 +60,10 @@ describe('approved v1.0 text (transcription of the approved PDF, unmodified)', (
 
   it('differs from the earlier r2 draft only in the documented r1/r2 changes', () => {
     const strip = (s: string) => s.replace(/sex at birth/gi, 'X').replace(/\bgender\b/gi, 'X').replace(/الجنس عند الولادة/g, 'X').replace(/الجنس(?=[،)"])/g, 'X');
-    expect(strip(all(PRIVACY_NOTICE))).toBe(strip(all(R2.PRIVACY_NOTICE)));
+    expect(strip(all(unfill(PRIVACY_NOTICE)))).toBe(strip(all(R2.PRIVACY_NOTICE))); // apart from the three final values
     const { declaration, ...form } = CONSENT_FORM;
     const { declaration: d2, removedDeclaration, ...form2 } = R2.CONSENT_FORM;
-    expect(strip(all(form))).toBe(strip(all(form2)));
+    expect(strip(all(unfill(form)))).toBe(strip(all(form2)));
     expect(declaration.filter((d) => d.num !== '3')).toEqual(d2);
     expect(declaration.find((d) => d.num === '3')).toEqual(removedDeclaration);
     const { residence, ...q2 } = R2.QUESTIONNAIRE;
@@ -67,10 +71,17 @@ describe('approved v1.0 text (transcription of the approved PDF, unmodified)', (
     expect(strip(all(QUESTIONNAIRE))).toBe(strip(all(q2)));
   });
 
-  it('keeps the placeholders exactly as printed in the approved PDF (nothing invented)', () => {
-    const text = all({ PRIVACY_NOTICE, CONSENT_FORM });
-    expect(text).toContain('effective [1 December 2026]');
-    expect(text).toContain('[ninety (90)] days');
+  it('carries the owner-approved final values in place of the PDF placeholders (EN and AR), nothing else', () => {
+    const text = all({ PRIVACY_NOTICE, CONSENT_FORM, QUESTIONNAIRE, PART_D });
+    expect(texts({ PRIVACY_NOTICE, CONSENT_FORM, QUESTIONNAIRE, PART_D }).join('\n')).not.toMatch(/\[[^\]]*\]|●/); // no brackets or "●" left
+    for (const v of FINAL_VALUES) for (const l of ['en', 'ar'] as const) expect(text).toContain(v.final[l]);
+    expect(PRIVACY_NOTICE.blocks.some((b) => 'text' in b && b.text?.en.includes('effective 1 December 2026.') && b.text.ar.includes('اعتباراً من 1 ديسمبر 2026م.'))).toBe(true);
+    expect(text).toContain('no later than ninety (90) days');
+    expect(text).toContain('موعد أقصاه تسعون (90) يوماً');
+    expect(PART_D.intro.en).toContain('Data Protection Officer at support@tracedmena.life.');
+    expect(PART_D.intro.ar).toContain('على support@tracedmena.life.');
+    // Undo the three fills: the text is the r2 draft's PDF wording again (proves no other change).
+    expect(all(unfill(PART_D))).toBe(all(R2.PART_D));
   });
 });
 
@@ -97,7 +108,7 @@ describe('production: approved v1.0 only, published by a Super Administrator', (
 
   it('publishes the exact build text with the owner-confirmed approval record, once, immutably, audited', async () => {
     const ref = withheldReference(new Date('2026-12-08T00:00:00Z'));
-    expect(ref).toBe('Legal approval confirmed by the owner; approval reference withheld by the owner as confidential (recorded 2026-12-08)');
+    expect(ref).toBe('Legal approval confirmed by the owner; approval reference withheld by the owner as confidential. Publication of v1.0 with its final values approved by the owner on 2026-12-08 (recorded 2026-12-08)');
     const plan = await planPackPublish(t.db, { publisherEmail: superAdmin.email, target: 'development', approvalReference: ref });
     expect(describePackPlan(plan).join('\n')).toContain('LBM-TRC-CON-001 v1.0');
     const { id } = await publishPack(t.db, plan);

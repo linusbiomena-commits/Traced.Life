@@ -1764,7 +1764,6 @@ export default {
   "dr.v.confirm": "Confirm the request.",
   "dr.adminTitle": "Data-rights requests",
   "dr.adminLead": "Part D requests. Withdrawals already took effect; review the other requests and reply within 30 days.",
-  "dr.placeholderNote": "The official privacy email in Part D is still a placeholder in the approved pack and has not been set.",
   "dr.filter": "Show",
   "dr.openOnly": "Open requests",
   "dr.all": "All requests",

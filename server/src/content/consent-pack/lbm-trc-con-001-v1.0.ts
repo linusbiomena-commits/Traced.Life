@@ -5,7 +5,9 @@
 // Owner instruction (8 Dec 2026): use the legally approved v1.0 wording in English and Arabic, unmodified; no
 // rewritten or additional consent wording. This file is the r1 transcription with every r1/r2 change reversed
 // (sex at birth restored at its four places, declaration item 3 restored, no residence section, no change
-// history). Bracketed placeholders are kept exactly as printed in the approved PDF. "If there is any difference,
+// history). The PDF's three bracketed placeholders carry the final values the owner approved on 8 Dec 2026 (effective
+// date 1 December 2026, retention ninety (90) days, privacy contact support@tracedmena.life; brackets and "●" removed,
+// English and Arabic); see FINAL_VALUES. No other wording differs from the PDF. "If there is any difference,
 // the Arabic text prevails" (pack, cover page). Arabic of the restored passages checked against page images
 // (pages 4, 6, 10, 11, 13).
 
@@ -21,7 +23,14 @@ export const PACK = {
   sourceFile: 'Traced_Customer_Consent_Pack_Privacy_Notice_Consent_Questionnaire_AR-EN_LBM-TRC-CON-001_v1.0.pdf',
 };
 
-/** v1.0 is the approved text itself: no changes. */
+/** The only difference from the PDF: its three placeholders filled with the owner-approved final values (8 Dec 2026). */
+export const FINAL_VALUES = [
+  { field: 'Part A effective date', pdf: { en: '[1 December 2026]', ar: '[1 ديسمبر 2026م]' }, final: { en: '1 December 2026', ar: '1 ديسمبر 2026م' } },
+  { field: 'Leftover sample destroyed no later than', pdf: { en: '[ninety (90)] days', ar: '[تسعون (90)] يوماً' }, final: { en: 'ninety (90) days', ar: 'تسعون (90) يوماً' } },
+  { field: 'Part D privacy contact email', pdf: { en: '[privacy email ●]', ar: '[البريد الخاص بالخصوصية ●]' }, final: { en: 'support@tracedmena.life', ar: 'support@tracedmena.life' } },
+] as const;
+
+/** v1.0 is the approved text itself: no wording changes (see FINAL_VALUES for the three filled placeholders). */
 export const CHANGE_HISTORY: { id: string; date: string; requestedBy: string; status: string; change: string }[] = [];
 
 const TM = '™';
@@ -117,8 +126,8 @@ export const PRIVACY_NOTICE: { title: T; blocks: Block[] } = {
       en: 'Your sample is used only to measure the 15 elements of the Traced test. No DNA or genetic testing is performed.',
       ar: 'لا تُستخدم عيّنتك إلا لقياس العناصر الخمسة عشر التي يشملها فحص “ترايسد”. ولا يُجرى أي فحص للحمض النووي أو أي فحص جيني.' } },
     { kind: 'para', num: '6.2', numAr: '6-2', text: {
-      en: 'If you choose Yes in Optional Choice O1, the leftover sample may be kept by the laboratory in de-identified form and used for quality, research and test improvement. If you choose No, the leftover sample is destroyed securely after the laboratory’s quality-control period, and no later than [ninety (90)] days after your report is issued.',
-      ar: 'إذا اخترت “نعم” في الخيار الاختياري (O1)، يجوز للمختبر الاحتفاظ بالعيّنة المتبقية بعد إزالة ما يدل على هويتك واستخدامها لأغراض الجودة والبحث وتحسين الفحص. وإذا اخترت “لا”، تُتلف العيّنة المتبقية بصورة آمنة بعد انتهاء فترة مراقبة الجودة في المختبر، وفي موعد أقصاه [تسعون (90)] يوماً من إصدار تقريرك.' } },
+      en: 'If you choose Yes in Optional Choice O1, the leftover sample may be kept by the laboratory in de-identified form and used for quality, research and test improvement. If you choose No, the leftover sample is destroyed securely after the laboratory’s quality-control period, and no later than ninety (90) days after your report is issued.',
+      ar: 'إذا اخترت “نعم” في الخيار الاختياري (O1)، يجوز للمختبر الاحتفاظ بالعيّنة المتبقية بعد إزالة ما يدل على هويتك واستخدامها لأغراض الجودة والبحث وتحسين الفحص. وإذا اخترت “لا”، تُتلف العيّنة المتبقية بصورة آمنة بعد انتهاء فترة مراقبة الجودة في المختبر، وفي موعد أقصاه تسعون (90) يوماً من إصدار تقريرك.' } },
 
     { kind: 'heading', text: { en: '7. How long we keep your information', ar: '7. مدة الاحتفاظ بمعلوماتك' } },
     { kind: 'table',
@@ -179,8 +188,8 @@ export const PRIVACY_NOTICE: { title: T; blocks: Block[] } = {
 
     { kind: 'heading', text: { en: '14. Changes to this notice', ar: '14. التعديلات على هذا الإشعار' } },
     { kind: 'para', text: {
-      en: 'This is version 1.0 of this notice, effective [1 December 2026]. If we change it in a way that affects you, we will tell you before the change applies. Previous versions are kept on file.',
-      ar: 'هذا هو الإصدار 1.0 من هذا الإشعار، ويسري اعتباراً من [1 ديسمبر 2026م]. وإذا عدّلناه بما يؤثر عليك، فسنُبلغك قبل سريان التعديل. ونحتفظ بالإصدارات السابقة.' } },
+      en: 'This is version 1.0 of this notice, effective 1 December 2026. If we change it in a way that affects you, we will tell you before the change applies. Previous versions are kept on file.',
+      ar: 'هذا هو الإصدار 1.0 من هذا الإشعار، ويسري اعتباراً من 1 ديسمبر 2026م. وإذا عدّلناه بما يؤثر عليك، فسنُبلغك قبل سريان التعديل. ونحتفظ بالإصدارات السابقة.' } },
   ],
 };
 
@@ -365,13 +374,13 @@ export const QUESTIONNAIRE = {
 
 // ---------------------------------------------------------------------------------------------
 // PART D — WITHDRAWAL OF CONSENT AND DATA RIGHTS REQUEST FORM (pack page 15).
-// The placeholder "[privacy email ●]" is kept exactly as in the source (owner decision M2-5: not invented).
+// The PDF's "[privacy email ●]" placeholder carries the owner-approved contact support@tracedmena.life (8 Dec 2026).
 // ---------------------------------------------------------------------------------------------
 export const PART_D = {
   title: { en: 'Part D — Withdrawal of consent and data rights request form', ar: 'الجزء (د) — نموذج سحب الموافقة وطلب الحقوق المتعلقة بالبيانات' },
   intro: {
-    en: 'Use this form to withdraw a consent or to exercise a right under the Personal Data Protection Law. Hand it to any Wareed branch, or send it to our Data Protection Officer at [privacy email ●]. We will reply within thirty (30) days.',
-    ar: 'استخدم هذا النموذج لسحب موافقة أو لممارسة حق من حقوقك بموجب نظام حماية البيانات الشخصية. سلّمه في أي فرع من فروع وريد، أو أرسله إلى مسؤول حماية البيانات لدينا على [البريد الخاص بالخصوصية ●]. وسنرد خلال ثلاثين (30) يوماً.',
+    en: 'Use this form to withdraw a consent or to exercise a right under the Personal Data Protection Law. Hand it to any Wareed branch, or send it to our Data Protection Officer at support@tracedmena.life. We will reply within thirty (30) days.',
+    ar: 'استخدم هذا النموذج لسحب موافقة أو لممارسة حق من حقوقك بموجب نظام حماية البيانات الشخصية. سلّمه في أي فرع من فروع وريد، أو أرسله إلى مسؤول حماية البيانات لدينا على support@tracedmena.life. وسنرد خلال ثلاثين (30) يوماً.',
   },
   fields: {
     fullName: { en: 'Full name', ar: 'الاسم الكامل' },

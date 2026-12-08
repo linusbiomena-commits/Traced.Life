@@ -47,6 +47,6 @@ export default async function render({ app }) {
       detail.scrollIntoView({ block: 'start' });
     } catch (err) { mount(detail, alertBox('error', errorMessage(err))); }
   }
-  mount(app, adminPage(t('dr.adminTitle'), t('dr.adminLead'), alertBox('info', null, t('dr.placeholderNote')), h('div', { class: 'p-actions' }, openOnly), card(null, list), detail));
+  mount(app, adminPage(t('dr.adminTitle'), t('dr.adminLead'), h('div', { class: 'p-actions' }, openOnly), card(null, list), detail));
   await load();
 }
