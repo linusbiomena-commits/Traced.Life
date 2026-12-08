@@ -10,6 +10,7 @@ import { audit } from '../audit/audit.service.ts';
 import { requireStepUp } from '../auth/step-up.ts';
 import { currentInstructions } from '../collection/instructions.ts';
 import { currentConsentDocuments } from '../consents/consents.service.ts';
+import { CUSTOMER_PARTNERS } from '../registrations/registrations.repo.ts';
 import { packReadiness } from '../consents/pack.ts';
 import { reasonField } from '../admin/common.ts';
 
@@ -49,7 +50,11 @@ export async function registrationReadiness(deps: Deps) {
   // Consent pack mode (always in production since 8 Dec 2026): the approved pack v1.0 must be published.
   const pack = config.consentPack ? await packReadiness(db, config) : null;
   const consentReady = pack ? pack.ready : (typesFor('en').length === CONSENT_TYPES.length && typesFor('ar').length === CONSENT_TYPES.length);
-  const branches = Number((await db.query<{ n: string }>('SELECT count(*) AS n FROM collection_branches WHERE active')).rows[0]!.n);
+  // Same rule as the customer branch list (listCustomerBranches): active branches of an active customer partner
+  // (Wareed) authorised for TRACED collection or drop-off. Imported directory rows stay inactive until activated.
+  const branches = Number((await db.query<{ n: string }>(
+    `SELECT count(*) AS n FROM collection_branches b JOIN partners p ON p.id = b.partner_id
+      WHERE b.active AND p.active AND p.code = ANY($1::text[]) AND (b.traced_collection OR b.traced_dropoff)`, [[...CUSTOMER_PARTNERS]])).rows[0]!.n);
   const instructions = await currentInstructions(db, config);
   // Approved-only counts, whatever this environment accepts (what production will need).
   const approved = await db.query<{ locale: 'en' | 'ar'; n: number }>(

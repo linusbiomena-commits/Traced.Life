@@ -249,7 +249,7 @@ export default async function render({ app, session }) {
 
   // Built once and kept across redraws (they load and save on their own).
   const progressCardEl = progressCard(r.id);
-  const questionnaireCardEl = pack ? questionnaireCard(r.id, pack, { gender: r.patient.gender, birthText: formatDate(String(r.patient.dateOfBirth).slice(0, 7)), method: r.collectionMethod ?? null }) : null;
+  const questionnaireCardEl = pack ? questionnaireCard(r.id, pack, { gender: r.patient.gender, birthText: formatDate(pack.questionnaire.residence ? String(r.patient.dateOfBirth).slice(0, 7) : String(r.patient.dateOfBirth)), /* v1.0: day / month / year; r2 draft: month and year */ method: r.collectionMethod ?? null }) : null;
   const consentCardEl = pack ? await consentCard(r.id, pack) : null;
   draw(r);
   if (created) focusTitle();
