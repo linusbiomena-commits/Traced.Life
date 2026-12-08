@@ -116,7 +116,9 @@ describe('production: approved v1.0 only, published by a Super Administrator', (
       'SELECT status, approval_reference, approved_by, published_by, approved_at, content_sha256 FROM consent_pack_versions WHERE id = $1', [id])).rows[0]!;
     expect(row).toMatchObject({ status: 'approved', approval_reference: ref, approved_by: superAdmin.userId, published_by: superAdmin.userId });
     expect(row.content_sha256.toString('hex')).toBe(packContentSha256(packSource('v1.0')));
-    expect((await t.db.query(`SELECT 1 FROM audit_logs WHERE action = 'consent_pack.published' AND target_id = $1`, [id])).rowCount).toBe(1);
+    const ev = (await t.db.query<{ metadata: Record<string, unknown> }>(`SELECT metadata FROM audit_logs WHERE action = 'consent_pack.published' AND target_id = $1`, [id])).rows;
+    expect(ev).toHaveLength(1);
+    expect(ev[0]!.metadata).toMatchObject({ publisherMfaEnrolled: false, finalValues: expect.any(Array) }); // owner decision: two-step not required, but recorded
     await expect(planPackPublish(t.db, { publisherEmail: superAdmin.email, target: 'development', approvalReference: ref })).rejects.toThrow(/already stored/);
     await expect(t.db.query(`UPDATE consent_pack_versions SET approval_reference = 'changed' WHERE id = $1`, [id])).rejects.toThrow(/immutable/);
     const r = await registrationReadiness(prodDeps);

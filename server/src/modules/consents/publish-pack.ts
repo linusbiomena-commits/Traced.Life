@@ -42,7 +42,8 @@ export async function planPackPublish(db: Queryable, opts: { publisherEmail: str
   else {
     if (u.status !== 'active') problems.push('the publisher account is not active');
     if (!u.can) problems.push('the publisher is not authorised to publish consent documents (needs consent.manage: super administrator)');
-    if (opts.target === 'production' && !u.mfa) problems.push('in production the publisher must have two-step verification enrolled');
+    // Owner decision (8 Dec 2026): publication does not require the publisher's two-step verification (optional for
+    // every role since migration 0028). Whether it was enrolled is shown in the plan and recorded in the audit entry.
   }
 
   const sha = packContentSha256(src);
@@ -73,7 +74,7 @@ export async function publishPack(pool: pg.Pool, plan: PackPlan): Promise<{ id: 
     await audit(tx, {
       action: 'consent_pack.published', outcome: 'success', actorUserId: plan.publisher.id, actorRole: 'super_admin',
       targetType: 'consent_pack_version', targetId: row.id, userAgent: 'publish-consent-pack-cli',
-      metadata: { reference: plan.reference, version: plan.version, sourceSha256: plan.sourceSha256, contentSha256: plan.contentSha256, approvalReference: plan.approvalReference, target: plan.target,
+      metadata: { reference: plan.reference, version: plan.version, sourceSha256: plan.sourceSha256, contentSha256: plan.contentSha256, approvalReference: plan.approvalReference, target: plan.target, publisherMfaEnrolled: plan.publisher.mfa,
                   finalValues: FINAL_VALUES.map((v) => ({ field: v.field, pdf: v.pdf.en, final: v.final.en })) },
     });
     return { id: row.id, approvedAt: row.approved_at.toISOString() };
@@ -82,7 +83,7 @@ export async function publishPack(pool: pg.Pool, plan: PackPlan): Promise<{ id: 
 
 export function describePackPlan(p: PackPlan): string[] {
   return [
-    `Target: ${p.target} (database ${p.database}); publisher account ${p.publisher.id}${p.publisher.mfa ? ' (MFA enrolled)' : ''}`,
+    `Target: ${p.target} (database ${p.database}); publisher account ${p.publisher.id} (two-step verification ${p.publisher.mfa ? 'enrolled' : 'not enrolled'})`,
     `  ${p.reference} v${p.version} (source PDF v${p.sourceVersion}, sha256 ${p.sourceSha256})`,
     `  stored text sha256 ${p.contentSha256}; status approved; approval reference "${p.approvalReference}"`,
   ];

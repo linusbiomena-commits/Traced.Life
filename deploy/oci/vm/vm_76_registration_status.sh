@@ -18,7 +18,15 @@ pg "select status, locale, count(distinct doc_type) from consent_documents where
 echo "   approved types per language (production needs 4 EN + 4 AR): EN $(pg "select count(distinct doc_type) from consent_documents where status = 'approved' and locale = 'en' and effective_from <= now()"), AR $(pg "select count(distinct doc_type) from consent_documents where status = 'approved' and locale = 'ar' and effective_from <= now()")"
 echo "== consent pack revisions (reference | version | status | approved UTC | approval reference) — production needs LBM-TRC-CON-001 1.0 approved:"
 pg "select reference, version, status, coalesce(to_char(approved_at, 'YYYY-MM-DD HH24:MI'), '-'), coalesce(approval_reference, '-') from consent_pack_versions order by created_at" 2>/dev/null | sed 's/^/  /'
-echo "== active collection branches: $(pg "select count(*) from collection_branches where active")"
+echo "== active collection branches (any partner): $(pg "select count(*) from collection_branches where active")"
+echo "== customer-selectable branches (readiness rule: active WAREED branch of an active partner, TRACED collection or drop-off): $(pg "select count(*) from collection_branches b join partners p on p.id = b.partner_id where b.active and p.active and p.code = 'WAREED' and (b.traced_collection or b.traced_dropoff)")"
+echo "   WAREED partner active: $(pg "select coalesce(string_agg(active::text, ','), 'missing') from partners where code = 'WAREED'"); WAREED branches total / active / authorised (any service): $(pg "select count(*) || ' / ' || count(*) filter (where b.active) || ' / ' || count(*) filter (where b.traced_collection or b.traced_dropoff or b.traced_home) from collection_branches b join partners p on p.id = b.partner_id where p.code = 'WAREED'")"
+echo "   active or authorised WAREED branches (code | name | active | collection | drop-off | home | city):"
+pg "select b.code, b.name_en, b.active, b.traced_collection, b.traced_dropoff, b.traced_home, b.city_en from collection_branches b join partners p on p.id = b.partner_id where p.code = 'WAREED' and (b.active or b.traced_collection or b.traced_dropoff or b.traced_home) order by b.code limit 30" | sed 's/^/     /'
+echo "   branch audit (UTC | action | outcome | role | branch code), last 10:"
+pg "select to_char(occurred_at, 'YYYY-MM-DD HH24:MI'), action, outcome, coalesce(actor_role, '-'), coalesce(metadata->>'code', target_id, '-') from audit_logs where action like 'branch.%' and action <> 'branch.exported' order by occurred_at desc limit 10" | sed 's/^/     /'
+echo "== consent pack publication audit: $(pg "select coalesce(string_agg(to_char(occurred_at, 'YYYY-MM-DD HH24:MI') || ' ' || outcome || ' ' || coalesce(actor_role, '-'), '; '), 'none') from audit_logs where action = 'consent_pack.published'")"
+echo "== consent pack acceptances recorded: $(pg "select count(*) from order_consents" 2>/dev/null || echo '?')"
 echo "== approved collection instructions: $(pg "select count(*) from collection_instructions where status = 'approved'" 2>/dev/null || echo '?')"
 echo "== registrations in production: $(pg "select count(*) from registrations")"
 exit 0
