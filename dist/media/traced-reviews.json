@@ -1,0 +1,356 @@
+{
+ "source": "https://api.okendo.io/v1/stores/beecadf7-d654-4bf2-ba4d-a67ae892f745/products/shopify-8193233551434/reviews?limit=5&orderBy=has_media%20desc",
+ "copiedAt": "2026-12-08",
+ "reviews": [
+  {
+   "reviewId": "50536767-4f2a-4f1d-87ed-6d7e888c7557",
+   "rating": 5,
+   "title": "Outstanding! ",
+   "body": "Love the graphics! Love the product! Easy to use and understand results from someone without a science background. I was very excited after receiving the results and saw it was to the date and I could look back and trace what I might have eaten or what products I may have used containing the elements found. Highly recommend for anyone! One amazing step in taking control of your health and environment. Will be sharing with my nurse practitioner. ",
+   "dateCreated": "2026-10-03T22:42:41.031Z",
+   "isRecommended": true,
+   "helpfulCount": 0,
+   "unhelpfulCount": 0,
+   "reviewer": {
+    "displayName": "Julie K.",
+    "isVerified": true
+   }
+  },
+  {
+   "reviewId": "d2358ee8-e8de-4d35-9cfd-9beb83526675",
+   "rating": 5,
+   "title": "Proper biohacking tool",
+   "body": "Great for tracking your nutrient supplement intake. I saw a clear spike in zinc and magnesium around the time I started taking them! Toxic elements are all low which is great. Highly recommend! ",
+   "dateCreated": "2026-09-22T17:31:15.855Z",
+   "isRecommended": true,
+   "helpfulCount": 1,
+   "unhelpfulCount": 0,
+   "reviewer": {
+    "displayName": "Johnathan",
+    "isVerified": false
+   }
+  },
+  {
+   "reviewId": "2bd164c2-a4f8-43d3-90d9-34892c3bb3a6",
+   "rating": 5,
+   "title": "Very insightful test! Retesting  in 3 months.",
+   "body": "I found Traced really insightful and the report was surprisingly easy to understand. I especially liked the summary highlighting the areas I should pay attention to.\n\nOne of the most interesting findings was my zinc. I take immunity gummies before and during travel, and I could actually see a spike in my zinc levels around those times. It made me realize I may have been over-supplementing without knowing it.\n\nI also noticed my arsenic levels went up around a visit with my family, where we tend to eat a lot of rice. They wash their rice, but apparently that may not be enough, so it gave me something to look into and made me think about varying my diet more.\n\nMy fiancé and I also sent in our samples together, which made the experience even more interesting. We were able to compare our results and see how our exposures differed, especially during periods when we were apart and had different routines and environments.\n\nOverall, the test gave me some really useful insights into everyday habits I probably wouldn't have thought twice about otherwise. I’m planning to retest in a couple of months to see whether the changes I make have an impact on the exposures that were elevated.",
+   "dateCreated": "2026-10-22T14:35:44.650Z",
+   "isRecommended": true,
+   "helpfulCount": 0,
+   "unhelpfulCount": 0,
+   "reviewer": {
+    "displayName": "Gabrielle",
+    "isVerified": true
+   }
+  },
+  {
+   "reviewId": "beacc897-2661-4e7b-abf2-85f540d90678",
+   "rating": 5,
+   "title": "Peace of Mind About What I’m Exposed To",
+   "body": "I work in the trades and am constantly around dust and other things in the air. I was curious what I might be exposed to and how it could be affecting my health. The Traced test was super easy to do and gave me some really interesting insight.",
+   "dateCreated": "2026-09-23T14:08:17.237Z",
+   "isRecommended": true,
+   "helpfulCount": 0,
+   "unhelpfulCount": 0,
+   "reviewer": {
+    "displayName": "Salvatore",
+    "isVerified": false
+   }
+  },
+  {
+   "reviewId": "b98e618c-3615-40f8-8482-b6677f87a02b",
+   "rating": 5,
+   "title": "Great Insight!",
+   "body": "This test helped me identify some things that needed to be addressed in our household. Great info! Highly recommended!",
+   "dateCreated": "2026-09-22T18:31:00.677Z",
+   "isRecommended": true,
+   "helpfulCount": 0,
+   "unhelpfulCount": 0,
+   "reviewer": {
+    "displayName": "Charles",
+    "isVerified": false
+   }
+  },
+  {
+   "reviewId": "e2a68744-6fa0-4040-8332-92c2860045a9",
+   "rating": 5,
+   "title": "I didn't know you could get all of this out of hair",
+   "body": "There's really a lot in this test. The time patterns are really interesting to look at and to investigate what caused the spikes and dips! I'm happy with my traced score!",
+   "dateCreated": "2026-09-14T00:00:00.000Z",
+   "isRecommended": true,
+   "helpfulCount": 0,
+   "unhelpfulCount": 0,
+   "reviewer": {
+    "displayName": "Cloe",
+    "isVerified": true
+   }
+  },
+  {
+   "reviewId": "76cd3629-fd95-4da7-91c4-7ff5ae016032",
+   "rating": 5,
+   "title": "Environment report",
+   "body": "The report is very detailed, digestible, and easy to understand. Though a little long to get through. Results arrived in about two weeks.",
+   "dateCreated": "2026-09-14T00:00:00.000Z",
+   "isRecommended": true,
+   "helpfulCount": 0,
+   "unhelpfulCount": 0,
+   "reviewer": {
+    "displayName": "Anonymous",
+    "isVerified": true
+   }
+  },
+  {
+   "reviewId": "cb9e41b2-90ad-4d47-8abc-8c8b3fcfae6f",
+   "rating": 5,
+   "title": "Overall positive experience",
+   "body": "Easy process, nothing to it. Just clip some hair and send back. I got an overall score of 7.58, so there's definitely some room for improvement. I wish the guidance was a little more specific. It provides general information which is great, but it doesn't seem very custom to my situation (no one is smoking in our house, so that's not the source of high cadmium). Howvever, I would recommend, it is very useful and interesting to see the timeline",
+   "dateCreated": "2026-09-14T00:00:00.000Z",
+   "isRecommended": true,
+   "helpfulCount": 0,
+   "unhelpfulCount": 0,
+   "reviewer": {
+    "displayName": "Anonymous",
+    "isVerified": true
+   }
+  },
+  {
+   "reviewId": "33073d64-cc0a-4331-bfb3-b9225b7b76a6",
+   "rating": 5,
+   "title": "Traced environment test",
+   "body": "If you have very long hair, it's not easy to fit into this small tube. I was able to at the end. Results came back high for strontium and cadmium, which is concerning. Will retest in 3 months as advised.",
+   "dateCreated": "2026-09-14T00:00:00.000Z",
+   "isRecommended": true,
+   "helpfulCount": 0,
+   "unhelpfulCount": 0,
+   "reviewer": {
+    "displayName": "Deborah",
+    "isVerified": true
+   }
+  },
+  {
+   "reviewId": "4c174293-121d-4d5f-a1ed-75e44b537aac",
+   "rating": 5,
+   "title": "Lead",
+   "body": "This test helped me identify possible lead sources in my home. We installed a water filtration sysmtem to reduce lead. Will test again to see if it works.",
+   "dateCreated": "2026-09-14T00:00:00.000Z",
+   "isRecommended": true,
+   "helpfulCount": 0,
+   "unhelpfulCount": 0,
+   "reviewer": {
+    "displayName": "Leah",
+    "isVerified": true
+   }
+  },
+  {
+   "reviewId": "e9c59c3e-5895-4ca7-bb33-a57cafec632f",
+   "rating": 5,
+   "title": "lead in old pain or walls",
+   "body": "I live in an old house so wanted to see whats in the walls. Lead is very dangerous",
+   "dateCreated": "2026-09-14T00:00:00.000Z",
+   "isRecommended": true,
+   "helpfulCount": 0,
+   "unhelpfulCount": 0,
+   "reviewer": {
+    "displayName": "Roman",
+    "isVerified": true
+   }
+  },
+  {
+   "reviewId": "95e43040-4d87-4c9b-938e-d1453aa5b6ab",
+   "rating": 5,
+   "title": "I recommend this to people who live next to a highway or a factoty",
+   "body": "Good tool to test exposures",
+   "dateCreated": "2026-09-14T00:00:00.000Z",
+   "isRecommended": true,
+   "helpfulCount": 0,
+   "unhelpfulCount": 0,
+   "reviewer": {
+    "displayName": "Anonymous",
+    "isVerified": true
+   }
+  },
+  {
+   "reviewId": "12cce1be-02dc-4654-8109-54e58026a1df",
+   "rating": 5,
+   "title": "Good test!",
+   "body": "Good test!",
+   "dateCreated": "2026-09-13T00:00:00.000Z",
+   "isRecommended": true,
+   "helpfulCount": 0,
+   "unhelpfulCount": 0,
+   "reviewer": {
+    "displayName": "Alex",
+    "isVerified": true
+   }
+  },
+  {
+   "reviewId": "df37cead-2a07-4207-8b2c-c27e7fe45cac",
+   "rating": 5,
+   "title": "plenty of information to dive into in the report. 5 stars!",
+   "body": "High quality report!",
+   "dateCreated": "2026-09-12T00:00:00.000Z",
+   "isRecommended": true,
+   "helpfulCount": 0,
+   "unhelpfulCount": 0,
+   "reviewer": {
+    "displayName": "Anonymous",
+    "isVerified": true
+   }
+  },
+  {
+   "reviewId": "0ef5d2c2-33a6-428a-8548-ff7ac376f64b",
+   "rating": 5,
+   "title": "Seeing the timeline is very helpful",
+   "body": "It was great to see no high toxic metals on my report! Low in zinc, but the report says no deficiency. It trended higher toward the end of the month, so hopefully that's a good sign!",
+   "dateCreated": "2026-09-12T00:00:00.000Z",
+   "isRecommended": true,
+   "helpfulCount": 0,
+   "unhelpfulCount": 0,
+   "reviewer": {
+    "displayName": "Gina R.",
+    "isVerified": true
+   }
+  },
+  {
+   "reviewId": "2d58562c-2c78-48bd-bb32-d5cc3ab90f05",
+   "rating": 5,
+   "title": "Good for heavy metals",
+   "body": "I wanted to know if my kids are exposed to heavy metals. This helped me. I wish they had the same test for PFAS and microplastics.",
+   "dateCreated": "2026-09-12T00:00:00.000Z",
+   "isRecommended": true,
+   "helpfulCount": 0,
+   "unhelpfulCount": 0,
+   "reviewer": {
+    "displayName": "Anonymous",
+    "isVerified": true
+   }
+  },
+  {
+   "reviewId": "59b79607-d5ab-411e-aa44-cb6ae9846f31",
+   "rating": 5,
+   "title": "Easy to collect hair",
+   "body": "Overall I liked the report. Has a lot of information in it. Almost too much :) collecting the hair is fairly easy.",
+   "dateCreated": "2026-09-11T00:00:00.000Z",
+   "isRecommended": true,
+   "helpfulCount": 0,
+   "unhelpfulCount": 0,
+   "reviewer": {
+    "displayName": "JJ",
+    "isVerified": true
+   }
+  },
+  {
+   "reviewId": "1dc1ad10-5a18-4ead-9168-6ee71759bf0e",
+   "rating": 5,
+   "title": "Very informative and important test!",
+   "body": "Traced was very informative! The results reflected our efforts to reduce exposure to environmental toxic exposure as much as possible. It also pointed us to potential sources of exposure to look for based on the hair analysis, and gave us ideas for how to lower our toxic exposures.",
+   "dateCreated": "2026-09-10T00:00:00.000Z",
+   "isRecommended": true,
+   "helpfulCount": 0,
+   "unhelpfulCount": 0,
+   "reviewer": {
+    "displayName": "Maayan",
+    "isVerified": true
+   }
+  },
+  {
+   "reviewId": "b882921a-728d-42dd-b7c6-6efbbd842094",
+   "rating": 5,
+   "title": "Helpful Insights Into My Environmental Exposure",
+   "body": "I had a great experience with Traced. Most of my results showed low exposure levels, although one metal was slightly higher than the others. What I found most useful was that the results came with recommendations that helped me understand where that exposure might come from and what I can do to reduce it in the future. It was reassuring to have the information and practical guidance. I would definitely recommend Traced to anyone interested in better understanding their everyday environmental exposure.",
+   "dateCreated": "2026-09-07T00:00:00.000Z",
+   "isRecommended": true,
+   "helpfulCount": 0,
+   "unhelpfulCount": 0,
+   "reviewer": {
+    "displayName": "Leo",
+    "isVerified": true
+   }
+  },
+  {
+   "reviewId": "ef1d5e99-ab76-4c81-bd10-1ae458d5a53e",
+   "rating": 5,
+   "title": "Traced results",
+   "body": "I love the report! Very detailed and concise!",
+   "dateCreated": "2026-09-05T00:00:00.000Z",
+   "isRecommended": true,
+   "helpfulCount": 0,
+   "unhelpfulCount": 0,
+   "reviewer": {
+    "displayName": "Charles M.",
+    "isVerified": true
+   }
+  },
+  {
+   "reviewId": "79bbc87a-59c1-4be2-9e9e-47d34b60b6f6",
+   "rating": 5,
+   "title": "Great test",
+   "body": "Great",
+   "dateCreated": "2026-09-03T00:00:00.000Z",
+   "isRecommended": true,
+   "helpfulCount": 0,
+   "unhelpfulCount": 0,
+   "reviewer": {
+    "displayName": "David M.",
+    "isVerified": true
+   }
+  },
+  {
+   "reviewId": "6fe8ff5d-9954-4638-95f5-42573f3d99ae",
+   "rating": 5,
+   "title": "Great results and pretty fast!",
+   "body": "My result was boring and reassuring that I live a healthy lifestyle",
+   "dateCreated": "2026-09-03T00:00:00.000Z",
+   "isRecommended": true,
+   "helpfulCount": 0,
+   "unhelpfulCount": 0,
+   "reviewer": {
+    "displayName": "Dror",
+    "isVerified": true
+   }
+  },
+  {
+   "reviewId": "912fda06-de81-4b87-8693-a3058ecc8af2",
+   "rating": 5,
+   "title": "Exposure report",
+   "body": "I have been waiting for something like this for a while. We live in an industrial area, and I have always been concerned about what is in the air around us. After the latest wildfires in Canada, which also affected our area, I searched for a way to test our exposure and found this test. I tested myself and both of my children. It was concerning to see consistently elevated levels of nickel and zinc during the wildfire events, but the results gave us the information we needed to better protect ourselves. There is a lot of useful information in the report, and I found most of the recommendations very helpful.",
+   "dateCreated": "2026-09-03T00:00:00.000Z",
+   "isRecommended": true,
+   "helpfulCount": 0,
+   "unhelpfulCount": 0,
+   "reviewer": {
+    "displayName": "Rachel S.",
+    "isVerified": true
+   }
+  },
+  {
+   "reviewId": "77cf9c86-a7e6-44c8-b2bc-67983f5ace10",
+   "rating": 5,
+   "title": "Super useful information",
+   "body": "I've suffered from fatigue and lethargy for over a year. Results from Superpower indicated good overall health with all blood markers in the normal range. Nothing explained what I've been experiencing. Traced results showed elevated exposures to two toxic elements. One of the elements was not part of the Superpower panel, and the other was \"normal\" - with Traced, the 30-day report clearly showed elevated exposures for both. I can finally begin to address the potential/likely source of my chronic exhaustion. Nothing else shows a timeline like this. Thank you.",
+   "dateCreated": "2026-09-01T00:00:00.000Z",
+   "isRecommended": true,
+   "helpfulCount": 0,
+   "unhelpfulCount": 0,
+   "reviewer": {
+    "displayName": "Nunya B.",
+    "isVerified": true
+   }
+  },
+  {
+   "reviewId": "0d7af4ab-5258-498f-ba14-2f3db68053ff",
+   "rating": 5,
+   "title": "Very insightful!",
+   "body": "Used this test for my daughter. It was very helpful in identifying and pinpointing toxic exposures. We were able to connect those exposures to her diet.",
+   "dateCreated": "2026-07-07T00:00:00.000Z",
+   "isRecommended": true,
+   "helpfulCount": 0,
+   "unhelpfulCount": 0,
+   "reviewer": {
+    "displayName": "Avi S.",
+    "isVerified": true
+   }
+  }
+ ]
+}

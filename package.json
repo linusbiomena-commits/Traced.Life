@@ -19,7 +19,7 @@
     "test:watch": "vitest",
     "seed:dev": "node --env-file-if-exists=.env --import tsx server/src/cli/seed-dev.ts",
     "build:portal": "node scripts/build-portal-pages.mjs && node scripts/patch-traced-account-links.mjs",
-    "check:portal": "node scripts/build-portal-pages.mjs --check && node scripts/patch-traced-account-links.mjs --check && node scripts/patch-traced-brand.mjs --check && node scripts/patch-privacy-status.mjs --check && tsx scripts/publish-privacy-notice.mts --check && node scripts/patch-public-update-2026-12.mjs --check && node scripts/patch-terms-2026-12.mjs --check && node scripts/localize-external-images.mjs --check",
+    "check:portal": "node scripts/build-portal-pages.mjs --check && node scripts/patch-traced-account-links.mjs --check && node scripts/patch-traced-brand.mjs --check && node scripts/patch-privacy-status.mjs --check && tsx scripts/publish-privacy-notice.mts --check && node scripts/patch-public-update-2026-12.mjs --check && node scripts/patch-terms-2026-12.mjs --check && node scripts/localize-external-images.mjs --check && node scripts/snapshot-reviews.mjs --check && node scripts/remove-legacy-store.mjs --check",
     "test:e2e": "playwright test",
     "backfill:phase3": "node --env-file-if-exists=.env --import tsx server/src/cli/backfill-phase3.ts",
     "dev:test-accounts": "node --env-file-if-exists=.env --import tsx server/src/cli/dev-test-accounts.ts",

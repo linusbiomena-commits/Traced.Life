@@ -1,9 +1,9 @@
 // Makes the Okendo reviews "Show More" button work on the static Traced product pages.
-// Each click reveals 5 more reviews, loaded live from the Okendo API (including reviews
-// newer than the copied page). Once every review is showing, the button becomes
+// Each click reveals 5 more reviews from /media/traced-reviews.json, a copy of the store's published reviews
+// (scripts/snapshot-reviews.mjs). Visitors' browsers never contact Okendo (owner, 8 Dec 2026). Once every review is showing, the button becomes
 // "View Less", which collapses back to the reviews the page started with.
 (function () {
-  var API = 'https://api.okendo.io/v1';
+  var SNAPSHOT = '/media/traced-reviews.json';
   var STEP = 5;
 
   function init() {
@@ -16,7 +16,7 @@
     var data;
     try { data = JSON.parse(dataEl.textContent); } catch (e) { return; }
     // Start from the first page (drop the saved cursor) so reviews posted after the copy was made are included.
-    var nextUrl = data.reviewsNextUrl ? data.reviewsNextUrl.replace(/&lastEvaluated=[^&]*/, '') : null;
+    var nextUrl = data.reviewsNextUrl ? SNAPSHOT : null;
     var shown = {};
     (data.reviews || []).forEach(function (r) { shown[r.reviewId] = true; });
     var queue = [];   // fetched, not yet on the page
@@ -62,7 +62,7 @@
             shown[r.reviewId] = true;
             queue.push(r);
           });
-          nextUrl = page.nextUrl ? (/^https?:/.test(page.nextUrl) ? page.nextUrl : API + page.nextUrl) : null;
+          nextUrl = null; // the snapshot is a single page
         });
     }
 

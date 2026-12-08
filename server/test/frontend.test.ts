@@ -293,3 +293,54 @@ describe('country and language URL structure', () => {
     }
   });
 });
+
+describe('independent hosting, no US-store code or trackers (owner, 8 Dec 2026)', () => {
+  const pages = files(path.join(ROOT, 'dist'), '.html')
+    .map((f) => path.relative(ROOT, f).replace(/\\/g, '/'))
+    .filter((f) => !/^dist\/(portal|media)\//.test(f));
+  // Every URL a page makes the browser load: src/href (scripts, styles, icons, preloads), srcset, poster, CSS url().
+  const LOADED = /<(?:script|link|img|source|video|audio|iframe|embed|object)\b[^>]*?\b(?:src|href|poster|data)=["']((?:https?:)?\/\/[^"']+)|\bsrcset=["']([^"']*\/\/[^"']+)|url\(\s*["']?((?:https?:)?\/\/[^"')]+)/gi;
+  const NOT_LOADED = /<link\b[^>]*\brel=["'](?:canonical|alternate)["']/i;
+
+  it('the cleanup and image checks pass (idempotent: a re-run changes nothing)', () => {
+    for (const s of ['remove-legacy-store.mjs', 'localize-external-images.mjs', 'snapshot-reviews.mjs']) {
+      execFileSync(process.execPath, [path.join(ROOT, 'scripts', s), '--check'], { cwd: ROOT, stdio: 'pipe' });
+    }
+  });
+
+  it('no page loads anything from another site on page load (only same-origin and tracedmena.life)', () => {
+    const external: string[] = [];
+    for (const f of pages) {
+      const s = readFileSync(path.join(ROOT, f), 'utf8');
+      for (const m of s.matchAll(LOADED)) {
+        const tag = s.slice(s.lastIndexOf('<', m.index), s.indexOf('>', m.index) + 1);
+        if (NOT_LOADED.test(tag) || /^<a\b/i.test(tag)) continue;
+        for (const u of (m[1] ?? m[3] ?? m[2] ?? '').split(',').map((x) => x.trim().split(/\s+/)[0] ?? '').filter((x) => /\/\//.test(x))) {
+          const host = new URL(u.startsWith('//') ? `https:${u}` : u).hostname;
+          if (!/(^|\.)tracedmena\.life$/.test(host)) external.push(`${f}: ${u}`);
+        }
+      }
+    }
+    expect(external).toEqual([]);
+  });
+
+  it('the YouTube video is click-to-play from youtube-nocookie.com with a local thumbnail', () => {
+    const p = 'dist/sa/en/blogs/guides/spotlight-on-america-goes-inside-the-traced-lab/index.html';
+    for (const f of [p, p.replace('/sa/en/', '/sa/ar/')]) {
+      const s = readFileSync(path.join(ROOT, f), 'utf8');
+      expect(s).toMatch(/class="traced-yt" data-yt-id="SmSiFu1V3ts"/);
+      expect(s).toContain('/media/youtube-SmSiFu1V3ts.jpg');
+      expect(s).toContain('<script src="/youtube-embed.js" defer></script>');
+    }
+    expect(readFileSync(path.join(ROOT, 'dist/youtube-embed.js'), 'utf8')).toContain('https://www.youtube-nocookie.com/embed/');
+  });
+
+  it('reviews come from the local snapshot, never live from Okendo', () => {
+    const js = readFileSync(path.join(ROOT, 'dist/traced-reviews.js'), 'utf8');
+    expect(js).not.toMatch(/okendo\.io/);
+    expect(js).toContain("'/media/traced-reviews.json'");
+    const snap = JSON.parse(readFileSync(path.join(ROOT, 'dist/media/traced-reviews.json'), 'utf8'));
+    expect(snap.reviews.length).toBeGreaterThan(0);
+    for (const r of snap.reviews) expect(Object.keys(r).sort()).toEqual(['body', 'dateCreated', 'helpfulCount', 'isRecommended', 'rating', 'reviewId', 'reviewer', 'title', 'unhelpfulCount']);
+  });
+});

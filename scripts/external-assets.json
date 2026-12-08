@@ -1,0 +1,22 @@
+{
+  "https://cdn-static.okendo.io/reviews-widget-plus-css-bundles/0-98-0/reviews-widget.e9fc3ba6212332c757f0c4b488a032e8.css": {
+    "file": "okendo-reviews-widget-0-98-0.css"
+  },
+  "https://cdn-static.okendo.io/reviews-widget-plus/fonts/oke-widget-icons.ttf": {
+    "file": "oke-widget-icons.ttf"
+  },
+  "https://cdn-static.okendo.io/reviews-widget-plus/fonts/oke-widget-icons.woff": {
+    "file": "oke-widget-icons.woff"
+  },
+  "https://cdn-static.okendo.io/reviews-widget-plus/img/oke-widget-icons.bc0d6b0a.svg": {
+    "file": "oke-widget-icons.bc0d6b0a.svg",
+    "sha256": "d2699d379fde7536805df3d6fce59f1000cd47f27f498ab8024662c6ea43a9dd",
+    "bytes": 4064
+  },
+  "https://i.ytimg.com/vi/SmSiFu1V3ts/hqdefault.jpg": {
+    "file": "youtube-SmSiFu1V3ts.jpg"
+  },
+  "https://traced.life/cdn/shopifycloud/storefront/assets/storefront/policy-0e156355.css": {
+    "file": "shopify-policy-0e156355.css"
+  }
+}
