@@ -152,8 +152,13 @@ export async function dispatchKits(deps: Deps, actor: SessionInfo, kitIds: strin
     if (bad.length) throw conflict('KIT_NOT_DISPATCHABLE', 'Only allocated kits can be dispatched.', bad);
     // Migration 0038: kits allocated to the whole organisation get their physical branch now (same organisation only).
     const pooled = kits.filter((k) => !k.branch_id);
-    if (pooled.length) {
-      if (!destinationBranchId) throw new AppError(422, 'KIT_DESTINATION_REQUIRED', 'Choose the branch these kits are sent to.');
+    if (pooled.length && !destinationBranchId) {
+      // Migration 0041 (owner instruction, 8 Dec 2026): no branch chosen → the kits go to the ORGANISATION as a whole and
+      // stay in its pool (usable at any of its authorised branches). One organisation per consignment, never mixed with
+      // kits already allocated to one branch.
+      if (pooled.length !== kits.length) throw new AppError(422, 'KIT_MIXED_BRANCHES', 'Dispatch kits for all branches separately from kits allocated to one branch.');
+      if (new Set(kits.map((k) => k.partner_id)).size !== 1) throw new AppError(422, 'KIT_MIXED_BRANCHES', 'Dispatch kits for one organisation at a time.');
+    } else if (pooled.length && destinationBranchId) {
       const dest = await kitBranch(tx, destinationBranchId);
       const foreign = pooled.filter((k) => k.partner_id !== dest.partner_id);
       if (foreign.length) throw conflict('KIT_NOT_DISPATCHABLE', 'Kits can only be sent to a branch of the organisation they are allocated to.', foreign);
@@ -170,7 +175,7 @@ export async function dispatchKits(deps: Deps, actor: SessionInfo, kitIds: strin
       [partnerId, branchId, shipmentRef, note, kits.length, actor.userId])).rows[0]!;
     await tx.query(`UPDATE kits SET status = 'dispatched', status_changed_at = now() WHERE id = ANY($1::uuid[])`, [kits.map((k) => k.id)]);
     await events(tx, kits.map((k) => ({ id: k.id, from: 'allocated', to: 'dispatched' })), 'dispatched', { partnerId, branchId, dispatchId: d.id, reason: note, actorUserId: actor.userId, actorRole: meta.actorRole });
-    await audit(tx, { ...meta, action: 'kit.dispatched', outcome: 'success', targetType: 'kit_dispatch', targetId: d.id, metadata: { kits: kits.length, shipmentRef } });
+    await audit(tx, { ...meta, action: 'kit.dispatched', outcome: 'success', targetType: 'kit_dispatch', targetId: d.id, metadata: { kits: kits.length, shipmentRef, ...(branchId ? {} : { scope: 'all_branches' }) } });
     return { dispatchId: d.id, changed: kits.length };
   });
 }
@@ -179,9 +184,13 @@ export async function dispatchKits(deps: Deps, actor: SessionInfo, kitIds: strin
 export async function receiveKits(deps: Deps, actor: SessionInfo, kitIds: string[], meta: AuditMeta) {
   return withTx(deps.db, async (tx) => {
     const kits = await lockKits(tx, kitIds);
-    const assigned = new Set((await tx.query<{ branch_id: string }>('SELECT branch_id FROM staff_effective_branches WHERE user_id = $1 AND revoked_at IS NULL', [actor.userId])).rows.map((r) => r.branch_id));
-    // Another branch's (or partner's) kit looks exactly like an unknown one.
-    if (kits.some((k) => !k.branch_id || !assigned.has(k.branch_id))) throw Errors.notFound();
+    const mine = (await tx.query<{ branch_id: string; partner_id: string | null }>(
+      `SELECT a.branch_id, b.partner_id FROM staff_effective_branches a JOIN collection_branches b ON b.id = a.branch_id WHERE a.user_id = $1 AND a.revoked_at IS NULL`, [actor.userId])).rows;
+    const assigned = new Set(mine.map((r) => r.branch_id));
+    const orgs = new Set(mine.map((r) => r.partner_id).filter(Boolean));
+    // Another branch's (or partner's) kit looks exactly like an unknown one. Migration 0041: a kit sent to the whole
+    // organisation can be received by staff of any of its branches (it stays in the organisation's pool).
+    if (kits.some((k) => (k.branch_id ? !assigned.has(k.branch_id) : !k.partner_id || !orgs.has(k.partner_id)))) throw Errors.notFound();
     const done = kits.filter((k) => k.status === 'received');
     const bad = kits.filter((k) => k.status !== 'dispatched' && k.status !== 'received');
     if (bad.length) throw conflict('KIT_NOT_RECEIVABLE', 'Only kits dispatched to your branch can be received.', bad);
@@ -371,16 +380,22 @@ export async function staffKits(db: Queryable, userId: string) {
   const { rows } = await db.query(
     `SELECT k.id, k.kit_code, k.status, k.status_changed_at, b.code AS branch_code, b.name_en, b.name_ar, d.shipment_ref, d.dispatched_at,
             (SELECT s.status FROM samples s WHERE s.kit_ref = k.id ORDER BY s.collected_at DESC LIMIT 1) AS sample_status,
-            EXISTS (SELECT 1 FROM samples s JOIN custody_events e ON e.sample_id = s.id WHERE s.kit_ref = k.id AND e.to_status = 'picked_up_from_partner' AND e.event_type = 'transition') AS picked_up
-       FROM kits k JOIN collection_branches b ON b.id = k.branch_id
-       JOIN staff_effective_branches a ON a.branch_id = k.branch_id AND a.user_id = $1 AND a.revoked_at IS NULL
+            EXISTS (SELECT 1 FROM samples s JOIN custody_events e ON e.sample_id = s.id WHERE s.kit_ref = k.id AND e.to_status = 'picked_up_from_partner' AND e.event_type = 'transition') AS picked_up,
+            p.name_en AS org_en, p.name_ar AS org_ar
+       FROM kits k LEFT JOIN collection_branches b ON b.id = k.branch_id LEFT JOIN partners p ON p.id = k.partner_id
        LEFT JOIN LATERAL (SELECT kd.shipment_ref, kd.dispatched_at FROM kit_events e JOIN kit_dispatches kd ON kd.id = e.dispatch_id
                            WHERE e.kit_id = k.id ORDER BY e.id DESC LIMIT 1) d ON true
-      -- Migration 0025 / D16: also the branch's collected kits (with history after they left the branch).
-      WHERE k.status IN ('dispatched', 'received', 'assigned')
-         OR (k.status = 'consumed' AND EXISTS (SELECT 1 FROM samples s WHERE s.kit_ref = k.id AND s.legacy_quarantined_at IS NULL))
+      WHERE (k.branch_id IN (SELECT branch_id FROM staff_effective_branches WHERE user_id = $1 AND revoked_at IS NULL)
+             -- Migration 0041: kits sent to the whole organisation (no branch) are visible at every branch of it.
+             OR (k.branch_id IS NULL AND k.status IN ('dispatched', 'received') AND k.partner_id IN (
+                   SELECT ob.partner_id FROM staff_effective_branches oa JOIN collection_branches ob ON ob.id = oa.branch_id WHERE oa.user_id = $1 AND oa.revoked_at IS NULL)))
+        -- Migration 0025 / D16: also the branch's collected kits (with history after they left the branch).
+        AND (k.status IN ('dispatched', 'received', 'assigned')
+         OR (k.status = 'consumed' AND EXISTS (SELECT 1 FROM samples s WHERE s.kit_ref = k.id AND s.legacy_quarantined_at IS NULL)))
       ORDER BY k.status_changed_at DESC LIMIT 500`, [userId]);
-  return rows.map((r) => ({ id: r.id, kitId: r.kit_code, status: r.status, statusChangedAt: iso(r.status_changed_at), branch: { code: r.branch_code, nameEn: r.name_en, nameAr: r.name_ar },
+  return rows.map((r) => ({ id: r.id, kitId: r.kit_code, status: r.status, statusChangedAt: iso(r.status_changed_at),
+    branch: r.branch_code ? { code: r.branch_code, nameEn: r.name_en, nameAr: r.name_ar } : null,
+    organization: r.branch_code ? null : { nameEn: r.org_en, nameAr: r.org_ar },
     shipmentRef: r.shipment_ref, dispatchedAt: iso(r.dispatched_at), sampleStatus: r.sample_status ?? null, pickedUp: Boolean(r.picked_up) }));
 }
 
@@ -391,9 +406,11 @@ export async function staffKits(db: Queryable, userId: string) {
 export async function staffKitSummary(db: Queryable, userId: string) {
   const r = (await db.query<Record<string, number>>(
     `WITH mine AS (SELECT branch_id FROM staff_effective_branches WHERE user_id = $1 AND revoked_at IS NULL),
+          -- Migration 0041: kits of the staff member's organisation(s) not tied to one branch.
+          pool AS (SELECT k.status FROM kits k WHERE k.branch_id IS NULL AND k.partner_id IN (SELECT b.partner_id FROM collection_branches b WHERE b.id IN (SELECT branch_id FROM mine))),
           smp AS (SELECT s.id, s.status FROM samples s WHERE s.branch_id IN (SELECT branch_id FROM mine) AND s.legacy_quarantined_at IS NULL AND s.kit_ref IS NOT NULL)
-     SELECT (SELECT count(*) FROM kits WHERE branch_id IN (SELECT branch_id FROM mine) AND status = 'dispatched')::int AS incoming,
-            (SELECT count(*) FROM kits WHERE branch_id IN (SELECT branch_id FROM mine) AND status = 'received')::int AS available,
+     SELECT ((SELECT count(*) FROM kits WHERE branch_id IN (SELECT branch_id FROM mine) AND status = 'dispatched') + (SELECT count(*) FROM pool WHERE status = 'dispatched'))::int AS incoming,
+            ((SELECT count(*) FROM kits WHERE branch_id IN (SELECT branch_id FROM mine) AND status = 'received') + (SELECT count(*) FROM pool WHERE status = 'received'))::int AS available,
             (SELECT count(*) FROM kits WHERE branch_id IN (SELECT branch_id FROM mine) AND status = 'assigned')::int AS linked,
             (SELECT count(*) FROM smp WHERE status = 'collected')::int AS collected,
             (SELECT count(*) FROM smp WHERE status = 'packaged')::int AS packaged,

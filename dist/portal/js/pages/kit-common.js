@@ -21,5 +21,7 @@ export function kitBadge(status) {
   return h('span', { class: `p-badge${muted ? ' p-badge--muted' : ''}` }, kitStatus(status));
 }
 export const branchName = (b) => (b ? `${lang === 'ar' ? b.nameAr : b.nameEn}${b.code ? ` (${b.code})` : ''}` : '–');
+/** Migration 0041: a kit sent to the whole organisation has no branch until it is linked to an order. */
+export const kitPlace = (k) => (k.branch ? branchName(k.branch) : k.organization ? t('kit.orgAll', { org: lang === 'ar' ? k.organization.nameAr : k.organization.nameEn }) : '–');
 export const when = (iso) => (iso ? formatDateTime(iso) : '–');
 export const ltr = (text) => (text ? h('span', { class: 'p-ltr', dir: 'ltr' }, text) : '–');

@@ -2,7 +2,7 @@ import { api } from '../core/api.js';
 import { h, mount } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { alertBox, errorMessage, focusTitle, loading, pageHeading, setBusy } from '../core/ui.js';
-import { branchName, KIT_SCANNER_LABELS, kitBadge, kitCodeFrom, ltr, when } from './kit-common.js';
+import { kitPlace, KIT_SCANNER_LABELS, kitBadge, kitCodeFrom, ltr, when } from './kit-common.js';
 import { sampleScanner } from './sample-common.js';
 
 // Phase 9 Package 2B: partner staff confirm receipt of kits LinusBio MENA dispatched to THEIR branch
@@ -47,7 +47,7 @@ export default async function render({ app }) {
         throw err;
       }
       const facts = h('dl', { class: 'p-dl' }, h('dt', {}, t('kit.kitId')), h('dd', {}, ltr(kit.kitId)), h('dt', {}, t('admin.col.status')), h('dd', {}, kitBadge(kit.status)),
-        h('dt', {}, t('admin.col.branch')), h('dd', {}, branchName(kit.branch)), h('dt', {}, t('kit.shipmentRef')), h('dd', {}, ltr(kit.shipmentRef)));
+        h('dt', {}, t('admin.col.branch')), h('dd', {}, kitPlace(kit)), h('dt', {}, t('kit.shipmentRef')), h('dd', {}, ltr(kit.shipmentRef)));
       if (kit.status !== 'dispatched') return mount(found, h('div', { class: 'p-card p-stack' }, alertBox('info', null, t('kit.lookupAlreadyReceived', { kit: kit.kitId })), facts));
       const confirm = h('button', { type: 'button', class: 'p-btn p-btn--dark' }, t('kit.confirmReceipt'));
       const cancel = h('button', { type: 'button', class: 'p-btn p-btn--ghost', onclick: () => mount(found, null) }, t('kit.cancelLookup'));
@@ -109,7 +109,7 @@ export default async function render({ app }) {
         h('tbody', {}, items.map((k) => {
           const box = k.status === 'dispatched' ? h('input', { type: 'checkbox', 'aria-label': k.kitId }) : null;
           box?.addEventListener('change', () => (box.checked ? selected.add(k.id) : selected.delete(k.id)));
-          return h('tr', {}, h('td', {}, box), h('td', {}, ltr(`KIT ${k.kitId}`)), h('td', {}, kitBadge(k.status)), h('td', {}, k.sampleStatus ? t(`admin.sampleStatus.${k.sampleStatus}`) : '–'), h('td', {}, branchName(k.branch)), h('td', {}, ltr(k.shipmentRef)), h('td', {}, when(k.dispatchedAt)));
+          return h('tr', {}, h('td', {}, box), h('td', {}, ltr(`KIT ${k.kitId}`)), h('td', {}, kitBadge(k.status)), h('td', {}, k.sampleStatus ? t(`admin.sampleStatus.${k.sampleStatus}`) : '–'), h('td', {}, kitPlace(k)), h('td', {}, ltr(k.shipmentRef)), h('td', {}, when(k.dispatchedAt)));
         })))));
     } catch (err) {
       mount(list, alertBox('error', errorMessage(err)));

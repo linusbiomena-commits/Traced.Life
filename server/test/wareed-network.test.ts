@@ -164,7 +164,7 @@ describe('kits: Wareed – All Branches, dispatch destination and transfers', ()
   const ids = (rows: { id: string }[]) => rows.map((k) => k.id);
   const identity = async (kitIds: string[]) => (await t.db.query('SELECT id, kit_code, token_hmac, token_enc FROM kits WHERE id = ANY($1::uuid[]) ORDER BY id', [kitIds])).rows;
 
-  it('allocates to the organisation, needs a destination at dispatch and never changes Kit IDs or QR codes', async () => {
+  it('allocates to the organisation, can dispatch to one chosen branch and never changes Kit IDs or QR codes', async () => {
     const kits = await batch(3);
     const before = await identity(ids(kits));
     expect((await admin.c.post('/admin/kits/allocate', { kitIds: ids(kits), organizationCode: 'WAREED', branchId: branch['DEV-RUH-01'] })).status).toBe(422);
@@ -175,7 +175,6 @@ describe('kits: Wareed – All Branches, dispatch destination and transfers', ()
       'SELECT k.status, k.branch_id, p.code AS partner FROM kits k JOIN partners p ON p.id = k.partner_id WHERE k.id = ANY($1::uuid[])', [ids(kits)])).rows;
     expect(rows.every((r) => r.status === 'allocated' && r.branch_id === null && r.partner === 'WAREED')).toBe(true);
 
-    expect((await admin.c.post('/admin/kits/dispatch', { kitIds: ids(kits) })).body.error.code).toBe('KIT_DESTINATION_REQUIRED');
     expect((await admin.c.post('/admin/kits/dispatch', { kitIds: ids(kits), branchId: otherBranchId })).body.error.code).toBe('PARTNER_NOT_SELECTABLE');
     const sent = await admin.c.post('/admin/kits/dispatch', { kitIds: ids(kits), branchId: branch['DEV-DMM-01'], shipmentRef: 'SMSA 000099' });
     expect(sent.status).toBe(200);

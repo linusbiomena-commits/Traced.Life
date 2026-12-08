@@ -148,7 +148,7 @@ export default async function render({ app }) {
             r.items.map((k) => {
               const box = h('input', { type: 'checkbox', checked: selected.has(k.id) || undefined, 'aria-label': k.kitId });
               box.addEventListener('change', () => { box.checked ? selected.add(k.id) : selected.delete(k.id); drawCount(); });
-              return [box, h('a', { href: pageUrl('admin-kit', { id: k.id }), class: 'p-ltr', dir: 'ltr' }, k.kitId), kitBadge(k.status), k.partner || '–', k.branch ? branchName(k.branch) : (k.partner && k.status === 'allocated' ? orgLabel(k.partner) : '–'), when(k.createdAt), String(k.labelPrints)];
+              return [box, h('a', { href: pageUrl('admin-kit', { id: k.id }), class: 'p-ltr', dir: 'ltr' }, k.kitId), kitBadge(k.status), k.partner || '–', k.branch ? branchName(k.branch) : (k.partner && ['allocated', 'dispatched', 'received'].includes(k.status) ? orgLabel(k.partner) : '–'), when(k.createdAt), String(k.labelPrints)];
             }), { caption: t('kit.listTitle') }),
           h('div', { class: 'p-row p-row--between' }, h('p', { class: 'p-small p-muted' }, t('kit.page', { page: r.page, pages: Math.max(1, Math.ceil(r.total / r.pageSize)), total: r.total })),
             h('div', { class: 'p-actions' },

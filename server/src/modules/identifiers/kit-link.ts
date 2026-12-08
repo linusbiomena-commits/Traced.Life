@@ -68,7 +68,8 @@ async function linkKitTx(tx: Queryable, deps: Deps, actor: SessionInfo, sessionI
     const kit = (await tx.query<{ id: string; kit_code: string; status: string; partner_id: string | null; branch_id: string | null }>(
       'SELECT id, kit_code, status, partner_id, branch_id FROM kits WHERE id = $1 FOR UPDATE', [found.id])).rows[0]!;
     // Cross-partner and cross-branch kits are indistinguishable from unknown ones.
-    if (kit.branch_id !== s.branch_id || kit.partner_id !== s.partner_id) throw notRecognised();
+    // Migration 0041: a kit sent to the whole organisation (no branch) may be used at any of its branches.
+    if ((kit.branch_id ?? s.branch_id) !== s.branch_id || kit.partner_id !== s.partner_id) throw notRecognised();
 
     const current = await activeKit(tx, reg.id);
     if (current?.kit_id === kit.id) return { kitId: kit.kit_code, orderId: reg.tracking_id, unchanged: true };
@@ -91,7 +92,8 @@ async function linkKitTx(tx: Queryable, deps: Deps, actor: SessionInfo, sessionI
     await tx.query(
       `INSERT INTO kit_assignments (kit_id, registration_id, patient_id, partner_id, branch_id, assigned_by, replaces_assignment_id) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
       [kit.id, reg.id, reg.patient_id, s.partner_id, s.branch_id, actor.userId, current?.assignment_id ?? null]);
-    await tx.query(`UPDATE kits SET status = 'assigned', status_changed_at = now() WHERE id = $1`, [kit.id]);
+    // An organisation-pool kit takes the branch where it is linked (where it physically is from now on).
+    await tx.query(`UPDATE kits SET status = 'assigned', branch_id = COALESCE(branch_id, $2), status_changed_at = now() WHERE id = $1`, [kit.id, s.branch_id]);
     await tx.query(
       `INSERT INTO kit_events (kit_id, event_type, from_status, to_status, partner_id, branch_id, actor_user_id, actor_role) VALUES ($1, 'linked', 'received', 'assigned', $2, $3, $4, $5)`,
       [kit.id, s.partner_id, s.branch_id, actor.userId, meta.actorRole]);
@@ -125,9 +127,14 @@ export async function linkPartnerAndKit(deps: Deps, actor: SessionInfo, sessionI
 export async function lookupKitForStaff(deps: Deps, actor: SessionInfo, code: string, meta: AuditMeta) {
   const k = await resolveKit(deps.db, deps, code);
   if (!k) throw notRecognised();
-  const kit = (await deps.db.query<{ id: string; kit_code: string; status: string; branch_id: string | null; code: string | null; name_en: string | null; name_ar: string | null }>(
-    `SELECT k.id, k.kit_code, k.status, k.branch_id, b.code, b.name_en, b.name_ar FROM kits k LEFT JOIN collection_branches b ON b.id = k.branch_id WHERE k.id = $1`, [k.id])).rows[0]!;
-  if (!kit.branch_id || !(await staffBranches(deps.db, actor.userId)).has(kit.branch_id)) throw notRecognised();
+  const kit = (await deps.db.query<{ id: string; kit_code: string; status: string; branch_id: string | null; partner_id: string | null; code: string | null; name_en: string | null; name_ar: string | null }>(
+    `SELECT k.id, k.kit_code, k.status, k.branch_id, k.partner_id, b.code, b.name_en, b.name_ar FROM kits k LEFT JOIN collection_branches b ON b.id = k.branch_id WHERE k.id = $1`, [k.id])).rows[0]!;
+  const mine = await staffBranches(deps.db, actor.userId);
+  // Migration 0041: a kit sent to the whole organisation is known at every branch of that organisation.
+  const visible = kit.branch_id ? mine.has(kit.branch_id)
+    : Boolean(kit.partner_id) && ['dispatched', 'received'].includes(kit.status)
+      && Boolean((await deps.db.query('SELECT 1 FROM collection_branches WHERE id = ANY($1::uuid[]) AND partner_id = $2 LIMIT 1', [[...mine], kit.partner_id])).rowCount);
+  if (!visible) throw notRecognised();
   const link = (await deps.db.query<{ registration_id: string }>(
     `SELECT a.registration_id FROM kit_assignments a WHERE a.kit_id = $1 ORDER BY a.released_at IS NULL DESC, a.id DESC LIMIT 1`, [kit.id])).rows[0];
   await audit(deps.db, { ...meta, action: 'kit.looked_up', outcome: 'success', targetType: link ? 'registration' : null, targetId: link?.registration_id ?? null, metadata: { kitId: kit.kit_code } });
