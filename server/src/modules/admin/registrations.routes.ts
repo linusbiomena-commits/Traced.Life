@@ -109,7 +109,7 @@ export async function adminRegistrationDetail(deps: Deps, id: string) {
     db.query(`SELECT q.status, q.created_at, q.revoked_at, q.revoke_reason, q.used_at, q.last_validated_at, cu.email AS created_by_email, ru.email AS revoked_by_email
                 FROM customer_qr_tokens q LEFT JOIN users cu ON cu.id = q.created_by LEFT JOIN users ru ON ru.id = q.revoked_by
                WHERE q.registration_id = $1 ORDER BY q.created_at`, [id]),
-    // LEFT JOINs: samples without an identity check (since 0034), home kits and branch kit receipts (0041) have no
+    // LEFT JOINs: samples without an identity check (since 0034), home kits and branch kit receipts (0040) have no
     // identity verification and/or no collection instructions, and must still be listed.
     db.query(`SELECT s.id AS sample_row_id, s.status, s.collected_at, s.collection_mode, k.kit_code, b.code, b.name_en, b.name_ar, u.email AS staff_email, u.full_name AS staff_name,
                      ci.version AS instructions_version, ci.status AS instructions_status, v.method, v.status AS idv_status

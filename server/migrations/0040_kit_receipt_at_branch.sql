@@ -1,4 +1,4 @@
--- 0041 (owner decision, 8 Dec 2026): the partner portal records PHYSICAL KIT RECEIPT at the branch, separate from clinical
+-- 0040 (owner decision, 8 Dec 2026): the partner portal records PHYSICAL KIT RECEIPT at the branch, separate from clinical
 -- hair sample collection. A kit received at the branch is recorded with collection_mode 'kit_received': it needs its
 -- collection session (the customer QR scan) and the linked permanent kit, and it carries NO collection instructions or
 -- checklist, because staff did not perform a clinical collection. Staff-collected samples still require approved
