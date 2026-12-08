@@ -47,23 +47,13 @@ export function renderNotice(notice) {
   return out;
 }
 
-/** The privacy notice in a collapsible panel with a print button ("keep a copy"). */
+/** The privacy notice in a collapsible panel. Owner decision 8 Dec 2026: no "Print or save a copy" button. */
 export function noticePanel(pack, { open = false } = {}) {
   const body = h('div', { class: 'p-consent-text p-pack-notice', tabindex: '0', role: 'region', 'aria-label': TITLE.notice() }, renderNotice(pack.privacyNotice));
-  const print = h('button', { type: 'button', class: 'p-linkbtn' }, t('pack.printNotice'));
-  print.addEventListener('click', () => {
-    const w = window.open('', '_blank', 'noopener=no');
-    if (!w) return;
-    w.document.title = TITLE.notice();
-    w.document.documentElement.lang = lang;
-    w.document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
-    w.document.body.append(h('h1', {}, TITLE.notice()), ...renderNotice(pack.privacyNotice).map((n) => n.cloneNode(true)));
-    w.print();
-  });
   return h('details', { class: 'p-pack-details', open: open || undefined },
     h('summary', {}, TITLE.notice()),
     h('p', { class: 'p-muted p-small p-mt-s' }, t('pack.arabicPrevails')),
-    body, h('div', { class: 'p-actions' }, print));
+    body);
 }
 
 /**

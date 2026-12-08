@@ -191,28 +191,57 @@ export default async function render({ app, session }) {
     for (const el of [dob.day, dob.month, dob.year].filter(Boolean)) { el.addEventListener('input', updateAge); el.addEventListener('change', updateAge); }
     updateAge();
 
-    // Package 2C: choose someone registered before (fills the fields; the server reuses that person's record).
+    // Package 2C: choose someone registered before. Owner decision 8 Dec 2026: the saved details are used as they are
+    // (shown as a summary, not asked again); "Edit details" opens the fields. Registering yourself with exactly one saved
+    // record of yourself preselects it. The server reuses that person's record.
     const people = savedPeople.filter((p) => p.relationship === state.relationship);
     let picker = null;
+    const fieldsBox = h('div', {});
+    const savedBox = h('div', { class: 'p-mt-s', hidden: true });
+    const showFields = (on) => { fieldsBox.hidden = !on; savedBox.hidden = on; };
+    const fill = (p) => {
+      first.input.value = p ? p.firstName : '';
+      last.input.value = p ? p.lastName : '';
+      dob.setValue(p ? p.dateOfBirth : '');
+      gender.wrap.querySelectorAll('input').forEach((i) => { i.checked = Boolean(p) && i.value === p.gender; });
+      state.savedPersonId = p ? p.id : null;
+      updateAge();
+    };
+    const drawSaved = (p) => {
+      const a = ageParts(p.dateOfBirth, config.rules.today);
+      const edit = h('button', { type: 'button', class: 'p-linkbtn' }, t('orders.editDetails'));
+      edit.addEventListener('click', () => { showFields(true); first.input.focus(); });
+      mount(savedBox, h('div', { class: 'p-saved-person' },
+        h('p', { class: 'p-muted p-small' }, t('orders.savedDetailsLead')),
+        h('dl', { class: 'p-dl' },
+          h('dt', {}, t('orders.savedName')), h('dd', {}, `${p.firstName} ${p.lastName}`),
+          h('dt', {}, monthMode ? t('reg.dobMonth') : t('reg.dob')), h('dd', { class: 'p-ltr' }, formatDate(monthMode ? String(p.dateOfBirth).slice(0, 7) : p.dateOfBirth)),
+          a ? h('dt', {}, t('orders.savedAge')) : null, a ? h('dd', {}, formatAge(a)) : null,
+          h('dt', {}, t('reg.gender')), h('dd', {}, t(`reg.gender.${p.gender}`))),
+        h('div', { class: 'p-actions' }, edit)));
+    };
     if (people.length) {
       const sel = h('select', { class: 'p-select', id: nextId('person') },
         h('option', { value: '' }, t('orders.newPerson')),
         people.map((p) => h('option', { value: p.id }, `${p.firstName} ${p.lastName}`)));
-      sel.addEventListener('change', () => {
-        const p = people.find((x) => x.id === sel.value);
-        if (!p) return;
-        first.input.value = p.firstName;
-        last.input.value = p.lastName;
-        dob.setValue(p.dateOfBirth);
-        gender.wrap.querySelectorAll('input').forEach((i) => { i.checked = i.value === p.gender; });
-        state.savedPersonId = p.id;
-        updateAge();
-      });
+      const choose = (id) => {
+        const p = people.find((x) => x.id === id);
+        fill(p ?? null);
+        if (p) { drawSaved(p); showFields(false); } else showFields(true);
+      };
+      sel.addEventListener('change', () => choose(sel.value));
       picker = h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: sel.id }, t('orders.savedPerson')), sel, h('p', { class: 'p-hint' }, t('orders.savedPersonHint')));
+      const preset = people.find((x) => x.id === state.savedPersonId)
+        ?? (state.relationship === 'self' && people.length === 1 && !state.patient.firstName ? people[0] : null);
+      const edited = preset && state.patient.firstName && (state.patient.firstName !== preset.firstName || state.patient.lastName !== preset.lastName
+        || state.patient.dateOfBirth !== preset.dateOfBirth || state.patient.gender !== preset.gender);
+      if (preset && edited) { sel.value = preset.id; drawSaved(preset); showFields(true); } // keep the customer's own edits
+      else if (preset) { sel.value = preset.id; choose(preset.id); }
     }
+    fieldsBox.append(first.wrap, last.wrap, dob.wrap, ageOut, h('div', { class: 'p-mt-m' }, gender.wrap));
 
     const { row } = nav();
-    const f = form([summary, picker, first.wrap, last.wrap, dob.wrap, ageOut, h('div', { class: 'p-mt-m' }, gender.wrap), row], () => {
+    const f = form([summary, picker, savedBox, fieldsBox, row], () => {
       const fn = normaliseName(first.input.value);
       const ln = normaliseName(last.input.value);
       const ok = validate(summary, [

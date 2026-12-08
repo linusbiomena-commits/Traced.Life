@@ -296,6 +296,25 @@ test('Arabic: right-to-left interface, Arabic messages, register myself with an 
   await page.waitForURL(/\/traced\/account\/registration\/\?id=/);
   await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
   await expect(page.getByRole('heading', { name: 'Registration details' })).toBeVisible();
+
+  // Owner decision 8 Dec 2026: registering "myself" again uses the saved details (summary, not asked again).
+  await page.goto('/traced/account/register/');
+  await page.getByLabel(/Myself/).check();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  const picker = page.getByLabel('Someone you registered before');
+  await expect(picker).toHaveValue(/.+/);
+  await expect(page.locator('.p-saved-person')).toContainText('We’ll use the details from your earlier registration.');
+  await expect(page.locator('.p-saved-person')).toContainText('عمر الصالح');
+  await expect(page.getByLabel('First name')).toBeHidden();
+  await shot(page, '19c-register-saved-self');
+  await page.getByRole('button', { name: 'Edit details' }).click();
+  await expect(page.getByLabel('First name')).toHaveValue('عمر');
+  await picker.selectOption('');
+  await expect(page.getByLabel('First name')).toHaveValue('');
+  await picker.selectOption({ label: 'عمر الصالح' });
+  await expect(page.getByLabel('First name')).toBeHidden();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByLabel('Your full name')).toBeVisible(); // straight to the contact step
 });
 
 // 7 Dec 2026 (owner correction): a Wareed home visit has no branch field and no hidden branch validation; switching back
