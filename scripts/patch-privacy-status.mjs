@@ -50,12 +50,14 @@ let missing = 0;
 for (const { file, lang } of PAGES) {
   const p = path.join(ROOT, file);
   let s = await readFile(p, 'utf8');
-  const done = s.includes(MARKER) && !REDIRECT.test(s);
+  // 8 Dec 2026: superseded once the approved Privacy Notice is published (scripts/publish-privacy-notice.mts).
+  const done = (s.includes(MARKER) || s.includes('data-traced-privacy-notice=')) && !REDIRECT.test(s);
   if (check) {
     if (!done) { console.error(`not patched: ${file}`); missing++; }
     continue;
   }
   if (done) { console.log(`unchanged: ${file}`); continue; }
+  if (s.includes('data-traced-privacy-notice=')) { console.log(`published notice, left alone: ${file}`); continue; }
   s = s.replace(REDIRECT, '');
   if (!s.includes(MARKER)) {
     if (!H1_END.test(s)) throw new Error(`no heading found in ${file}`);
