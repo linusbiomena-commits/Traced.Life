@@ -126,11 +126,11 @@ describe('publish-consent command (runs as the least-privilege traced_app role)'
     const prod = await cli(['--manifest', r.manifest, '--publisher', superAdmin.email, '--target', 'production', '--dry-run']);
     expect(prod.code).toBe(1);
     expect(prod.err).toContain('synthetic test content can never be published to production');
-    // ...and the database checks require the real production database and an MFA-enrolled publisher.
+    // ...and the database checks require the real production database (two-step verification is optional: owner decision 8 Dec 2026).
     const rel = validateRelease(JSON.parse(JSON.stringify(r.m)), { baseDir: r.dir, target: 'development' });
     const dbChecks = await planRelease(t.db, rel, { publisherEmail: superAdmin.email, target: 'production' }).catch((e: ReleaseError) => e.problems.join(' | '));
     expect(dbChecks).toContain('requires the production database "traced"');
-    expect(dbChecks).toContain('two-step verification enrolled');
+    expect(dbChecks).not.toContain('two-step');
     const noMode = await cli(['--manifest', r.manifest, '--publisher', superAdmin.email, '--target', 'development']);
     expect(noMode.code).toBe(2);
   });

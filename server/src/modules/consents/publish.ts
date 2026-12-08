@@ -146,7 +146,8 @@ export async function planRelease(db: Queryable, release: Release, opts: { publi
   else {
     if (u.status !== 'active') problems.push('the publisher account is not active');
     if (!u.can) problems.push('the publisher is not authorised to publish consent documents (needs consent.manage: super administrator)');
-    if (opts.target === 'production' && !u.mfa) problems.push('in production the publisher must have two-step verification enrolled');
+    // Owner decision (8 Dec 2026): two-step verification is optional for every role and never blocks an authorised
+    // publication; whether the publisher has it enrolled is recorded in the audit entry.
   }
 
   for (const d of release.documents) {
@@ -189,7 +190,7 @@ export async function publishRelease(pool: pg.Pool, plan: Plan): Promise<{ ids: 
       await audit(client, {
         action: 'consent.published', outcome: 'success', actorUserId: plan.publisher.id, actorRole: 'super_admin',
         targetType: 'consent_document', targetId: rows[0]!.id, userAgent: 'publish-consent-cli',
-        metadata: { docType: d.type, locale: d.locale, version: d.version, sha256: d.sha256, approvalReference: d.approvalReference, effectiveFrom: plan.effectiveFrom.toISOString(), target: plan.target },
+        metadata: { docType: d.type, locale: d.locale, version: d.version, sha256: d.sha256, approvalReference: d.approvalReference, effectiveFrom: plan.effectiveFrom.toISOString(), target: plan.target, publisherMfaEnrolled: plan.publisher.mfa },
       });
     }
     return { ids };
