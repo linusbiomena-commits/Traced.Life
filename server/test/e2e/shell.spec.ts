@@ -34,7 +34,7 @@ async function signedInAdmin(browser: Browser, roles: RoleKey[], viewport: { wid
   await ctx.setExtraHTTPHeaders({ 'x-forwarded-for': ip() });
   const page = await ctx.newPage();
   const token = /#token=([A-Za-z0-9_-]+)/.exec(setupLink)![1];
-  await page.goto('/traced/admin/sign-in/');
+  await page.goto('/sa/en/admin/sign-in/');
   const s = await page.evaluate(async ({ token, email, password }) => {
     const post = (url: string, body: unknown, csrf?: string) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(csrf ? { 'X-CSRF-Token': csrf } : {}) }, body: JSON.stringify(body) });
     await post('/api/v1/auth/account-setup', { token, password });
@@ -49,7 +49,7 @@ async function signedInAdmin(browser: Browser, roles: RoleKey[], viewport: { wid
 }
 
 for (const lang of ['en', 'ar'] as const) {
-  const base = lang === 'ar' ? '/ar/traced/admin/' : '/traced/admin/';
+  const base = lang === 'ar' ? '/sa/ar/admin/' : '/sa/en/admin/';
   test(`admin shell (${lang}): sidebar on desktop, icon rail on tablet, drawer on phone`, async ({ browser }) => {
     const { page, ctx } = await signedInAdmin(browser, ['admin'], { width: 1366, height: 860 });
     try {

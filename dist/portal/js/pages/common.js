@@ -1,6 +1,6 @@
 import { h } from '../core/dom.js';
 import { formatAge, formatDate, lang, statusLabel, t } from '../core/i18n.js';
-import { pageUrl } from '../core/paths.js';
+import { pageUrl, siteRoot } from '../core/paths.js';
 
 export const SUPPORT_EMAIL = 'info@tracedmena.life';
 export const SUPPORT_PHONE = '+966 55 141 5599';
@@ -44,5 +44,5 @@ export function supportCard() {
     h('ul', { class: 'p-list p-mt-s' },
       h('li', {}, h('a', { href: `mailto:${SUPPORT_EMAIL}`, class: 'p-ltr' }, SUPPORT_EMAIL)),
       h('li', {}, h('a', { href: `tel:${SUPPORT_PHONE.replace(/\s/g, '')}`, class: 'p-ltr', dir: 'ltr' }, SUPPORT_PHONE)),
-      h('li', {}, h('a', { href: lang === 'ar' ? '/ar/traced/pages/faqs/' : '/traced/pages/faqs/' }, t('footer.faqs')))));
+      h('li', {}, h('a', { href: `${siteRoot(lang)}pages/faqs/` }, t('footer.faqs')))));
 }

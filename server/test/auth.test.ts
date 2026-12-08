@@ -25,7 +25,7 @@ describe('sign-up and email verification', () => {
     expect(rows[0]).toMatchObject({ email: 'new.user@example.com', locale: 'ar', email_verified_at: null, roles: ['customer'] });
 
     const token = await t.tokenFromMail('new.user@example.com', 'verify_email');
-    expect(t.mailer.lastTo('new.user@example.com')!.data.link).toContain('/ar/traced/account/verify-email/#token=');
+    expect(t.mailer.lastTo('new.user@example.com')!.data.link).toContain('/sa/ar/account/verify-email/#token=');
 
     expect((await c.post('/auth/verify-email', { token })).status).toBe(200);
     expect((await c.post('/auth/verify-email', { token })).body.error.code).toBe('INVALID_OR_EXPIRED_TOKEN');

@@ -1,7 +1,7 @@
 import { api, loadSession } from './api.js';
 import { h, mount } from './dom.js';
 import { lang, t } from './i18n.js';
-import { counterpartPath, go, pageUrl, safeNext, takeHashToken } from './paths.js';
+import { counterpartPath, go, pageUrl, safeNext, siteRoot, takeHashToken } from './paths.js';
 import { mountShell, unmountShell } from './shell.js';
 import { alertBox, errorMessage, loading } from './ui.js';
 
@@ -149,7 +149,7 @@ export const isLab = (session) => Boolean(session?.permissions?.includes('custod
  */
 export function homeFor(session, next) {
   const safe = safeNext(next);
-  const area = safe ? /^\/(?:ar\/)?traced\/(account|staff|admin|lab)\//.exec(safe)?.[1] : null;
+  const area = safe ? /^\/[a-z]{2}\/(?:en|ar)\/(account|staff|admin|lab)\//.exec(safe)?.[1] : null;
   const keep = (a) => (area === a ? safe : null);
   if (isAdmin(session)) return needsMfa(session) ? pageUrl('admin-mfa', keep('admin') ? { next: safe } : undefined) : keep('admin') || adminHome(session);
   if (isStaff(session)) {
@@ -209,7 +209,7 @@ export async function signOut() {
 function renderHeader(page, session) {
   const nav = document.getElementById('account-nav');
   if (!nav) return;
-  const items = [h('a', { class: 'p-nav__home', href: lang === 'ar' ? '/ar/traced/' : '/traced/' }, t('nav.home'))];
+  const items = [h('a', { class: 'p-nav__home', href: siteRoot(lang) }, t('nav.home'))];
   // Operational portals: menu items go to the sidebar / icon rail / drawer; the header keeps sign-out and language.
   const ops = [];
   let opsLabel = null; let portal = null;

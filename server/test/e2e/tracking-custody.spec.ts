@@ -53,7 +53,7 @@ async function signedIn(browser: Browser, roles: RoleKey[], name: string, branch
   await ctx.setExtraHTTPHeaders({ 'x-forwarded-for': ip() });
   const page = await ctx.newPage();
   await page.addInitScript(() => { (window as unknown as { __printed: number }).__printed = 0; window.print = () => { (window as unknown as { __printed: number }).__printed++; }; });
-  await page.goto('/traced/staff/sign-in/');
+  await page.goto('/sa/en/staff/sign-in/');
   const secret = await page.evaluate(async ({ token, email, password, mfa }) => {
     const post = (url: string, body: unknown, csrf?: string) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(csrf ? { 'X-CSRF-Token': csrf } : {}) }, body: JSON.stringify(body) });
     await post('/api/v1/auth/account-setup', { token, password });
@@ -105,7 +105,7 @@ async function receivedKit(admin: Page, staff: Page) {
 
 /** Staff: collect through the existing flow (manual entry of the customer QR), linking the permanent kit first. */
 async function collectInBrowser(page: Page, qrText: string, kit: { kitId: string; qr: string }) {
-  await page.goto('/traced/staff/scan/');
+  await page.goto('/sa/en/staff/scan/');
   await page.getByLabel('QR code content').fill(qrText);
   await page.getByRole('button', { name: 'Check code' }).click();
   const partner = page.getByLabel('Partner ID (from the Wareed system)');
@@ -156,10 +156,10 @@ async function readyForPickup(page: Page, kitId: string) {
  */
 async function menaInBrowser(browser: Browser, kitId: string, courier: string, awb: string, shotPrefix?: string, partner?: Page) {
   const mena = await signedIn(browser, ['mena_inventory'], 'Mona Mena');
-  await mena.page.goto('/traced/admin/central-inventory/');
+  await mena.page.goto('/sa/en/admin/central-inventory/');
   await expect(mena.page.locator('tr', { hasText: kitId })).toBeVisible(); // ready for MENA pickup (at the partner)
   if (shotPrefix) await shot(mena.page, `${shotPrefix}-mena-awaiting-pickup`);
-  await mena.page.goto('/traced/admin/central-inventory/pickups/');
+  await mena.page.goto('/sa/en/admin/central-inventory/pickups/');
   // 7 Dec 2026 (owner): choose the partner (one entry for Wareed), not each branch; its only partner is preselected.
   const partnerSel = mena.page.getByLabel('Partner', { exact: true });
   await expect(partnerSel.locator('option', { hasText: 'DEV-RUH-01' })).toHaveCount(0);
@@ -179,7 +179,7 @@ async function menaInBrowser(browser: Browser, kitId: string, courier: string, a
   if (shotPrefix) await shot(mena.page, `${shotPrefix}-mena-pickup-confirmed`);
   if (partner) {
     // The partner employee acknowledges the physical handover with their own account (after MENA's confirmation).
-    await partner.goto('/traced/staff/samples/');
+    await partner.goto('/sa/en/staff/samples/');
     await partner.getByLabel('Kit label content or Kit ID').fill(kitId);
     const scanned = partner.waitForResponse((r) => r.url().endsWith('/api/v1/staff/samples/scan'));
     await partner.getByRole('button', { name: 'Find sample' }).click();
@@ -190,7 +190,7 @@ async function menaInBrowser(browser: Browser, kitId: string, courier: string, a
     await expect(partner.getByText('Handover acknowledged.')).toBeVisible();
     if (shotPrefix) await shot(partner, `${shotPrefix}-partner-handover-acknowledged`);
   }
-  await mena.page.goto('/traced/admin/central-inventory/receive/');
+  await mena.page.goto('/sa/en/admin/central-inventory/receive/');
   const find = async () => {
     await mena.page.getByLabel('Kit label content or Kit ID').fill(kitId);
     const scanned = mena.page.waitForResponse((r) => r.url().endsWith('/api/v1/admin/mena/scan'));
@@ -205,7 +205,7 @@ async function menaInBrowser(browser: Browser, kitId: string, courier: string, a
   if (shotPrefix) await shot(mena.page, `${shotPrefix}-mena-received`);
   await mena.page.locator('form[data-action="accept_for_shipment"]').getByRole('button', { name: 'Accept for shipment preparation' }).click();
   await expect(mena.page.getByText(/Ready for international shipment/).first()).toBeVisible();
-  await mena.page.goto('/traced/admin/shipments/');
+  await mena.page.goto('/sa/en/admin/shipments/');
   await mena.page.getByRole('checkbox', { name: kitId }).check();
   const lab = mena.page.getByLabel('Destination laboratory');
   await expect(lab.locator('option')).not.toHaveCount(1);
@@ -221,13 +221,13 @@ async function menaInBrowser(browser: Browser, kitId: string, courier: string, a
   if (shotPrefix) {
     await shot(mena.page, `${shotPrefix}-mena-shipment-dispatched`);
     // Arabic (RTL) views of the same pages.
-    for (const [path, name] of [['/ar/traced/admin/central-inventory/?view=dispatched', 'inventory'], ['/ar/traced/admin/central-inventory/pickups/', 'pickups'], ['/ar/traced/admin/shipments/', 'shipments']] as const) {
+    for (const [path, name] of [['/sa/ar/admin/central-inventory/?view=dispatched', 'inventory'], ['/sa/ar/admin/central-inventory/pickups/', 'pickups'], ['/sa/ar/admin/shipments/', 'shipments']] as const) {
       await mena.page.goto(path);
       await expect(mena.page.locator('html')).toHaveAttribute('dir', 'rtl');
       await mena.page.waitForLoadState('networkidle');
       await shot(mena.page, `${shotPrefix}-mena-${name}-ar`);
     }
-    await mena.page.goto(`/ar/traced/admin/central-inventory/receive/#${encodeURIComponent(kitId)}`);
+    await mena.page.goto(`/sa/ar/admin/central-inventory/receive/#${encodeURIComponent(kitId)}`);
     await expect(mena.page.getByRole('heading', { name: kitId })).toBeVisible();
     await shot(mena.page, `${shotPrefix}-mena-receive-ar`);
   }
@@ -252,7 +252,7 @@ test('full chain of custody: kit link → collection → package → dispatch �
   expect(sampleQr).toMatch(/#k1_/);
 
   // Branch custody on the Samples page.
-  await staff.page.goto('/traced/staff/samples/');
+  await staff.page.goto('/sa/en/staff/samples/');
   await staffAction(staff.page, sampleId, 'Confirm packaging');
   // D16: the partner marks the sample ready for MENA pickup (no courier, no dispatch); LinusBio MENA collects it.
   await readyForPickup(staff.page, sampleId);
@@ -263,12 +263,12 @@ test('full chain of custody: kit link → collection → package → dispatch �
 
   // Laboratory: dashboard shows the expected sample; receipt via the simulated camera.
   const lab = await signedIn(browser, ['lab_operator'], 'Laila Lab');
-  await lab.page.goto('/traced/lab/');
+  await lab.page.goto('/sa/en/lab/');
   await expect(lab.page.getByRole('link', { name: sampleId })).toBeVisible();
   await expect(lab.page.locator('li, tr', { hasText: sampleId }).filter({ hasText: 'SMSA-0001-TEST' }).first()).toBeVisible();
   await shot(lab.page, 'b04-lab-dashboard-incoming');
-  await lab.page.goto('/traced/lab/scan/');
-  const labCam = track(await cameraPage(lab.page, sampleQr, '/traced/lab/scan/')); // the operator holds the sample label up to the camera
+  await lab.page.goto('/sa/en/lab/scan/');
+  const labCam = track(await cameraPage(lab.page, sampleQr, '/sa/en/lab/scan/')); // the operator holds the sample label up to the camera
   await lab.page.goto('about:blank');
   lab.page = labCam.page;
   await lab.page.getByRole('button', { name: 'Scan with camera' }).click();
@@ -322,7 +322,7 @@ test('full chain of custody: kit link → collection → package → dispatch �
   await shot(lab.page, 'b06-lab-report-available');
 
   // Customer timeline (dates only, no internals).
-  await cust.page.goto(`/traced/account/registration/?id=${cust.reg.id}`);
+  await cust.page.goto(`/sa/en/account/registration/?id=${cust.reg.id}`);
   for (const step of ['Registration completed', 'Sample collected', 'Sample sent for shipment preparation', 'Received for shipment preparation', 'Sent to the laboratory', 'Received by the laboratory', 'Analysis in progress', 'Analysis completed', 'Report available']) {
     await expect(cust.page.locator('.p-timeline li').filter({ hasText: step }).first()).toBeVisible();
   }
@@ -331,7 +331,7 @@ test('full chain of custody: kit link → collection → package → dispatch �
   await shot(cust.page, 'b07-customer-timeline-report-available');
 
   // Admin: sample list and the full custody record.
-  await admin.page.goto(`/traced/admin/samples/?q=${encodeURIComponent(sampleId)}`);
+  await admin.page.goto(`/sa/en/admin/samples/?q=${encodeURIComponent(sampleId)}`);
   await admin.page.getByRole('button', { name: 'Search' }).click();
   await admin.page.getByRole('link', { name: sampleId }).click();
   await expect(admin.page.getByRole('heading', { name: 'Custody timeline' })).toBeVisible();
@@ -339,7 +339,7 @@ test('full chain of custody: kit link → collection → package → dispatch �
   await expect(admin.page.locator('main')).not.toContainText(`${cust.reg.trackingId}-S01`); // no Sample ID anywhere
   await shot(admin.page, 'b08-admin-sample-record');
   // Phase 9 Package 1: report status for administrators; no way to open the file.
-  await admin.page.goto(`/traced/admin/lab-reports/?status=validated`);
+  await admin.page.goto(`/sa/en/admin/lab-reports/?status=validated`);
   await expect(admin.page.getByRole('heading', { name: 'Laboratory reports' })).toBeVisible();
   await expect(admin.page.getByText('Report files cannot be opened or downloaded here.')).toBeVisible();
   await expect(admin.page.locator('table').getByText(sampleId)).toBeVisible();
@@ -356,12 +356,12 @@ test('rejection and admin-authorised recollection: rejected kit kept, new QR, ne
   const admin = await signedIn(browser, ['admin'], 'Custody Admin');
   const kit1 = await receivedKit(admin.page, staff.page);
   const sampleId = await collectInBrowser(staff.page, cust.qrText, kit1);
-  await staff.page.goto('/traced/staff/samples/');
+  await staff.page.goto('/sa/en/staff/samples/');
   await staffAction(staff.page, sampleId, 'Confirm packaging');
   await readyForPickup(staff.page, sampleId);
   await menaInBrowser(browser, sampleId, 'Aramex', 'ARX-9999-TEST');
   const lab = await signedIn(browser, ['lab_operator'], 'Laila Lab');
-  await lab.page.goto(`/traced/lab/scan/?sample=${encodeURIComponent(sampleId)}`);
+  await lab.page.goto(`/sa/en/lab/scan/?sample=${encodeURIComponent(sampleId)}`);
   const receipt = lab.page.locator('form').filter({ has: lab.page.getByRole('heading', { name: 'Receipt' }) });
   await receipt.getByLabel('Damaged', { exact: true }).check();
   await receipt.getByLabel('Reject sample').check();
@@ -372,11 +372,11 @@ test('rejection and admin-authorised recollection: rejected kit kept, new QR, ne
   await expect(lab.page.getByText('Recorded: Rejected.')).toBeVisible();
   await shot(lab.page, 'b09-lab-rejected');
 
-  await cust.page.goto(`/traced/account/registration/?id=${cust.reg.id}`);
+  await cust.page.goto(`/sa/en/account/registration/?id=${cust.reg.id}`);
   await expect(cust.page.locator('.p-timeline li').filter({ hasText: 'Issue with the sample' })).toBeVisible();
   await expect(cust.page.getByText('outer bag torn')).toHaveCount(0);
 
-  await admin.page.goto(`/traced/admin/samples/?q=${encodeURIComponent(sampleId)}`);
+  await admin.page.goto(`/sa/en/admin/samples/?q=${encodeURIComponent(sampleId)}`);
   await admin.page.getByRole('button', { name: 'Search' }).click();
   await admin.page.getByRole('link', { name: sampleId }).click();
   await admin.page.getByText('Authorise recollection', { exact: true }).first().click();
@@ -402,14 +402,14 @@ test('rejection and admin-authorised recollection: rejected kit kept, new QR, ne
 
 test('Arabic laboratory portal (RTL) and mobile staff/lab sample pages fit the screen', async ({ browser }) => {
   const lab = await signedIn(browser, ['lab_operator'], 'مشغل مختبر');
-  await lab.page.goto('/ar/traced/lab/');
+  await lab.page.goto('/sa/ar/lab/');
   await expect(lab.page.locator('html')).toHaveAttribute('dir', 'rtl');
   await expect(lab.page.getByRole('heading', { name: 'العينات الواردة المتوقعة' })).toBeVisible();
   await shot(lab.page, 'b12-lab-dashboard-ar');
   await lab.ctx.close();
   for (const [roles, pages, name] of [
-    [['collection_staff'], ['/traced/staff/samples/', '/ar/traced/staff/samples/'], 'b13-mobile-staff-samples'],
-    [['lab_operator'], ['/traced/lab/', '/traced/lab/scan/', '/traced/lab/history/', '/ar/traced/lab/scan/'], 'b14-mobile-lab-scan'],
+    [['collection_staff'], ['/sa/en/staff/samples/', '/sa/ar/staff/samples/'], 'b13-mobile-staff-samples'],
+    [['lab_operator'], ['/sa/en/lab/', '/sa/en/lab/scan/', '/sa/en/lab/history/', '/sa/ar/lab/scan/'], 'b14-mobile-lab-scan'],
   ] as [RoleKey[], string[], string][]) {
     const m = await signedIn(browser, roles, 'Mobile User', ['DEV-RUH-01'], { width: 375, height: 812 });
     for (const p of pages) {
@@ -426,7 +426,7 @@ test('Arabic laboratory portal (RTL) and mobile staff/lab sample pages fit the s
 test('kit inventory: generate, print labels, allocate, dispatch, partner receipt, admin kit scan (Phase 9 Package 2B)', async ({ browser }) => {
   test.setTimeout(180_000);
   const admin = await signedIn(browser, ['admin'], 'Kit Admin');
-  await admin.page.goto('/traced/admin/kits/');
+  await admin.page.goto('/sa/en/admin/kits/');
   await expect(admin.page.getByRole('heading', { name: 'Kit inventory', level: 1 })).toBeVisible();
   await admin.page.getByLabel('Quantity').fill('3');
   await admin.page.getByRole('button', { name: 'Generate', exact: true }).click();
@@ -464,7 +464,7 @@ test('kit inventory: generate, print labels, allocate, dispatch, partner receipt
   await expect(admin.page.getByText('Tube panel 9 mm, each flag panel 18 mm.', { exact: false })).toBeVisible();
   await shot(admin.page, 'k01b-admin-kit-label-layouts');
   // Allocate the batch to the synthetic Riyadh branch, then dispatch it.
-  await admin.page.goto('/traced/admin/kits/');
+  await admin.page.goto('/sa/en/admin/kits/');
   await admin.page.getByRole('link', { name: 'Show kits' }).first().click();
   await expect(admin.page.getByRole('link', { name: first! })).toBeVisible();
   await admin.page.getByRole('checkbox', { name: 'Select all kits on this page' }).check();
@@ -481,7 +481,7 @@ test('kit inventory: generate, print labels, allocate, dispatch, partner receipt
   await expect(admin.page.getByText('Dispatched: 3.')).toBeVisible();
   // Partner staff at that branch receive: one ticked, one typed; a repeat changes nothing.
   const staff = await signedIn(browser, ['collection_staff'], 'Kit Receiver', ['DEV-RUH-01']);
-  await staff.page.goto('/traced/staff/kits/');
+  await staff.page.goto('/sa/en/staff/kits/');
   await expect(staff.page.getByText(`KIT ${first}`)).toBeVisible();
   await staff.page.getByRole('checkbox', { name: first! }).check();
   await staff.page.getByRole('button', { name: 'Confirm receipt of selected kits' }).click();
@@ -492,7 +492,7 @@ test('kit inventory: generate, print labels, allocate, dispatch, partner receipt
   await expect(staff.page.getByText(`Kit ${first} is already received at your branch. Nothing was changed.`)).toBeVisible();
   await shot(staff.page, 'k03-staff-kit-receipt');
   // Admin scan: full kit record, no order linked yet.
-  await admin.page.goto('/traced/admin/kit-scan/');
+  await admin.page.goto('/sa/en/admin/kit-scan/');
   await admin.page.getByLabel('Kit label content or Kit ID').fill(first!);
   await admin.page.getByRole('button', { name: 'Find kit' }).click();
   await expect(admin.page.getByRole('heading', { name: `KIT ${first}` })).toBeVisible();

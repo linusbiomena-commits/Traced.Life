@@ -132,3 +132,12 @@ describe('named layouts for the admin portal', () => {
     expect(kitLabelSvg({ kitId: 'A<&>', qrText: label.qrText }, '45x25')).toContain('>A&lt;&amp;&gt;</text>');
   });
 });
+
+describe('kit label URL (URL structure of 8 Dec 2026)', () => {
+  it('new labels carry /sa/en/k/ and keep the same QR size as the earlier /traced/k/ labels (version 5, 37 x 37 at M)', async () => {
+    const { kitQrUrl } = await import('../src/modules/identifiers/kits.ts');
+    const text = kitQrUrl('https://www.tracedmena.life', 'k1_' + 'B'.repeat(43));
+    expect(text).toBe('https://www.tracedmena.life/sa/en/k/#k1_' + 'B'.repeat(43));
+    for (const t of [text, label.qrText]) expect(QRCode.create(t, { errorCorrectionLevel: 'M' }).modules.size).toBe(37);
+  });
+});

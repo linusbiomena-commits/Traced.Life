@@ -1,5 +1,13 @@
 # TRACED: Changelog
 
+## 2026-12-08: URL structure by country, then language (LOCAL; not deployed)
+- Owner's request: tracedmena.life stays the regional domain. `/` is the country and language selector (Saudi Arabia only for now); pages live under `/sa/ar/` (Arabic) and `/sa/en/` (English); future markets follow the same pattern (`/ae/ar/`, `/ae/en/`). The `/traced/` segment is dropped (e.g. `/sa/ar/products/test/`).
+- Files: `dist/traced/**` moved to `dist/sa/en/**`, `dist/ar/traced/**` to `dist/sa/ar/**` (git mv, history kept); all internal links, canonical/og/hreflang URLs, portal shells, header/footer links rewritten. `dist/index.html` is the selector (remembers the visitor's choice; `/?choose` shows it again). `dist/ar/index.html` removed.
+- Redirects: `middleware.ts` `legacyPath()` sends every old URL with a permanent **301** to its new equivalent, query kept (browsers keep the #fragment): `/traced/<x>` → `/sa/en/<x>`, `/ar/traced/<x>` → `/sa/ar/<x>`, `/ar/` → `/sa/ar/`. Customer QR codes (`/traced/c/#c1_…`), printed kit labels (`/traced/k/#k1_…`), sample labels and links in emails already sent keep working. Former pilot-access links go to the new paths.
+- Server (needs an API deploy): emailed links (`modules/auth/links.ts`), customer QR (`/sa/en|ar/c/#…`) and new kit labels (`/sa/en/k/#…`) use the new paths. Scanning is unchanged (the token after `#` is read; old and new codes both scan).
+- Portal JS: `core/paths.js` derives country and language from `/<country>/<language>/` (`siteRoot()`, `countryOf()`); `safeNext` accepts only the new portal paths. `language-switch.js` switches `/sa/en/…` ↔ `/sa/ar/…`. Portal asset version `20261208-sa`.
+- Build/patch scripts, `vercel.json` (portal no-store/noindex headers now `/sa/(en|ar)/(account|staff|admin|lab|c|s|k)/`; press-release redirects 301 to the new paths), tests (unit, middleware, frontend guard against old links, e2e) updated.
+
 ## 2026-12-08: Production pilot access gate REMOVED (owner-authorised)
 - Owner's instruction: remove the Pilot Access password from the customer-facing portal completely (frontend, backend, deployment configuration), not just hide it; this supersedes "keep the website access password enabled".
 - `middleware.ts`: no gate, no pilot cookie, no `/api/pilot/access`; only the same-origin API rewrite remains (a leftover pilot cookie is stripped before the API). Old links to `/traced/pilot-access/` get a 308 to the same-site page in `?next=`, else the TRACED home page.

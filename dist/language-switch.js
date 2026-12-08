@@ -1,7 +1,11 @@
 (() => {
-  const isArabic = /^\/ar(?:\/|$)/.test(location.pathname);
-  const englishPath = isArabic ? location.pathname.replace(/^\/ar(?=\/|$)/, '') || '/' : location.pathname;
-  const arabicPath = '/ar' + (englishPath.startsWith('/') ? englishPath : '/' + englishPath);
+  // Site URLs are /<country>/<language>/... (8 Dec 2026): /sa/en/... and /sa/ar/...
+  const site = /^\/([a-z]{2})\/(en|ar)(?=\/|$)/.exec(location.pathname);
+  const isArabic = !!site && site[2] === 'ar';
+  const country = site ? site[1] : 'sa';
+  const rest = site ? location.pathname.slice(site[0].length) || '/' : '/';
+  const englishPath = `/${country}/en${rest}`;
+  const arabicPath = `/${country}/ar${rest}`;
   const suffix = location.search + location.hash;
   let preferred;
   try { preferred = localStorage.getItem('linusbiomena-language'); } catch (_) {}
@@ -49,7 +53,10 @@
     }
     if (!replaced) link.append(label);
     link.addEventListener('click', () => {
-      try { localStorage.setItem('linusbiomena-language', targetLanguage); } catch (_) {}
+      try {
+        localStorage.setItem('linusbiomena-language', targetLanguage);
+        localStorage.setItem('traced-site', `/${country}/${targetLanguage}/`); // the site root selector's remembered choice
+      } catch (_) {}
     });
     const navItem = contact.parentElement;
     if (usesNavFallback && navItem.matches('nav > ul > li')) {

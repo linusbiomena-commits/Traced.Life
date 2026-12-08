@@ -31,7 +31,7 @@ describe('registration confirmation email', () => {
     expect(mail.html).toContain('Dear Fatimah Al-Harbi,'); // the account holder / guardian
     expect(mail.html).toContain('[DEV] Riyadh sample branch');
     expect(mail.html).toContain('Collection instructions');
-    expect(mail.html).toContain(`/traced/account/registration/?id=${registration.id}`);
+    expect(mail.html).toContain(`/sa/en/account/registration/?id=${registration.id}`);
     expect(mail.html).toContain('info@tracedmena.life');
     expect(mail.html).toContain('src="cid:traced-qr"');
     // Patient name, date of birth and phone number never appear in the email.
@@ -73,7 +73,7 @@ describe('registration confirmation email', () => {
     expect(mail.html).toContain(`<div dir="ltr" style="font:600 22px`);
     expect(mail.html).toContain(reg.trackingId);
     expect(mail.html).toContain('[تجريبي] فرع الرياض');
-    expect(mail.html).toContain('/ar/traced/account/registration/');
+    expect(mail.html).toContain('/sa/ar/account/registration/');
   });
 });
 
@@ -190,7 +190,7 @@ describe('templates', () => {
   });
 
   it('Phase 9: every email carries the TRACED MENA logo from the official domain, with alt text and a plain-text version', () => {
-    const data = { link: 'https://www.tracedmena.life/traced/account/verify-email/#token=x', trackingId: 'TRC-SA-11/26-00001', branchName: 'B', branchCity: 'C', branchAddress: '' };
+    const data = { link: 'https://www.tracedmena.life/sa/en/account/verify-email/#token=x', trackingId: 'TRC-SA-11/26-00001', branchName: 'B', branchCity: 'C', branchAddress: '' };
     for (const name of ['verify_email', 'account_exists', 'reset_password', 'password_changed', 'account_setup', 'registration_confirmation'] as const) {
       for (const locale of ['en', 'ar'] as const) {
         const r = renderTemplate(name, locale, data);

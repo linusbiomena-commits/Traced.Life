@@ -137,7 +137,7 @@ describe('physical sample identification (D10: the permanent Kit ID is the only 
     expect((await staffRuh.c.post('/staff/samples/scan', { code: reg2.text })).body.error.code).toBe('SAMPLE_NOT_RECOGNISED');
     expect((await staffRuh.c.post('/staff/qr/validate', { code, branchId: branch['DEV-RUH-01'] })).body.qrValid).toBe(false);
     expect((await staffRuh.c.post('/staff/qr/validate', { code: sample.kitId, branchId: branch['DEV-RUH-01'] })).body.qrValid).toBe(false);
-    for (const bad of ['http://localhost:8787/traced/s/#s1_' + 'A'.repeat(43), 'http://evil.example/traced/s/#s1_' + 'A'.repeat(43), 'hello', 'TRC-SA-11/26-99999-S01', 'TRC-SA-99999999']) {
+    for (const bad of ['http://localhost:8787/sa/en/s/#s1_' + 'A'.repeat(43), 'http://evil.example/sa/en/s/#s1_' + 'A'.repeat(43), 'hello', 'TRC-SA-11/26-99999-S01', 'TRC-SA-99999999']) {
       const s = await staffRuh.c.post('/staff/samples/scan', { code: bad });
       expect(s.status).toBe(404);
       expect(s.body.error.code).toBe('SAMPLE_NOT_RECOGNISED');

@@ -33,7 +33,8 @@ describe('QR tokens', () => {
 
   it('scanner input: full URL or bare token accepted; tracking IDs and junk rejected', () => {
     const tok = newCustomerToken();
-    expect(extractCustomerToken(`https://x.test/traced/c/#${tok}`)).toBe(tok);
+    expect(extractCustomerToken(`https://x.test/traced/c/#${tok}`)).toBe(tok); // QR codes issued before 8 Dec 2026
+    expect(extractCustomerToken(`https://x.test/sa/ar/c/#${tok}`)).toBe(tok);
     expect(extractCustomerToken(`  ${tok}\n`)).toBe(tok);
     for (const bad of ['TRC-SA-11/26-00001', 's1_' + tok.slice(3), 'c1_short', '', 'x'.repeat(400)]) expect(extractCustomerToken(bad)).toBeNull();
   });
@@ -43,7 +44,7 @@ describe('customer QR generation and download', () => {
   it('each registration gets a scannable QR holding only a URL + token; the DB stores a hash and an encrypted copy', async () => {
     const { c, registration, email } = await customerWithRegistration(t);
     const { text, token } = await tokenFromQr(c, registration.id);
-    expect(text).toMatch(/^http:\/\/localhost:8787\/traced\/c\/#c1_[A-Za-z0-9_-]{43}$/);
+    expect(text).toMatch(/^http:\/\/localhost:8787\/sa\/en\/c\/#c1_[A-Za-z0-9_-]{43}$/);
     for (const pii of ['Layla', 'Harbi', email, '551234567', registration.patient.dateOfBirth, registration.trackingId]) expect(text).not.toContain(pii);
 
     const { rows } = await t.db.query<{ token_hmac: Buffer; token_enc: string; status: string }>(

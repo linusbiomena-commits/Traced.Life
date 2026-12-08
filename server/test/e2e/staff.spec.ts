@@ -62,11 +62,11 @@ async function customerWithQr(browser: Browser, firstName = 'Layla') {
 }
 
 async function staffSignIn(page: Page, email: string, lang: 'en' | 'ar' = 'en') {
-  await page.goto(`${lang === 'ar' ? '/ar' : ''}/traced/staff/sign-in/`);
+  await page.goto(`/sa/${lang}/staff/sign-in/`);
   await page.getByLabel(lang === 'ar' ? 'البريد الإلكتروني' : 'Email address', { exact: true }).fill(email);
   await page.getByLabel(lang === 'ar' ? 'كلمة المرور' : 'Password', { exact: true }).fill(PASSWORD);
   await page.locator('form').getByRole('button', { name: lang === 'ar' ? 'تسجيل الدخول' : 'Sign in' }).click();
-  await page.waitForURL(`**${lang === 'ar' ? '/ar' : ''}/traced/staff/`);
+  await page.waitForURL(`**/sa/${lang}/staff/`);
 }
 
 // Each camera step runs in its own Edge instance (cameraPage); closed after every test.
@@ -89,7 +89,7 @@ test('staff invitation → account setup → sign in → dashboard', async ({ pa
   await shot(page, '01-staff-sign-in-en');
   await page.locator('form').getByRole('button', { name: 'Sign in' }).click();
   // Two-step verification is optional (owner policy): password sign-in opens the Partner Portal directly.
-  await page.waitForURL('**/traced/staff/');
+  await page.waitForURL('**/sa/en/staff/');
   await expect(page.getByRole('heading', { name: 'Hello, Sara' })).toBeVisible();
   // Migration 0038: the working branch is shown with a "Change branch" panel (region/city filters, search) when there are two or more.
   await expect(page.getByText('Working branch', { exact: true })).toBeVisible();
@@ -101,16 +101,16 @@ test('staff invitation → account setup → sign in → dashboard', async ({ pa
   await expect(page.getByRole('navigation', { name: 'Partner Portal navigation' })).toBeVisible();
   await shot(page, '02-staff-dashboard-en');
   // Settings shows the optional two-step status; the member turns it on voluntarily, then can replace recovery codes.
-  await page.goto('/traced/staff/settings/');
+  await page.goto('/sa/en/staff/settings/');
   const sec = page.locator('section[aria-labelledby="mfaset"]');
   await expect(sec.getByRole('heading', { name: 'Two-step verification', level: 2 })).toBeVisible();
   await expect(sec).toContainText('Not set up');
   await expect(sec).toContainText('Optional (recommended)');
   await sec.getByRole('link', { name: 'Set up two-step verification' }).click();
-  await page.waitForURL('**/traced/admin/two-step/**');
+  await page.waitForURL('**/sa/en/admin/two-step/**');
   await expect(page.locator('.p-badge').first()).toHaveText('Partner Portal');
   await enrolTwoStepUi(page);
-  await page.waitForURL('**/traced/staff/settings/**');
+  await page.waitForURL('**/sa/en/staff/settings/**');
   await expect(sec).toContainText('On (authenticator app)');
   await expect(sec.getByRole('button', { name: 'Turn off two-step verification' })).toBeVisible();
   await expect(sec.getByRole('button', { name: 'Create new recovery codes' })).toBeVisible();
@@ -126,9 +126,9 @@ test('full collection with the simulated camera: scan → age/gender only → ve
   await staffSignIn(page, email);
 
   await page.getByRole('link', { name: 'Scan QR code' }).click();
-  await page.waitForURL('**/traced/staff/scan/');
+  await page.waitForURL('**/sa/en/staff/scan/');
   await shot(page, '03-scanner-idle-en');
-  const cam = track(await cameraPage(page, cust.text, '/traced/staff/scan/')); // the "customer" holds their QR up to the camera
+  const cam = track(await cameraPage(page, cust.text, '/sa/en/staff/scan/')); // the "customer" holds their QR up to the camera
   await page.goto('about:blank');
   page = cam.page;
   await page.getByRole('button', { name: 'Start camera' }).click();
@@ -196,7 +196,7 @@ test('full collection with the simulated camera: scan → age/gender only → ve
   await shot(page, '08-collection-history-en');
 
   // The customer's own page now shows the collection (the page refreshes itself; reload here).
-  await cust.page.goto(`/traced/account/registration/?id=${cust.reg.id}`);
+  await cust.page.goto(`/sa/en/account/registration/?id=${cust.reg.id}`);
   await expect(cust.page.getByText('Sample collected', { exact: true }).first()).toBeVisible();
   await expect(cust.page.getByText('This QR code was used when the sample was collected and is no longer valid.')).toBeVisible();
   await expect(cust.page.locator('img.p-qr')).toHaveCount(0);
@@ -210,10 +210,10 @@ test('invalid input: unknown QR, tracking ID only, and a non-TRACED code', async
   await page.getByLabel('New password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Activate account' }).click();
   await staffSignIn(page, email);
-  await page.goto('/traced/staff/scan/');
+  await page.goto('/sa/en/staff/scan/');
 
   const manual = page.getByLabel('QR code content');
-  await manual.fill(`http://localhost:8791/traced/c/#c1_${'A'.repeat(43)}`);
+  await manual.fill(`http://localhost:8791/sa/en/c/#c1_${'A'.repeat(43)}`);
   await manual.press('Enter'); // keyboard / USB scanner path
   await expect(page.getByText('This QR code is not recognised.')).toBeVisible();
   await shot(page, '10-invalid-qr-en');
@@ -223,10 +223,10 @@ test('invalid input: unknown QR, tracking ID only, and a non-TRACED code', async
   await page.getByRole('button', { name: 'Check code' }).click();
   await expect(page.getByText('A tracking ID can’t be used to collect a sample.')).toBeVisible();
 
-  const cam = track(await cameraPage(page, 'https://example.com/some/other/link', '/traced/staff/scan/')); // arbitrary URL in a QR: never opened
+  const cam = track(await cameraPage(page, 'https://example.com/some/other/link', '/sa/en/staff/scan/')); // arbitrary URL in a QR: never opened
   await cam.page.getByRole('button', { name: 'Start camera' }).click();
   await expect(cam.page.getByText('This is not a TRACED customer QR code.')).toBeVisible({ timeout: 20_000 });
-  expect(cam.page.url()).toContain('/traced/staff/scan/');
+  expect(cam.page.url()).toContain('/sa/en/staff/scan/');
 });
 
 test('camera errors: permission denied and no camera', async ({ page }) => {
@@ -239,20 +239,20 @@ test('camera errors: permission denied and no camera', async ({ page }) => {
   await page.addInitScript(() => {
     navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('denied', (window as unknown as { __camErr?: string }).__camErr ?? 'NotAllowedError'));
   });
-  await page.goto('/traced/staff/scan/');
+  await page.goto('/sa/en/staff/scan/');
   await page.getByRole('button', { name: 'Start camera' }).click();
   await expect(page.getByText('Camera access was denied.', { exact: false })).toBeVisible();
   await shot(page, '11-camera-permission-denied-en');
 
   await page.addInitScript(() => { (window as unknown as { __camErr?: string }).__camErr = 'NotFoundError'; });
-  await page.goto('/traced/staff/scan/');
+  await page.goto('/sa/en/staff/scan/');
   await page.getByRole('button', { name: 'Start camera' }).click();
   await expect(page.getByText('No camera was found on this device.', { exact: false })).toBeVisible();
 });
 
 test('access control in the browser: customers can’t use the staff portal; staff are routed to it', async ({ page, browser }) => {
   const cust = await customerWithQr(browser, 'Huda');
-  await cust.page.goto('/traced/staff/scan/');
+  await cust.page.goto('/sa/en/staff/scan/');
   await expect(cust.page.getByRole('heading', { name: 'No access' })).toBeVisible();
   await expect(cust.page.locator('video')).toHaveCount(0);
   await cust.ctx.close();
@@ -261,13 +261,13 @@ test('access control in the browser: customers can’t use the staff portal; sta
   await page.goto(setupLink);
   await page.getByLabel('New password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Activate account' }).click();
-  await page.goto('/traced/account/sign-in/');
+  await page.goto('/sa/en/account/sign-in/');
   await page.getByLabel('Email address', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.locator('form').getByRole('button', { name: 'Sign in' }).click();
-  await page.waitForURL('**/traced/staff/'); // staff signing in on the customer page land in their portal
-  await page.goto('/traced/staff/sign-in/');
-  await page.waitForURL('**/traced/staff/');
+  await page.waitForURL('**/sa/en/staff/'); // staff signing in on the customer page land in their portal
+  await page.goto('/sa/en/staff/sign-in/');
+  await page.waitForURL('**/sa/en/staff/');
 });
 
 test('Arabic staff portal is right-to-left and fully Arabic', async ({ page, browser }) => {
@@ -281,8 +281,8 @@ test('Arabic staff portal is right-to-left and fully Arabic', async ({ page, bro
   await expect(page.getByRole('heading', { name: 'مرحبًا، ريم' })).toBeVisible();
   await shot(page, '12-staff-dashboard-ar');
   await page.getByRole('link', { name: 'مسح رمز QR' }).click();
-  await page.waitForURL('**/ar/traced/staff/scan/');
-  const cam = track(await cameraPage(page, cust.text, '/ar/traced/staff/scan/'));
+  await page.waitForURL('**/sa/ar/staff/scan/');
+  const cam = track(await cameraPage(page, cust.text, '/sa/ar/staff/scan/'));
   await page.goto('about:blank');
   page = cam.page;
   await page.getByRole('button', { name: 'تشغيل الكاميرا' }).click();
@@ -310,7 +310,7 @@ test.describe('mobile staff portal (375 × 812)', () => {
     await noHorizontalScroll(page);
     await shot(page, '14-mobile-staff-dashboard');
 
-    const blank = track(await cameraPage(page, null, '/traced/staff/scan/', { mobile: true })); // live preview without a code first
+    const blank = track(await cameraPage(page, null, '/sa/en/staff/scan/', { mobile: true })); // live preview without a code first
     await page.goto('about:blank');
     page = blank.page;
     await page.getByRole('button', { name: 'Start camera' }).click();
@@ -322,14 +322,14 @@ test.describe('mobile staff portal (375 × 812)', () => {
     expect(await page.evaluate(() => (document.querySelector('video') as HTMLVideoElement | null)?.srcObject ?? null)).toBeNull();
 
     // A different camera video means a different browser instance (see cameraPage).
-    const cam = track(await cameraPage(page, cust.text, '/traced/staff/scan/', { mobile: true }));
+    const cam = track(await cameraPage(page, cust.text, '/sa/en/staff/scan/', { mobile: true }));
     page = cam.page;
     await blank.close();
     await page.getByRole('button', { name: 'Start camera' }).click();
     await expect(page.getByRole('heading', { name: 'Valid QR code' })).toBeVisible({ timeout: 20_000 });
     await noHorizontalScroll(page);
     await shot(page, '16-mobile-scan-result');
-    await page.goto('/traced/staff/history/');
+    await page.goto('/sa/en/staff/history/');
     await noHorizontalScroll(page);
     await cust.ctx.close();
   });

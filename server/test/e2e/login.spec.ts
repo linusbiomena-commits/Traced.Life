@@ -46,7 +46,7 @@ async function freshPage(browser: Browser) {
 }
 
 async function activate(page: Page, token: string) {
-  await page.goto('/traced/account/sign-in/');
+  await page.goto('/sa/en/account/sign-in/');
   const r = await page.evaluate(async ({ token, password }) => (await fetch('/api/v1/auth/account-setup', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, password }),
   })).status, { token, password: PASSWORD });
@@ -61,10 +61,10 @@ async function signInAt(page: Page, url: string, email: string) {
 }
 
 test('customer sign-in page shows discreet Staff Login | Admin Login links (EN, AR, mobile) that open the real sign-in pages', async ({ page, browser }) => {
-  await page.goto('/traced/account/sign-in/');
+  await page.goto('/sa/en/account/sign-in/');
   const links = page.getByRole('navigation', { name: 'Staff and administrator sign-in' });
-  await expect(links.getByRole('link', { name: 'Staff Login' })).toHaveAttribute('href', '/traced/staff/sign-in/');
-  await expect(links.getByRole('link', { name: 'Admin Login' })).toHaveAttribute('href', '/traced/admin/sign-in/');
+  await expect(links.getByRole('link', { name: 'Staff Login' })).toHaveAttribute('href', '/sa/en/staff/sign-in/');
+  await expect(links.getByRole('link', { name: 'Admin Login' })).toHaveAttribute('href', '/sa/en/admin/sign-in/');
   await expect(page.getByRole('link', { name: 'Create an account' })).toBeVisible(); // existing link kept
   await shot(page, 'a01-customer-sign-in-links-en');
   await links.getByRole('link', { name: 'Staff Login' }).click();
@@ -75,15 +75,15 @@ test('customer sign-in page shows discreet Staff Login | Admin Login links (EN, 
   // No registration for staff or admins.
   await expect(page.getByRole('link', { name: /Create/ })).toHaveCount(0);
 
-  await page.goto('/ar/traced/account/sign-in/');
+  await page.goto('/sa/ar/account/sign-in/');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-  await expect(page.getByRole('link', { name: 'دخول الموظفين' })).toHaveAttribute('href', '/ar/traced/staff/sign-in/');
-  await expect(page.getByRole('link', { name: 'دخول الإدارة' })).toHaveAttribute('href', '/ar/traced/admin/sign-in/');
+  await expect(page.getByRole('link', { name: 'دخول الموظفين' })).toHaveAttribute('href', '/sa/ar/staff/sign-in/');
+  await expect(page.getByRole('link', { name: 'دخول الإدارة' })).toHaveAttribute('href', '/sa/ar/admin/sign-in/');
   await shot(page, 'a02-customer-sign-in-links-ar');
 
   const mobile = await browser.newContext({ viewport: { width: 375, height: 812 }, isMobile: true });
   const mp = await mobile.newPage();
-  for (const p of ['/traced/account/sign-in/', '/ar/traced/account/sign-in/']) {
+  for (const p of ['/sa/en/account/sign-in/', '/sa/ar/account/sign-in/']) {
     await mp.goto(p);
     await expect(mp.getByRole('link', { name: /Staff Login|دخول الموظفين/ })).toBeVisible();
     await noHorizontalScroll(mp);
@@ -101,11 +101,11 @@ test('role-based redirection from every sign-in page; `next` links into another 
     const me = await (await fetch('/api/v1/auth/me')).json();
     await fetch('/api/v1/auth/sign-out', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': me.csrfToken }, body: '{}' });
   });
-  await signInAt(c.page, '/traced/admin/sign-in/?next=%2Ftraced%2Fadmin%2Fregistrations%2F', custEmail);
-  await c.page.waitForURL('**/traced/account/');
-  await c.page.goto('/traced/admin/');
+  await signInAt(c.page, '/sa/en/admin/sign-in/?next=%2Fsa%2Fen%2Fadmin%2Fregistrations%2F', custEmail);
+  await c.page.waitForURL('**/sa/en/account/');
+  await c.page.goto('/sa/en/admin/');
   await expect(c.page.getByRole('heading', { name: 'No access' })).toBeVisible();
-  await c.page.goto('/traced/staff/');
+  await c.page.goto('/sa/en/staff/');
   await expect(c.page.getByRole('heading', { name: 'No access' })).toBeVisible();
   await c.ctx.close();
 
@@ -113,33 +113,33 @@ test('role-based redirection from every sign-in page; `next` links into another 
   const staff = await account(['collection_staff'], ['DEV-RUH-01']);
   const s = await freshPage(browser);
   await activate(s.page, staff.token);
-  await signInAt(s.page, '/traced/admin/sign-in/', staff.email);
-  await s.page.waitForURL('**/traced/staff/');
-  await s.page.goto('/traced/account/');
-  await s.page.waitForURL('**/traced/staff/'); // customer-only pages send staff to their portal
-  await s.page.goto('/traced/admin/registrations/');
+  await signInAt(s.page, '/sa/en/admin/sign-in/', staff.email);
+  await s.page.waitForURL('**/sa/en/staff/');
+  await s.page.goto('/sa/en/account/');
+  await s.page.waitForURL('**/sa/en/staff/'); // customer-only pages send staff to their portal
+  await s.page.goto('/sa/en/admin/registrations/');
   await expect(s.page.getByRole('heading', { name: 'No access' })).toBeVisible();
   await s.ctx.close();
 
   // Two-step verification is optional (owner policy): admin and super admin signing in on the customer or staff page
   // go straight to the admin area (the customer-area next link is not kept).
-  for (const [roles, url] of [[['admin'], '/traced/account/sign-in/'], [['super_admin'], '/traced/staff/sign-in/']] as [RoleKey[], string][]) {
+  for (const [roles, url] of [[['admin'], '/sa/en/account/sign-in/'], [['super_admin'], '/sa/en/staff/sign-in/']] as [RoleKey[], string][]) {
     const a = await account(roles);
     const p = await freshPage(browser);
     await activate(p.page, a.token);
-    await signInAt(p.page, `${url}?next=%2Ftraced%2Faccount%2Fregistrations%2F`, a.email);
-    await p.page.waitForURL('**/traced/admin/');
+    await signInAt(p.page, `${url}?next=%2Fsa%2Fen%2Faccount%2Fregistrations%2F`, a.email);
+    await p.page.waitForURL('**/sa/en/admin/');
     expect(p.page.url()).not.toContain('account');
     expect(p.page.url()).not.toContain('two-step');
     // After turning two-step on voluntarily, a new sign-in must pass it before any admin page.
     if (roles[0] === 'super_admin') {
-      await p.page.goto('/traced/admin/two-step/?enrol=1');
+      await p.page.goto('/sa/en/admin/two-step/?enrol=1');
       await enrolTwoStepUi(p.page);
       const q = await freshPage(browser);
-      await signInAt(q.page, '/traced/admin/sign-in/', a.email);
-      await q.page.waitForURL('**/traced/admin/two-step/**');
-      await q.page.goto('/traced/admin/');
-      await q.page.waitForURL('**/traced/admin/two-step/**'); // enrolled accounts always verify
+      await signInAt(q.page, '/sa/en/admin/sign-in/', a.email);
+      await q.page.waitForURL('**/sa/en/admin/two-step/**');
+      await q.page.goto('/sa/en/admin/');
+      await q.page.waitForURL('**/sa/en/admin/two-step/**'); // enrolled accounts always verify
       await q.ctx.close();
     }
     await p.ctx.close();
@@ -149,8 +149,8 @@ test('role-based redirection from every sign-in page; `next` links into another 
   const aud = await account(['auditor']);
   const ap = await freshPage(browser);
   await activate(ap.page, aud.token);
-  await signInAt(ap.page, '/traced/account/sign-in/', aud.email);
-  await ap.page.waitForURL('**/traced/admin/**');
+  await signInAt(ap.page, '/sa/en/account/sign-in/', aud.email);
+  await ap.page.waitForURL('**/sa/en/admin/**');
   expect(ap.page.url()).not.toContain('two-step');
   await ap.ctx.close();
 
@@ -158,8 +158,8 @@ test('role-based redirection from every sign-in page; `next` links into another 
   const lab = await account(['lab_operator']);
   const lp = await freshPage(browser);
   await activate(lp.page, lab.token);
-  await signInAt(lp.page, '/traced/account/sign-in/', lab.email);
-  await lp.page.waitForURL('**/traced/lab/**');
-  expect(decodeURIComponent(lp.page.url())).not.toContain('/traced/account/');
+  await signInAt(lp.page, '/sa/en/account/sign-in/', lab.email);
+  await lp.page.waitForURL('**/sa/en/lab/**');
+  expect(decodeURIComponent(lp.page.url())).not.toContain('/sa/en/account/');
   await lp.ctx.close();
 });

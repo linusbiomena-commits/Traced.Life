@@ -49,7 +49,7 @@ describe('portal pages', () => {
   });
 
   it('portal pages: strict CSP, noindex, no third-party or inline scripts, correct language', () => {
-    const dirs = ['account', 'c', 's', 'k', 'staff', 'admin', 'lab'].flatMap((d) => [`dist/traced/${d}`, `dist/ar/traced/${d}`]);
+    const dirs = ['account', 'c', 's', 'k', 'staff', 'admin', 'lab'].flatMap((d) => [`dist/sa/en/${d}`, `dist/sa/ar/${d}`]);
     const pages = dirs.flatMap((d) => files(path.join(ROOT, d), '.html'));
     expect(pages).toHaveLength(120); // D16: + Partner Pickups (1 × EN/AR). Migration 0025: + central inventory, MENA receipt, international shipments (3 × EN/AR). D10: staff label + admin sample-label pages removed (2 × EN/AR). Before: 18 customer/staff/QR + 13 admin (Phase 5) + 10 Phase 6 + 2 Phase 7 + 1 Phase 9 (lab reports) admin pages + 6 Phase 9 kit pages (+ Milestone 4) + 4 Milestone 5 pages (My Reports, partner reports, review queue, review record) × EN/AR
     for (const p of pages) {
@@ -95,7 +95,7 @@ describe('portal pages', () => {
 describe('public website navigation', () => {
   const publicPages = files(path.join(ROOT, 'dist'), 'index.html')
     .map((f) => path.relative(ROOT, f).replace(/\\/g, '/'))
-    .filter((f) => /^dist\/(ar\/)?traced\//.test(f) && !/\/(portal|media|account|staff|admin|lab)\//.test(f));
+    .filter((f) => /^dist\/sa\/(en|ar)\//.test(f) && !/\/(portal|media|account|staff|admin|lab)\//.test(f));
   const LOGO = /<a\b[^>]*?\bhref="([^"]*)"[^>]*>(?:(?!<\/a>)[\s\S]){0,400}?<img\b[^>]*\bsrc="\/media\/traced-mena-logo\.png"/;
   const PACKAGES = /<a\b[^>]*\bhref="([^"]*#traced-packages)"[^>]*>((?:(?!<\/a>)[\s\S]){0,600})<\/a>/g;
 
@@ -106,7 +106,7 @@ describe('public website navigation', () => {
       const m = LOGO.exec(html);
       if (!m) continue;
       withLogo++;
-      expect(m[1], rel).toBe(rel.startsWith('dist/ar/') ? '/ar/traced/' : '/traced/');
+      expect(m[1], rel).toBe(rel.startsWith('dist/sa/ar/') ? '/sa/ar/' : '/sa/en/');
     }
     expect(withLogo).toBeGreaterThanOrEqual(55);
   });
@@ -118,7 +118,7 @@ describe('public website navigation', () => {
       for (const a of html.matchAll(PACKAGES)) {
         const text = (a[2] ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
         expect(text, `${rel}: ${a[1]}`).toMatch(/^(Shop|المتجر)$/);
-        expect(a[1], rel).toBe(rel.startsWith('dist/ar/') ? '/ar/traced/products/test/#traced-packages' : '/traced/products/test/#traced-packages');
+        expect(a[1], rel).toBe(rel.startsWith('dist/sa/ar/') ? '/sa/ar/products/test/#traced-packages' : '/sa/en/products/test/#traced-packages');
         shopLinks++;
       }
     }
@@ -129,7 +129,7 @@ describe('public website navigation', () => {
   // A deferred external script was not enough (it waited ~3 s behind third-party deferred scripts), so the code is inline.
   it('every page with the packages section carries the inline anchor-scroll code exactly once, not deferred', () => {
     const withPackages = publicPages.filter((rel) => readFileSync(path.join(ROOT, rel), 'utf8').includes('id="traced-packages"'));
-    expect(withPackages.sort()).toEqual(['dist/ar/traced/products/test/index.html', 'dist/traced/products/test/index.html']);
+    expect(withPackages.sort()).toEqual(['dist/sa/ar/products/test/index.html', 'dist/sa/en/products/test/index.html']);
     const snippet = readFileSync(path.join(ROOT, 'scripts/public-snippets/anchor-scroll.js'), 'utf8').trim();
     for (const rel of withPackages) {
       const html = readFileSync(path.join(ROOT, rel), 'utf8');
@@ -152,7 +152,7 @@ describe('public website navigation', () => {
   it('every internal TRACED link on the public pages resolves to a published page or file', () => {
     const broken = new Set<string>();
     for (const rel of publicPages) {
-      for (const m of readFileSync(path.join(ROOT, rel), 'utf8').matchAll(/href="(\/(?:ar\/)?traced\/[^"#?]*)/g)) {
+      for (const m of readFileSync(path.join(ROOT, rel), 'utf8').matchAll(/href="(\/sa\/(?:en|ar)\/[^"#?]*)/g)) {
         const target = path.join(ROOT, 'dist', decodeURIComponent(m[1]!));
         const ok = [target, path.join(target, 'index.html')].some((t) => { try { return statSync(t).isFile(); } catch { return false; } });
         if (!ok) broken.add(`${rel}: ${m[1]}`);
@@ -165,14 +165,14 @@ describe('public website navigation', () => {
   // page again (not the 29 Nov redirect stub to Arabic) with the same sections as the Arabic one, and no landing turns
   // the language switch off.
   it('the whole public site is bilingual: same pages in English and Arabic, both landings full pages with the switch on', () => {
-    const en = publicPages.filter((p) => !p.startsWith('dist/ar/')).map((p) => p.replace(/^dist\//, '')).sort();
-    const ar = publicPages.filter((p) => p.startsWith('dist/ar/')).map((p) => p.replace(/^dist\/ar\//, '')).sort();
+    const en = publicPages.filter((p) => p.startsWith('dist/sa/en/')).map((p) => p.replace(/^dist\/sa\/en\//, '')).sort();
+    const ar = publicPages.filter((p) => p.startsWith('dist/sa/ar/')).map((p) => p.replace(/^dist\/sa\/ar\//, '')).sort();
     expect(ar).toEqual(en);
     const sections = (html: string) => [...html.matchAll(/id="(shopify-section-[^"]+|traced-[a-z-]+)"/g)].map((m) => m[1]);
-    const enHome = readFileSync(path.join(ROOT, 'dist/traced/index.html'), 'utf8');
-    const arHome = readFileSync(path.join(ROOT, 'dist/ar/traced/index.html'), 'utf8');
+    const enHome = readFileSync(path.join(ROOT, 'dist/sa/en/index.html'), 'utf8');
+    const arHome = readFileSync(path.join(ROOT, 'dist/sa/ar/index.html'), 'utf8');
     expect(enHome).not.toContain('data-traced-redirect-stub');
-    expect(enHome).toContain('<link rel="canonical" href="https://www.tracedmena.life/traced/">');
+    expect(enHome).toContain('<link rel="canonical" href="https://www.tracedmena.life/sa/en/">');
     expect(enHome).toContain('Sample collection options');
     expect(sections(enHome)).toEqual(sections(arHome));
     // Collection options (owner, 5 Dec 2026): three cards, the third at a partner branch (not "a Wareed branch"); no
@@ -209,13 +209,13 @@ describe('public website navigation', () => {
     }
     expect(readFileSync(path.join(ROOT, 'dist/traced-enquiry.js'), 'utf8')).toContain("var TO = 'info@tracedmena.life';");
     // Owner, 6 Dec 2026: the home and Store pages and the Terms refer to partners, not Wareed.
-    for (const rel of ['traced/index.html', 'ar/traced/index.html', 'traced/products/test/index.html', 'ar/traced/products/test/index.html',
-      'traced/policies/terms-of-service/index.html', 'ar/traced/policies/terms-of-service/index.html']) {
+    for (const rel of ['sa/en/index.html', 'sa/ar/index.html', 'sa/en/products/test/index.html', 'sa/ar/products/test/index.html',
+      'sa/en/policies/terms-of-service/index.html', 'sa/ar/policies/terms-of-service/index.html']) {
       expect(readFileSync(path.join(ROOT, 'dist', rel), 'utf8'), rel).not.toMatch(/Wareed|وريد|فروع وريد|أطباء وريد|تطبيق وريد|فريق وريد/);
     }
     for (const [rel, title, first] of [
-      ['dist/traced/policies/terms-of-service/index.html', 'Terms and Conditions', '1. About these Terms'],
-      ['dist/ar/traced/policies/terms-of-service/index.html', 'الشروط والأحكام', '1. نبذة عن هذه الشروط'],
+      ['dist/sa/en/policies/terms-of-service/index.html', 'Terms and Conditions', '1. About these Terms'],
+      ['dist/sa/ar/policies/terms-of-service/index.html', 'الشروط والأحكام', '1. نبذة عن هذه الشروط'],
     ] as const) {
       const html = readFileSync(path.join(ROOT, rel), 'utf8');
       expect(html).not.toContain('window.location.replace(');
@@ -229,7 +229,7 @@ describe('public website navigation', () => {
 
   it('packages show no pricing, Duo wording, and the US address is labelled Lab (owner, 7 Dec 2026)', () => {
     for (const lang of ['en', 'ar'] as const) {
-      const rel = lang === 'en' ? 'traced/products/test/index.html' : 'ar/traced/products/test/index.html';
+      const rel = `sa/${lang}/products/test/index.html`;
       const html = readFileSync(path.join(ROOT, 'dist', rel), 'utf8');
       const a = html.indexOf('<!-- traced-packages-2026-12');
       const section = html.slice(a, html.indexOf('<!-- /traced-packages-2026-12 -->'));
@@ -243,7 +243,7 @@ describe('public website navigation', () => {
       expect(html, rel).not.toMatch(/og:price|product:price|"offers"|priceCurrency|29900|23900|299\.0|239\.0|\$299|\$239/);
       for (const m of html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) expect(() => JSON.parse(m[1]!), rel).not.toThrow();
     }
-    const en = readFileSync(path.join(ROOT, 'dist/traced/products/test/index.html'), 'utf8');
+    const en = readFileSync(path.join(ROOT, 'dist/sa/en/products/test/index.html'), 'utf8');
     expect(en).toContain('<li>Two doctor reviews</li><li>One blood panel</li>');
     for (const rel of publicPages) {
       const html = readFileSync(path.join(ROOT, rel), 'utf8');
@@ -264,3 +264,32 @@ describe('committed evidence', () => {
   }, 300_000);
 });
 
+
+// URL structure (owner, 8 Dec 2026): tracedmena.life/ chooses country and language; pages live under /<country>/<language>/.
+// Old /traced/ and /ar/traced/ URLs are 301-redirected by middleware.ts (vercel-middleware.test.ts), never linked.
+describe('country and language URL structure', () => {
+  // Also the regex-escaped form (e.g. /^\/(?:ar\/)?traced\/account\//) used in page scripts.
+  const OLD = /\btraced\\?\/[(a-z]|(?:href|src|action|content)="(?:https?:\/\/(?:www\.)?tracedmena\.life)?\/(?:ar\/)?traced(?:\/|")|["'`]\/ar\/traced\/|["'`]\/traced\//;
+  it('no page or site script links to an old /traced/ or /ar/traced/ address', () => {
+    const offenders = [...files(path.join(ROOT, 'dist'), '.html'), ...files(path.join(ROOT, 'dist'), '.js')]
+      .filter((f) => !f.includes(`${path.sep}vendor${path.sep}`) && OLD.test(readFileSync(f, 'utf8')))
+      .map((f) => path.relative(ROOT, f));
+    expect(offenders).toEqual([]);
+  });
+
+  it('the site root is the selector: Saudi Arabia in Arabic and English, no redirect away', () => {
+    const html = readFileSync(path.join(ROOT, 'dist/index.html'), 'utf8');
+    expect(html).toContain('data-traced-site-selector');
+    expect(html).toContain('href="/sa/ar/"');
+    expect(html).toContain('href="/sa/en/"');
+    expect(html).not.toMatch(/http-equiv="refresh"/);
+    expect(html).toContain('<link rel="alternate" hreflang="x-default" href="https://www.tracedmena.life/">');
+  });
+
+  it('every page exists at /sa/en/ and /sa/ar/, and the old folders are gone', () => {
+    for (const d of ['traced', 'ar']) expect(() => statSync(path.join(ROOT, 'dist', d)), d).toThrow();
+    for (const p of ['index.html', 'products/test/index.html', 'account/sign-up/index.html', 'c/index.html', 'k/index.html', 's/index.html', 'admin/sign-in/index.html']) {
+      for (const l of ['en', 'ar']) expect(statSync(path.join(ROOT, 'dist/sa', l, p)).isFile(), `${l}/${p}`).toBe(true);
+    }
+  });
+});

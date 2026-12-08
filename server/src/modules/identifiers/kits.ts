@@ -30,7 +30,8 @@ export const kitCode = (seq: number | bigint) => `TRC-SA-${BigInt(seq) < 100000n
 
 export const kitTokenHmac = (deps: Deps, token: string) => hmac(deps.config.tokenHmacKey, `qr:kit:${token}`);
 const encContext = (kitId: string) => `kit_qr:${kitId}`;
-export const kitQrUrl = (appOrigin: string, token: string) => `${appOrigin}/traced/k/#${token}`;
+// Labels printed before 8 Dec 2026 carry /traced/k/#…; the website redirects (301, fragment kept) to /sa/en/k/.
+export const kitQrUrl = (appOrigin: string, token: string) => `${appOrigin}/sa/en/k/#${token}`;
 
 export function parseKitCode(scanned: string): { kind: 'token'; value: string } | { kind: 'kit_id'; value: string } | null {
   const value = scanned.trim();

@@ -18,8 +18,8 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MARKER = 'data-traced-privacy-status';
 const PAGES = [
-  { file: 'dist/traced/policies/privacy-policy/index.html', lang: 'en' },
-  { file: 'dist/ar/traced/policies/privacy-policy/index.html', lang: 'ar' },
+  { file: 'dist/sa/en/policies/privacy-policy/index.html', lang: 'en' },
+  { file: 'dist/sa/ar/policies/privacy-policy/index.html', lang: 'ar' },
 ];
 const TEXT = {
   en: {

@@ -42,7 +42,7 @@ describe('local test-account CLI (dev:test-accounts)', () => {
   it('links work through the normal flows, and set-up accounts get a reset link only with --reset', async () => {
     const customer = TEST_ACCOUNTS.find((a) => a.key === 'customer')!;
     const r = await ensureTestAccount(t.db, t.config, customer, false);
-    expect(r.link).toContain('/traced/account/reset-password/');
+    expect(r.link).toContain('/sa/en/account/reset-password/');
     expect((await t.client().post('/auth/password/reset', { token: token(r.link!), password: GOOD_PASSWORD })).status).toBe(200);
     const signIn = await t.client().post('/auth/sign-in', { email: customer.email, password: GOOD_PASSWORD });
     expect(signIn.status).toBe(200);
@@ -53,7 +53,7 @@ describe('local test-account CLI (dev:test-accounts)', () => {
 
     const auditor = TEST_ACCOUNTS.find((a) => a.key === 'auditor')!;
     const a = await ensureTestAccount(t.db, t.config, auditor, false);
-    expect(a.link).toContain('/traced/admin/accept-invite/');
+    expect(a.link).toContain('/sa/en/admin/accept-invite/');
     expect((await t.client().post('/auth/account-setup', { token: token(a.link!), password: GOOD_PASSWORD })).status).toBe(200);
     // Two-step verification is optional (migration 0028): the auditor works with the password, within its role.
     const c = t.client();

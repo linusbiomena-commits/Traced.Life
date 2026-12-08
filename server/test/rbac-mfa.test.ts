@@ -27,7 +27,7 @@ describe('staff-side accounts', () => {
 
   it('cannot sign in before the setup link is used, and the link works once', async () => {
     const { setupLink } = await createStaffAccount(t.deps, { email: 'new.staff@example.com', roles: ['collection_staff'], locale: 'ar', meta: cli });
-    expect(setupLink).toContain('/ar/traced/staff/accept-invite/#token=');
+    expect(setupLink).toContain('/sa/ar/staff/accept-invite/#token=');
     expect((await t.client().post('/auth/sign-in', { email: 'new.staff@example.com', password: GOOD_PASSWORD })).status).toBe(401);
     const token = setupLink.split('#token=')[1]!;
     expect((await t.client().post('/auth/account-setup', { token, password: GOOD_PASSWORD })).status).toBe(200);

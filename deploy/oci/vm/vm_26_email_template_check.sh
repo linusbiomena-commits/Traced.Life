@@ -9,7 +9,7 @@ echo "image traced-api:$REF"
 docker run --rm "traced-api:$REF" node --import tsx -e "
 import('./server/src/modules/mail/templates.ts').then((m) => {
   for (const name of ['verify_email','reset_password','password_changed','account_setup','account_exists']) for (const l of ['en','ar']) {
-    const r = m.renderTemplate(name, l, { link: 'https://www.tracedmena.life/traced/account/x' });
+    const r = m.renderTemplate(name, l, { link: 'https://www.tracedmena.life/sa/en/account/x' });
     const img = (r.html.match(/<img src=\"[^\"]+\" width=\"\\d+\" height=\"\\d+\" alt=\"[^\"]+\"/) || ['NO LOGO'])[0];
     console.log(name.padEnd(17), l, img.includes(m.LOGO_URL) ? 'logo OK' : 'LOGO MISSING', '| text part', r.text.length > 20 ? 'OK' : 'MISSING', '| ' + img);
   }

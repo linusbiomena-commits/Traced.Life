@@ -46,7 +46,7 @@ describe('kit generation, labels and stats', () => {
     const png = await getBinary(t, admin.c, `/admin/kits/${one.kits[0]!.id}/qr.png`);
     expect(png.status).toBe(200);
     const qr = decodeQrPng(png.body)!;
-    expect(qr).toMatch(/\/traced\/k\/#k1_[A-Za-z0-9_-]{43}$/);
+    expect(qr).toMatch(/\/sa\/en\/k\/#k1_[A-Za-z0-9_-]{43}$/);
     expect(qr).not.toContain(one.kits[0]!.kitId); // opaque: no identifier in the QR
     const again = decodeQrPng((await getBinary(t, admin.c, `/admin/kits/${one.kits[0]!.id}/qr.png`)).body);
     expect(again).toBe(qr); // permanent

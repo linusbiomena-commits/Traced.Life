@@ -12,6 +12,12 @@
 // forwarded. Old links to the former access page are sent (308) to the page they were meant for, or to the
 // TRACED home page.
 //
+// URL structure (owner decision 8 Dec 2026): tracedmena.life/ is the country and language selector; pages live
+// under /<country>/<language>/ (/sa/ar/, /sa/en/; later /ae/ar/, /ae/en/ ...). Every old URL is sent with a
+// PERMANENT 301 to its new equivalent, keeping the query (browsers keep the #fragment, so QR links such as
+// /traced/c/#c1_... and printed kit labels /traced/k/#k1_... keep working):
+//   /ar/traced/<rest>  -> /sa/ar/<rest>      /traced/<rest> -> /sa/en/<rest>      /ar/ -> /sa/ar/
+//
 // Vercel environment (Sensitive; never in Git): TRACED_API_ORIGIN, TRACED_PROXY_SECRET.
 
 // The edge runtime provides process.env; declared here because the build installs no @types/node.
@@ -22,15 +28,29 @@ export const config = { matcher: ['/:path*'] };
 /** Cookie name of the former restricted pilot; only stripped before forwarding to the API. */
 export const LEGACY_PILOT_COOKIE = '__Host-traced_pilot';
 const FORMER_ACCESS_PAGE = /^\/(ar\/)?traced\/pilot-access(\/|\/index\.html)?$/i;
+const LEGACY_AR = /^\/ar\/traced(?=\/|$)/i;
+const LEGACY_EN = /^\/traced(?=\/|$)/i;
+const LEGACY_AR_ROOT = /^\/ar(\/|\/index\.html)?$/i;
+
+/** New path for an old (pre-8 Dec 2026) site path, or null if the path is not an old one. */
+export function legacyPath(pathname: string): string | null {
+  if (LEGACY_AR_ROOT.test(pathname)) return '/sa/ar/';
+  if (LEGACY_AR.test(pathname)) return `/sa/ar${pathname.replace(LEGACY_AR, '') || '/'}`;
+  if (LEGACY_EN.test(pathname)) return `/sa/en${pathname.replace(LEGACY_EN, '') || '/'}`;
+  return null;
+}
 
 const err = (status: number, code: string, message: string) =>
   new Response(JSON.stringify({ error: { code, message } }), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 
 /** Same-site target for an old access-page link (?next=/traced/...), else the TRACED home page in that language. */
 export function formerAccessTarget(url: URL): string {
-  const home = /^\/ar\//i.test(url.pathname) ? '/ar/traced/' : '/traced/';
+  const home = /^\/ar\//i.test(url.pathname) ? '/sa/ar/' : '/sa/en/';
   const next = url.searchParams.get('next') ?? '';
-  return /^\/(ar\/)?traced\/[A-Za-z0-9\/._~%-]*(\?[^#\s]*)?$/.test(next) && !next.includes('//') && !/pilot-access/i.test(next) ? next : home;
+  if (!/^\/(ar\/)?traced\/[A-Za-z0-9\/._~%-]*(\?[^#\s]*)?$/.test(next) || next.includes('//') || /pilot-access/i.test(next)) return home;
+  const q = next.indexOf('?');
+  const p = q < 0 ? next : next.slice(0, q);
+  return (legacyPath(p) ?? home) + (q < 0 ? '' : next.slice(q));
 }
 
 /**
@@ -67,6 +87,8 @@ export default async function middleware(request: Request): Promise<Response> {
   if (FORMER_ACCESS_PAGE.test(url.pathname)) {
     return new Response(null, { status: 308, headers: { location: formerAccessTarget(url), 'cache-control': 'no-store' } });
   }
+  const moved = legacyPath(url.pathname);
+  if (moved) return new Response(null, { status: 301, headers: { location: moved + url.search } });
   if (url.pathname.startsWith('/api/v1/')) return apiRewrite(request, url);
   return new Response(null, { headers: { 'x-middleware-next': '1' } });
 }

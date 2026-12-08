@@ -55,7 +55,7 @@ async function adminPage(browser: Browser, roles: RoleKey[], name: string, lang:
   await ctx.setExtraHTTPHeaders({ 'x-forwarded-for': ip() });
   const page = await ctx.newPage();
   const token = /#token=([A-Za-z0-9_-]+)/.exec(setupLink)![1];
-  await page.goto('/traced/admin/sign-in/');
+  await page.goto('/sa/en/admin/sign-in/');
   const secret = await page.evaluate(async ({ token, email, password }) => {
     const j = (r: Response) => r.json();
     const post = (url: string, body: unknown, csrf?: string) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(csrf ? { 'X-CSRF-Token': csrf } : {}) }, body: JSON.stringify(body) });
@@ -101,13 +101,13 @@ test('admin invitation → set password → sign in → dashboard; optional two-
   await page.getByLabel('New password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Activate account' }).click();
   await page.getByRole('link', { name: 'Go to sign in' }).click();
-  await page.waitForURL('**/traced/admin/sign-in/');
+  await page.waitForURL('**/sa/en/admin/sign-in/');
   await page.getByLabel('Email address', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await shot(page, '01-admin-sign-in-en');
   await page.locator('form').getByRole('button', { name: 'Sign in' }).click();
   // Two-step verification is optional (owner policy): password sign-in goes straight to the dashboard.
-  await page.waitForURL('**/traced/admin/');
+  await page.waitForURL('**/sa/en/admin/');
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
   const nav = page.getByRole('navigation', { name: 'Admin navigation' });
   for (const item of ['Dashboard', 'Registrations', 'Staff', 'Branches', 'Instructions', 'Emails', 'Audit log', 'Settings']) await expect(nav.getByRole('link', { name: item })).toBeVisible();
@@ -118,7 +118,7 @@ test('admin invitation → set password → sign in → dashboard; optional two-
   const card = page.locator('section[aria-labelledby="mfaset"]');
   await expect(card.getByText('Optional (recommended)')).toBeVisible();
   await card.getByRole('link', { name: 'Set up two-step verification' }).click();
-  await page.waitForURL('**/traced/admin/two-step/**');
+  await page.waitForURL('**/sa/en/admin/two-step/**');
   await page.getByRole('button', { name: 'Start setup' }).click();
   await expect(page.locator('.p-mfa-qr')).toBeVisible();
   const secret = (await page.locator('.p-code').textContent())!;
@@ -135,15 +135,15 @@ test('admin invitation → set password → sign in → dashboard; optional two-
   await page.locator('.p-recovery').evaluate((el) => el.querySelectorAll('li').forEach((li) => { li.textContent = 'XXXXX-XXXXX'; })); // don't keep real codes in screenshots
   await shot(page, '03-admin-recovery-codes-en');
   await page.getByRole('button', { name: 'I have saved my codes' }).click();
-  await page.waitForURL('**/traced/admin/settings/**');
+  await page.waitForURL('**/sa/en/admin/settings/**');
   await expect(page.locator('section[aria-labelledby="mfaset"]').getByText('On (authenticator app)')).toBeVisible();
 });
 
 test('access control in the browser: customers and collection staff get “No access”; signed-out users go to admin sign-in', async ({ browser, page }) => {
-  await page.goto('/traced/admin/registrations/');
-  await page.waitForURL('**/traced/admin/sign-in/**');
+  await page.goto('/sa/en/admin/registrations/');
+  await page.waitForURL('**/sa/en/admin/sign-in/**');
   const cust = await customerRegistration(browser, 'Reem');
-  await cust.page.goto('/traced/admin/');
+  await cust.page.goto('/sa/en/admin/');
   await expect(cust.page.getByRole('heading', { name: 'No access' })).toBeVisible();
   await cust.ctx.close();
   // Collection staff: the admin portal is closed to them in the browser and at the API.
@@ -155,12 +155,12 @@ test('access control in the browser: customers and collection staff get “No ac
   await sp.goto(staff.setupLink);
   await sp.getByLabel('New password').fill(PASSWORD);
   await sp.getByRole('button', { name: 'Activate account' }).click();
-  await sp.goto('/traced/staff/sign-in/');
+  await sp.goto('/sa/en/staff/sign-in/');
   await sp.getByLabel('Email address', { exact: true }).fill(staff.email);
   await sp.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await sp.locator('form').getByRole('button', { name: 'Sign in' }).click();
-  await sp.waitForURL('**/traced/staff/'); // two-step verification is optional
-  for (const path of ['/traced/admin/', '/traced/admin/registrations/', '/traced/admin/audit/']) {
+  await sp.waitForURL('**/sa/en/staff/'); // two-step verification is optional
+  for (const path of ['/sa/en/admin/', '/sa/en/admin/registrations/', '/sa/en/admin/audit/']) {
     await sp.goto(path);
     await expect(sp.getByRole('heading', { name: 'No access' })).toBeVisible();
   }
@@ -171,19 +171,19 @@ test('access control in the browser: customers and collection staff get “No ac
   await page.goto(setupLink);
   await page.getByLabel('New password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Activate account' }).click();
-  await page.goto('/traced/admin/sign-in/');
+  await page.goto('/sa/en/admin/sign-in/');
   await page.getByLabel('Email address', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.locator('form').getByRole('button', { name: 'Sign in' }).click();
-  await page.waitForURL('**/traced/admin/');
-  await page.goto('/traced/admin/staff/');
+  await page.waitForURL('**/sa/en/admin/');
+  await page.goto('/sa/en/admin/staff/');
   await expect(page.getByRole('heading', { name: 'Staff', exact: true })).toBeVisible();
 });
 
 test('registrations: search, full record, branch transfer, patient correction and QR revocation; customer sees the change', async ({ browser }) => {
   const cust = await customerRegistration(browser, 'Joud');
   const { page } = await adminPage(browser, ['admin'], 'Lama Admin');
-  await page.goto('/traced/admin/registrations/');
+  await page.goto('/sa/en/admin/registrations/');
   await page.getByLabel('Search', { exact: true }).fill(cust.reg.trackingId);
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(page.getByRole('link', { name: cust.reg.trackingId })).toBeVisible();
@@ -221,7 +221,7 @@ test('registrations: search, full record, branch transfer, patient correction an
   await shot(page, '07-registration-after-actions-en');
 
   // The customer's page shows the new branch and the notice.
-  await cust.page.goto(`/traced/account/registration/?id=${cust.reg.id}`);
+  await cust.page.goto(`/sa/en/account/registration/?id=${cust.reg.id}`);
   await expect(cust.page.getByText(/Your collection branch was changed/)).toBeVisible();
   await shot(cust.page, '08-customer-branch-changed-en');
   await cust.ctx.close();
@@ -229,7 +229,7 @@ test('registrations: search, full record, branch transfer, patient correction an
 
 test('staff management: invite collection staff with branches, change branches, suspend', async ({ browser }) => {
   const { page } = await adminPage(browser, ['admin'], 'Staff Manager');
-  await page.goto('/traced/admin/staff/');
+  await page.goto('/sa/en/admin/staff/');
   await expect(page.getByRole('heading', { name: 'Invite a staff member' })).toBeVisible();
   const email = uniqueEmail('newstaff');
   const form = page.locator('form').filter({ has: page.getByRole('button', { name: 'Send invitation' }) });
@@ -242,7 +242,7 @@ test('staff management: invite collection staff with branches, change branches, 
   await form.getByRole('button', { name: 'Send invitation' }).click();
   await expect(page.getByText(`Invitation sent to ${email}.`).first()).toBeVisible();
   await expect(form.getByLabel('Partner Staff', { exact: true })).not.toBeChecked(); // the next invitation does not inherit it
-  expect(await mailLink(email, 'account_setup')).toContain('/traced/staff/accept-invite/');
+  expect(await mailLink(email, 'account_setup')).toContain('/sa/en/staff/accept-invite/');
   await shot(page, '09-staff-list-invite-en');
   await page.getByRole('link', { name: 'Abeer Alshehri' }).click();
   await expect(page.getByRole('heading', { name: 'Abeer Alshehri' })).toBeVisible();
@@ -264,7 +264,7 @@ test('staff management: invite collection staff with branches, change branches, 
 test('branches, instructions (draft → submit → super admin publishes provisional), email monitor and audit log', async ({ browser }) => {
   const admin = await adminPage(browser, ['admin'], 'Ops Admin');
   const page = admin.page;
-  await page.goto('/traced/admin/branches/');
+  await page.goto('/sa/en/admin/branches/');
   await page.getByText('Add a branch').click();
   const code = `DEV-E2E-${randomBytes(1).toString('hex').toUpperCase()}`;
   const create = page.locator('details[open]');
@@ -283,7 +283,7 @@ test('branches, instructions (draft → submit → super admin publishes provisi
   await expect(page.getByText('The branch was deactivated.')).toBeVisible();
   await shot(page, '11-branches-en');
 
-  await page.goto('/traced/admin/instructions/');
+  await page.goto('/sa/en/admin/instructions/');
   await expect(page.getByText('Publishing is not clinical approval')).toBeVisible();
   await page.getByText('New draft').click();
   await page.getByRole('button', { name: 'Copy the latest published version' }).click();
@@ -295,7 +295,7 @@ test('branches, instructions (draft → submit → super admin publishes provisi
   await expect(page.getByText('Draft submitted.')).toBeVisible();
 
   const sa = await adminPage(browser, ['super_admin'], 'Super Admin');
-  await sa.page.goto('/traced/admin/instructions/');
+  await sa.page.goto('/sa/en/admin/instructions/');
   await sa.page.getByText('Publish version').first().click();
   const pub = sa.page.locator('details[open]');
   await pub.getByLabel(/I have reviewed both languages/).check();
@@ -303,25 +303,25 @@ test('branches, instructions (draft → submit → super admin publishes provisi
   await expect(sa.page.getByText('Published as a provisional version (not used in production).')).toBeVisible();
   await shot(sa.page, '12-instructions-en');
 
-  await page.goto('/traced/admin/emails/');
+  await page.goto('/sa/en/admin/emails/');
   await expect(page.getByRole('heading', { name: 'Email delivery' })).toBeVisible();
   await expect(page.locator('table').getByText(/\*\*\*@/).first()).toBeVisible();
   await shot(page, '13-email-monitor-en');
 
-  await page.goto('/traced/admin/audit/');
+  await page.goto('/sa/en/admin/audit/');
   await expect(page.getByText('Branch deactivated').first()).toBeVisible();
   await shot(page, '14-audit-log-en');
 
   // Auditor: dashboard and audit log only, redacted.
   const auditor = await adminPage(browser, ['auditor'], 'Audit Person');
-  await auditor.page.goto('/traced/admin/');
+  await auditor.page.goto('/sa/en/admin/');
   const nav = auditor.page.getByRole('navigation', { name: 'Admin navigation' });
   await expect(nav.getByRole('link', { name: 'Registrations' })).toHaveCount(0);
-  await auditor.page.goto('/traced/admin/audit/');
+  await auditor.page.goto('/sa/en/admin/audit/');
   await expect(auditor.page.getByText(/hidden for your role/)).toBeVisible();
   await expect(auditor.page.getByText('[redacted]').first()).toBeVisible();
   await shot(auditor.page, '15-audit-log-auditor-en');
-  await auditor.page.goto('/traced/admin/registrations/');
+  await auditor.page.goto('/sa/en/admin/registrations/');
   await expect(auditor.page.getByRole('heading', { name: 'No access' })).toBeVisible();
   await expect(auditor.page.getByText('Your role doesn’t include access to this part of the admin portal.')).toBeVisible();
 });
@@ -330,16 +330,16 @@ test('Arabic admin portal is right-to-left and Arabic; mobile admin pages fit th
   const cust = await customerRegistration(browser, 'Sara');
   await cust.ctx.close();
   const { page, ctx } = await adminPage(browser, ['admin'], 'مسؤول تجريبي', 'ar');
-  await page.goto('/ar/traced/admin/');
+  await page.goto('/sa/ar/admin/');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   await expect(page.getByRole('heading', { name: 'لوحة المعلومات' })).toBeVisible();
   await shot(page, '16-admin-dashboard-ar');
-  await page.goto('/ar/traced/admin/registrations/');
+  await page.goto('/sa/ar/admin/registrations/');
   await page.getByRole('button', { name: 'بحث', exact: true }).click();
   await page.locator('table a').first().click();
   await expect(page.getByRole('heading', { name: 'سجل التسجيل' })).toBeVisible();
   await shot(page, '17-registration-record-ar');
-  await page.goto('/ar/traced/admin/staff/');
+  await page.goto('/sa/ar/admin/staff/');
   await expect(page.getByRole('heading', { name: 'دعوة موظف' })).toBeVisible();
   await shot(page, '18-staff-ar');
   await ctx.close();
@@ -351,16 +351,16 @@ test('Arabic admin portal is right-to-left and Arabic; mobile admin pages fit th
   const cookies = await m.ctx.cookies();
   await mobile.addCookies(cookies);
   const mp = await mobile.newPage();
-  for (const p of ['/traced/admin/', '/traced/admin/registrations/', '/traced/admin/staff/', '/traced/admin/branches/', '/traced/admin/instructions/', '/traced/admin/emails/', '/traced/admin/audit/', '/ar/traced/admin/']) {
+  for (const p of ['/sa/en/admin/', '/sa/en/admin/registrations/', '/sa/en/admin/staff/', '/sa/en/admin/branches/', '/sa/en/admin/instructions/', '/sa/en/admin/emails/', '/sa/en/admin/audit/', '/sa/ar/admin/']) {
     await mp.goto(p);
     await expect(mp.locator('#page-title')).toBeVisible();
     await mp.waitForLoadState('networkidle');
     await noHorizontalScroll(mp);
   }
-  await mp.goto('/traced/admin/');
+  await mp.goto('/sa/en/admin/');
   await expect(mp.locator('.p-stat').first()).toBeVisible();
   await shot(mp, '19-mobile-dashboard');
-  await mp.goto('/traced/admin/registrations/');
+  await mp.goto('/sa/en/admin/registrations/');
   await expect(mp.locator('table')).toBeVisible();
   await shot(mp, '20-mobile-registrations');
   await mobile.close();

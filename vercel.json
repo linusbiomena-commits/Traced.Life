@@ -31,24 +31,7 @@
       ]
     },
     {
-      "source": "/traced/(account|staff|admin|lab|c|s)/(.*)",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "no-store"
-        },
-        {
-          "key": "X-Robots-Tag",
-          "value": "noindex, nofollow"
-        },
-        {
-          "key": "Referrer-Policy",
-          "value": "no-referrer"
-        }
-      ]
-    },
-    {
-      "source": "/ar/traced/(account|staff|admin|lab|c|s)/(.*)",
+      "source": "/sa/(en|ar)/(account|staff|admin|lab|c|s|k)/(.*)",
       "headers": [
         {
           "key": "Cache-Control",
@@ -85,13 +68,23 @@
   "redirects": [
     {
       "source": "/traced/blogs/press/linusbio-launches-traced:tm(.+)-the-first-consumer-wellness-test-to-track-environmental-exposures-over-time{/}?",
-      "destination": "/traced/blogs/press/linusbio-launches-traced-the-first-consumer-wellness-test-to-track-environmental-exposures-over-time/",
-      "permanent": true
+      "destination": "/sa/en/blogs/press/linusbio-launches-traced-the-first-consumer-wellness-test-to-track-environmental-exposures-over-time/",
+      "statusCode": 301
     },
     {
       "source": "/ar/traced/blogs/press/linusbio-launches-traced:tm(.+)-the-first-consumer-wellness-test-to-track-environmental-exposures-over-time{/}?",
-      "destination": "/ar/traced/blogs/press/linusbio-launches-traced-the-first-consumer-wellness-test-to-track-environmental-exposures-over-time/",
-      "permanent": true
+      "destination": "/sa/ar/blogs/press/linusbio-launches-traced-the-first-consumer-wellness-test-to-track-environmental-exposures-over-time/",
+      "statusCode": 301
+    },
+    {
+      "source": "/sa/en/blogs/press/linusbio-launches-traced:tm(.+)-the-first-consumer-wellness-test-to-track-environmental-exposures-over-time{/}?",
+      "destination": "/sa/en/blogs/press/linusbio-launches-traced-the-first-consumer-wellness-test-to-track-environmental-exposures-over-time/",
+      "statusCode": 301
+    },
+    {
+      "source": "/sa/ar/blogs/press/linusbio-launches-traced:tm(.+)-the-first-consumer-wellness-test-to-track-environmental-exposures-over-time{/}?",
+      "destination": "/sa/ar/blogs/press/linusbio-launches-traced-the-first-consumer-wellness-test-to-track-environmental-exposures-over-time/",
+      "statusCode": 301
     }
   ]
 }

@@ -79,7 +79,7 @@ describe('resendStaffSetup', () => {
     const oldToken = created.setupLink.match(/#token=([A-Za-z0-9_-]+)/)![1]!;
     await resendStaffSetup(t.deps, { email: addr, meta });
     const mail = await t.waitForMail(addr, 'account_setup');
-    expect(mail.data.link!.startsWith(`${t.config.appOrigin}/traced/admin/accept-invite/#token=`)).toBe(true);
+    expect(mail.data.link!.startsWith(`${t.config.appOrigin}/sa/en/admin/accept-invite/#token=`)).toBe(true);
     expect((await t.client().post('/auth/account-setup', { token: oldToken, password: PW })).status).not.toBe(200);
     const fresh = mail.data.link!.match(/#token=([A-Za-z0-9_-]+)/)![1]!;
     expect((await t.client().post('/auth/account-setup', { token: fresh, password: PW })).status).toBe(200);

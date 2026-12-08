@@ -15,7 +15,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
 const OUT = path.join(ROOT, '.vercel-public');
 
-// Top-level portal sections under /traced/ and /ar/traced/ (every PAGES[].dir in
+// Top-level portal sections under /sa/en/ and /sa/ar/ (every PAGES[].dir in
 // scripts/build-portal-pages.mjs starts with one of these; not imported because that
 // script regenerates files when loaded).
 const portalTop = ['account', 'staff', 'admin', 'lab', 'c', 's', 'k'];
@@ -29,13 +29,13 @@ if (includePortal && process.env.VERCEL_ENV === 'production' && !existsSync(path
 }
 const excluded = new Set(includePortal ? [] : [path.join(DIST, 'portal')]);
 if (!includePortal) {
-  for (const prefix of ['traced', path.join('ar', 'traced')]) {
+  for (const prefix of [path.join('sa', 'en'), path.join('sa', 'ar')]) {
     for (const top of portalTop) excluded.add(path.join(DIST, prefix, top));
   }
 }
 
-if (!existsSync(path.join(DIST, 'traced', 'index.html'))) {
-  console.error('dist/traced/index.html missing: nothing to build');
+if (!existsSync(path.join(DIST, 'sa', 'en', 'index.html')) || !existsSync(path.join(DIST, 'sa', 'ar', 'index.html'))) {
+  console.error('dist/sa/en/index.html or dist/sa/ar/index.html missing: nothing to build');
   process.exit(1);
 }
 

@@ -207,7 +207,7 @@ describe('adult report: QA → personalisation → release → My Reports', () =
     await t.settleMail();
     const mail = t.mailer.sent.find((m) => m.template === 'report_ready' && m.to === o.email)!;
     expect(mail).toBeTruthy();
-    expect(mail.data.link).toMatch(/\/traced\/account\/reports\/$/);
+    expect(mail.data.link).toMatch(/\/sa\/en\/account\/reports\/$/);
     expect(mail.attachments ?? []).toEqual([]);
     expect(JSON.stringify(mail)).not.toMatch(/Noura|Harbi|LB000149EXP/);
     // Milestone 6: the recovery check covers personalised final reports too.

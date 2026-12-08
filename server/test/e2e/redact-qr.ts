@@ -21,7 +21,7 @@ export function findQr(png: PNG) {
  * one-time token. (jsQR occasionally "decodes" noise in dense text; such false positives are
  * skipped rather than painted over, so evidence screenshots stay readable.)
  */
-export const SENSITIVE_QR = /\/traced\/[cs]\/|\b[cs]1_|otpauth:|token=/i; // customer (c1_) and physical-sample (s1_) QR tokens
+export const SENSITIVE_QR = /\/(?:traced|[a-z]{2}\/(?:en|ar))\/[cs]\/|\b[cs]1_|otpauth:|token=/i; // customer (c1_) and physical-sample (s1_) QR tokens
 
 /** Paints over every decodable sensitive QR code in a PNG image held in memory. */
 export function redactQrBuffer(image: Buffer): { image: Buffer; count: number } {

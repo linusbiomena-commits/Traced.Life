@@ -63,12 +63,12 @@ const L = {
 
 /** Creates an account through the UI, opens the emailed verification link and signs in. */
 export async function signUpAndSignIn(page: Page, lang: 'en' | 'ar', email: string) {
-  const pre = lang === 'ar' ? '/ar' : '';
+  const pre = `/sa/${lang}`;
   // Each test customer comes from its own address, so per-IP sign-up limits apply per customer.
   const b = randomBytes(3);
   await page.context().setExtraHTTPHeaders({ 'x-forwarded-for': `10.${b[0]}.${b[1]}.${b[2]}` });
   const l = L[lang];
-  await page.goto(`${pre}/traced/account/sign-up/`);
+  await page.goto(`${pre}/account/sign-up/`);
   await page.getByLabel(l.email).fill(email);
   await page.getByLabel(l.password, { exact: true }).fill(PASSWORD);
   await page.getByLabel(l.adult).check();
@@ -76,11 +76,11 @@ export async function signUpAndSignIn(page: Page, lang: 'en' | 'ar', email: stri
   await expect(page.locator('#page-title')).toBeVisible();
   await page.goto(await mailLink(email, 'verify_email'));
   await expect(page.locator('.p-alert--success')).toBeVisible();
-  await page.goto(`${pre}/traced/account/sign-in/`);
+  await page.goto(`${pre}/account/sign-in/`);
   await page.getByLabel(l.email).fill(email);
   await page.getByLabel(l.password, { exact: true }).fill(PASSWORD);
   await page.locator('form').getByRole('button', { name: l.signIn }).click();
-  await page.waitForURL(`**${pre}/traced/account/`);
+  await page.waitForURL(`**${pre}/account/`);
 }
 
 export async function noHorizontalScroll(page: Page) {
@@ -99,7 +99,7 @@ export async function shot(page: Page, name: string, fullPage = true) {
  * Returns the secret so a later sign-in can be verified.
  */
 export async function enrolTwoStepUi(page: Page, lang: 'en' | 'ar' = 'en'): Promise<string> {
-  await page.waitForURL('**/traced/admin/two-step/**');
+  await page.waitForURL('**/sa/en/admin/two-step/**');
   await page.getByRole('button', { name: lang === 'ar' ? 'بدء الإعداد' : 'Start setup' }).click();
   const secret = (await page.locator('.p-code').innerText()).replace(/s/g, '');
   const code = new TOTP({ algorithm: 'SHA1', digits: 6, period: 30, secret: Secret.fromBase32(secret) }).generate();

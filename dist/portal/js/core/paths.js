@@ -1,4 +1,5 @@
-// Portal URLs for both languages. Arabic pages live under /ar, as on the rest of the site.
+// Portal URLs for both languages. Site URLs are /<country>/<language>/... (owner decision 8 Dec 2026):
+// /sa/en/ and /sa/ar/ today; future markets follow the same pattern (/ae/en/, /ae/ar/).
 
 export const PAGES = {
   dashboard: 'account/',
@@ -64,25 +65,28 @@ export const PAGES = {
   'admin-sample': 'admin/sample/',
 };
 
-export const isArabicPath = (path = location.pathname) => /^\/ar(?:\/|$)/.test(path);
+const SITE_RE = /^\/([a-z]{2})\/(en|ar)(?=\/|$)/;
+export const COUNTRY = 'sa';
+/** The country of the current page (defaults to Saudi Arabia). */
+export const countryOf = (path = location.pathname) => SITE_RE.exec(path)?.[1] ?? COUNTRY;
+export const isArabicPath = (path = location.pathname) => SITE_RE.exec(path)?.[2] === 'ar';
+/** Site root for a language, e.g. /sa/ar/. */
+export const siteRoot = (lang, path = location.pathname) => `/${countryOf(path)}/${lang === 'ar' ? 'ar' : 'en'}/`;
 
 export function pageUrl(page, params, lang) {
   const ar = lang ? lang === 'ar' : isArabicPath();
   const query = params ? `?${new URLSearchParams(params).toString()}` : '';
-  return `${ar ? '/ar' : ''}/traced/${PAGES[page]}${query}`;
-}
-
-export function siteUrl(path, lang) {
-  const ar = lang ? lang === 'ar' : isArabicPath();
-  return `${ar ? '/ar' : ''}${path}`;
+  return `${siteRoot(ar ? 'ar' : 'en')}${PAGES[page]}${query}`;
 }
 
 /** The same page in the other language. */
 export function counterpartPath(path = location.pathname) {
-  return isArabicPath(path) ? path.replace(/^\/ar(?=\/|$)/, '') || '/' : `/ar${path}`;
+  const m = SITE_RE.exec(path);
+  if (!m) return siteRoot(isArabicPath(path) ? 'en' : 'ar', path);
+  return `/${m[1]}/${m[2] === 'ar' ? 'en' : 'ar'}${path.slice(m[0].length)}`;
 }
 
-const NEXT_RE = /^\/(?:ar\/)?traced\/(?:account|staff|admin|lab)\/(?:[a-z-]+\/)?(?:\?id=[0-9a-f-]{36})?$/;
+const NEXT_RE = /^\/[a-z]{2}\/(?:en|ar)\/(?:account|staff|admin|lab)\/(?:[a-z-]+\/)?(?:\?id=[0-9a-f-]{36})?$/;
 
 /** Only same-site portal paths are accepted as a post-sign-in destination (no open redirects). */
 export function safeNext(value) {

@@ -51,7 +51,7 @@ async function privileged(browser: Browser, roles: RoleKey[], name: string, lang
   await ctx.setExtraHTTPHeaders({ 'x-forwarded-for': ip() });
   const page = await ctx.newPage();
   const token = /#token=([A-Za-z0-9_-]+)/.exec(setupLink)![1];
-  await page.goto(lang === 'ar' ? '/ar/traced/admin/sign-in/' : '/traced/admin/sign-in/');
+  await page.goto(lang === 'ar' ? '/sa/ar/admin/sign-in/' : '/sa/en/admin/sign-in/');
   const s = await page.evaluate(async ({ token, email, password, enrol }) => {
     const post = (url: string, body: unknown, csrf?: string) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(csrf ? { 'X-CSRF-Token': csrf } : {}) }, body: JSON.stringify(body) }).then((r) => r.json());
     await post('/api/v1/auth/account-setup', { token, password });
@@ -68,7 +68,7 @@ async function privileged(browser: Browser, roles: RoleKey[], name: string, lang
 
 test('audit integrity: super admin signs a checkpoint and verification passes; auditor sees it read-only', async ({ browser }) => {
   const sa = await privileged(browser, ['super_admin'], 'Integrity Super Admin');
-  await sa.page.goto('/traced/admin/audit-integrity/');
+  await sa.page.goto('/sa/en/admin/audit-integrity/');
   await expect(sa.page.getByRole('heading', { level: 1, name: 'Audit integrity' })).toBeVisible();
   await expect(sa.page.getByText('Signing key configured')).toBeVisible();
   await sa.page.getByRole('button', { name: 'Sign a checkpoint now' }).click();
@@ -79,7 +79,7 @@ test('audit integrity: super admin signs a checkpoint and verification passes; a
   await shot(sa.page, 'audit-integrity-en');
 
   const auditor = await privileged(browser, ['auditor'], 'Integrity Auditor', 'ar');
-  await auditor.page.goto('/ar/traced/admin/audit-integrity/');
+  await auditor.page.goto('/sa/ar/admin/audit-integrity/');
   await expect(auditor.page.getByRole('heading', { level: 1, name: 'سلامة سجل التدقيق' })).toBeVisible();
   await expect(auditor.page.getByRole('button', { name: 'تشغيل التحقق الآن' })).toBeVisible();
   await expect(auditor.page.getByRole('button', { name: 'توقيع نقطة تحقق الآن' })).toHaveCount(0);
@@ -89,7 +89,7 @@ test('audit integrity: super admin signs a checkpoint and verification passes; a
 
 test('personal-data export: needs columns, reason and a current code; downloads a CSV and records it', async ({ browser }) => {
   const sa = await privileged(browser, ['super_admin'], 'Export Super Admin');
-  await sa.page.goto('/traced/admin/exports/');
+  await sa.page.goto('/sa/en/admin/exports/');
   await expect(sa.page.getByRole('heading', { level: 1, name: 'Personal-data export' })).toBeVisible();
   await sa.page.getByRole('button', { name: 'Download CSV' }).click();
   await expect(sa.page.getByText('Choose at least one item of personal data.')).toBeVisible();
@@ -109,20 +109,20 @@ test('personal-data export: needs columns, reason and a current code; downloads 
   await expect(sa.page.locator('.p-alert--error')).toBeVisible();
 
   const admin = await privileged(browser, ['admin'], 'Export Plain Admin');
-  await admin.page.goto('/traced/admin/audit/');
+  await admin.page.goto('/sa/en/admin/audit/');
   await expect(admin.page.getByRole('link', { name: 'Personal-data export' })).toHaveCount(0);
 });
 
 test('recovery codes can be replaced from settings; super admin resets another person’s two-step verification', async ({ browser }) => {
   const sa = await privileged(browser, ['super_admin'], 'Reset Super Admin');
-  await sa.page.goto('/traced/admin/settings/');
+  await sa.page.goto('/sa/en/admin/settings/');
   await sa.page.getByRole('heading', { name: 'Recovery codes' }).scrollIntoViewIfNeeded();
   await sa.page.locator('section[aria-labelledby="mfaset"] form:not([data-mfa-off]) input').fill(totp(sa.secret, 1));
   await sa.page.getByRole('button', { name: 'Create new recovery codes' }).click();
   await expect(sa.page.locator('section[aria-labelledby="mfaset"] .p-recovery li')).toHaveCount(10);
 
   const lab = await privileged(browser, ['lab_operator'], 'Reset Lab Operator');
-  await sa.page.goto(`/traced/admin/staff-member/?id=${lab.userId}`);
+  await sa.page.goto(`/sa/en/admin/staff-member/?id=${lab.userId}`);
   await sa.page.getByText('Reset two-step verification', { exact: true }).first().click();
   await sa.page.locator('details[open] textarea').fill('Lost phone; identity confirmed by call');
   // K4: a fresh authenticator code is required. The +1 step was used for the recovery codes above: wait for the next step.
@@ -136,14 +136,14 @@ test('recovery codes can be replaced from settings; super admin resets another p
   expect(await lab.page.evaluate(async () => (await fetch('/api/v1/auth/me')).status)).toBe(401);
   // Own account: no reset action offered.
   const self = await sa.page.evaluate(async () => (await (await fetch('/api/v1/auth/me')).json()).user.id);
-  await sa.page.goto(`/traced/admin/staff-member/?id=${self}`);
+  await sa.page.goto(`/sa/en/admin/staff-member/?id=${self}`);
   await expect(sa.page.getByRole('heading', { level: 1 })).toBeVisible();
   await expect(sa.page.getByText('Reset two-step verification', { exact: true })).toHaveCount(0);
 });
 
 test('accounts without two-step confirm their password for sensitive actions (export, two-step reset); never asked to enrol', async ({ browser }) => {
   const sa = await privileged(browser, ['super_admin'], 'Plain Super Admin', 'en', false);
-  await sa.page.goto('/traced/admin/exports/');
+  await sa.page.goto('/sa/en/admin/exports/');
   await expect(sa.page.getByRole('heading', { level: 1, name: 'Personal-data export' })).toBeVisible(); // no setup page
   await expect(sa.page.getByLabel('Authenticator code')).toHaveCount(0);
   await sa.page.getByLabel('Patient gender').check();
@@ -157,7 +157,7 @@ test('accounts without two-step confirm their password for sensitive actions (ex
   await shot(sa.page, 'pii-export-password-confirm-en');
 
   const lab = await privileged(browser, ['lab_operator'], 'Reset Lab Operator Two');
-  await sa.page.goto(`/traced/admin/staff-member/?id=${lab.userId}`);
+  await sa.page.goto(`/sa/en/admin/staff-member/?id=${lab.userId}`);
   await sa.page.getByText('Reset two-step verification', { exact: true }).first().click();
   await sa.page.locator('details[open] textarea').fill('Lost phone; identity confirmed by call');
   await sa.page.locator('details[open]').getByLabel('Confirm your password').fill(PASSWORD);

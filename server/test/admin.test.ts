@@ -391,7 +391,7 @@ describe('staff management', () => {
     // Super admins can grant admin roles.
     const ok = await superAdmin.c.post('/admin/staff', { email, fullName: 'New Admin', roles: ['admin'] });
     expect(ok.status).toBe(201);
-    expect((await t.waitForMail(email, 'account_setup')).data.link).toContain('/traced/admin/accept-invite/');
+    expect((await t.waitForMail(email, 'account_setup')).data.link).toContain('/sa/en/admin/accept-invite/');
   });
 
   it('role changes, branch changes, suspension and deactivation are audited and end sessions where needed', async () => {

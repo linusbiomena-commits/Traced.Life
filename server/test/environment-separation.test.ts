@@ -76,8 +76,8 @@ describe('QR generations: pilot codes are never valid in production', () => {
     expect(kitTokenPrefix(t.config)).toBe('k1_');
     expect(kitTokenPrefix(prodDeps.config)).toBe('k2_');
     const c2 = newCustomerToken(prodDeps.config);
-    expect(extractCustomerToken(`https://www.tracedmena.life/traced/c/#${c2}`)).toBe(c2);
-    expect(parseKitCode(`https://www.tracedmena.life/traced/k/#k2_${'A'.repeat(43)}`)).toEqual({ kind: 'token', value: `k2_${'A'.repeat(43)}` });
+    expect(extractCustomerToken(`https://www.tracedmena.life/sa/en/c/#${c2}`)).toBe(c2);
+    expect(parseKitCode(`https://www.tracedmena.life/sa/en/k/#k2_${'A'.repeat(43)}`)).toEqual({ kind: 'token', value: `k2_${'A'.repeat(43)}` });
     expect(parseKitCode('k3_' + 'A'.repeat(43))).toBeNull();
   });
 
@@ -110,7 +110,7 @@ describe('QR generations: pilot codes are never valid in production', () => {
     const before = (await t.db.query(`SELECT 1 FROM audit_logs WHERE action = 'qr.validated' AND metadata->>'reason' = 'pilot_qr'`)).rowCount;
     t.config.env = 'production'; // the app shares this config object: simulate the production server for these calls only
     try {
-      const r = await scan(`https://www.tracedmena.life/traced/c/#${newCustomerToken()}`);
+      const r = await scan(`https://www.tracedmena.life/sa/en/c/#${newCustomerToken()}`);
       expect(r.status).toBe(409);
       expect(r.body.error.code).toBe('PILOT_QR_NOT_VALID');
       expect((await scan(newCustomerToken(prodDeps.config))).body).toEqual({ qrValid: false, reason: 'NOT_FOUND' });

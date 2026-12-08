@@ -5,7 +5,7 @@ import { decrypt, encrypt, hmac, randomToken } from '../../lib/crypto.ts';
 import { AppError } from '../../lib/errors.ts';
 
 // Customer QR codes. The QR holds only a URL with a random 256-bit token in the #fragment:
-//   https://<site>/traced/c/#c1_<43 base64url chars>
+//   https://<site>/sa/en/c/#c1_<43 base64url chars>   (Arabic: /sa/ar/c/; pre-8 Dec 2026 /traced/c/ links redirect here)
 // No personal or medical data, and no tracking ID. The fragment is never sent to servers or
 // in Referer headers. The token type prefix keeps customer tokens ("c1_") distinct from the
 // future physical-sample tokens ("s1_", Phase 6), which will have their own table and keys.
@@ -27,7 +27,7 @@ export function customerTokenHmac(deps: Deps, token: string): Buffer {
 const encContext = (registrationId: string) => `customer_qr:${registrationId}`;
 
 export function qrUrl(appOrigin: string, locale: 'en' | 'ar', token: string): string {
-  return `${appOrigin}${locale === 'ar' ? '/ar' : ''}/traced/c/#${token}`;
+  return `${appOrigin}${locale === 'ar' ? '/sa/ar' : '/sa/en'}/c/#${token}`;
 }
 
 /** Accepts what a scanner returns (full URL, or the bare token from a keyboard-wedge scanner). */

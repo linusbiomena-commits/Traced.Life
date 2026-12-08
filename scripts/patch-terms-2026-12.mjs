@@ -17,8 +17,8 @@ import { TERMS } from './terms-content.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const check = process.argv.includes('--check');
 const PAGES = [
-  { file: 'dist/traced/policies/terms-of-service/index.html', lang: 'en' },
-  { file: 'dist/ar/traced/policies/terms-of-service/index.html', lang: 'ar' },
+  { file: 'dist/sa/en/policies/terms-of-service/index.html', lang: 'en' },
+  { file: 'dist/sa/ar/policies/terms-of-service/index.html', lang: 'ar' },
 ];
 const MARK = 'data-traced-terms="LBM-TRC-TC-001 v1.0"';
 const REDIRECT = /<script>\s*window\.location\.replace\(\s*'https:\/\/cdn\.shopify\.com\/[^']*Terms_of_Service[^']*'\s*\);\s*<\/script>\s*/;

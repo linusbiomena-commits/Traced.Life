@@ -85,8 +85,8 @@ describe('catalogue', () => {
 
 describe('links and templates', () => {
   it('puts tokens in the URL fragment and localises the path', () => {
-    expect(buildLink('https://x.test', 'verify_email', 'en', 'tok')).toBe('https://x.test/traced/account/verify-email/#token=tok');
-    expect(buildLink('https://x.test', 'reset_password', 'ar', 'tok')).toBe('https://x.test/ar/traced/account/reset-password/#token=tok');
+    expect(buildLink('https://x.test', 'verify_email', 'en', 'tok')).toBe('https://x.test/sa/en/account/verify-email/#token=tok');
+    expect(buildLink('https://x.test', 'reset_password', 'ar', 'tok')).toBe('https://x.test/sa/ar/account/reset-password/#token=tok');
   });
 
   it('renders Arabic emails right-to-left and escapes HTML', () => {

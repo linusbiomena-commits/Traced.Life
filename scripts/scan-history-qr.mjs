@@ -28,7 +28,7 @@ for (const { sha, file } of objs) {
   const r = jsQR(new Uint8ClampedArray(png.data), png.width, png.height);
   if (!r) continue;
   decoded++;
-  const kind = /\/traced\/c\/|#c1_/.test(r.data) ? 'customer QR token' : /\/traced\/s\/|#s1_/.test(r.data) ? 'sample QR token' : /otpauth:/.test(r.data) ? 'MFA enrolment secret' : null;
+  const kind = /\/(?:traced|[a-z]{2}\/(?:en|ar))\/c\/|#c1_/.test(r.data) ? 'customer QR token' : /\/(?:traced|[a-z]{2}\/(?:en|ar))\/s\/|#s1_/.test(r.data) ? 'sample QR token' : /otpauth:/.test(r.data) ? 'MFA enrolment secret' : null;
   if (kind) hits.push({ file, sha: sha.slice(0, 10), kind: kind + ' @' + (kind.startsWith('MFA') ? (/issuer=([^&]+)/.exec(r.data)?.[1] ?? '?') : new URL(r.data).host) });
 }
 console.log(`PNG blobs in history: ${seen.size}; with a decodable QR: ${decoded}; with a sensitive QR: ${hits.length}`);

@@ -8,8 +8,8 @@ test.describe('existing TRACED site', () => {
   // Bilingual site (owner, 5 Dec 2026; reverses the 29 Nov Arabic-only landing): both landings are full pages with the
   // TRACED MENA logo, footer attribution, three collection cards and a language switch to the other landing.
   test('the landing page exists in English and Arabic, each with the language switch and three collection cards', async ({ page }) => {
-    await page.goto('/traced/');
-    await expect(page).toHaveURL(/\/traced\/$/);
+    await page.goto('/sa/en/');
+    await expect(page).toHaveURL(/\/sa\/en\/$/);
     await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
     await expect(page.locator('header img[src="/media/traced-mena-logo.png"]')).toHaveCount(1);
     await expect(page.locator('#traced-collection-options h2')).toHaveText('Sample collection options');
@@ -17,37 +17,37 @@ test.describe('existing TRACED site', () => {
     await expect(page.locator('[data-traced-attribution]')).toContainText('LinusBio MENA');
     await noHorizontalScroll(page);
     await page.locator('header nav a.language-switch-link').first().click();
-    await page.waitForURL('**/ar/traced/');
+    await page.waitForURL('**/sa/ar/');
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
     await expect(page.locator('#traced-collection-options h2')).toHaveText('طرق جمع العينة');
     await expect(page.locator('#traced-collection-options .tco-grid .tco-card')).toHaveCount(3);
     await expect(page.locator('[data-traced-attribution]')).toContainText('لينوس بيو مينا');
     await expect(page.locator('header nav a.language-switch-link', { hasText: 'English' })).toHaveCount(1);
     await page.locator('header nav a.language-switch-link', { hasText: 'English' }).click();
-    await page.waitForURL(/\/traced\/$/);
+    await page.waitForURL(/\/sa\/en\/$/);
     await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
     await noHorizontalScroll(page);
   });
 
   test('header and footer link to the customer account in English and Arabic; nothing else changes', async ({ page }) => {
-    await page.goto('/traced/pages/faqs/');
+    await page.goto('/sa/en/pages/faqs/');
     const nav = page.locator('header nav').first();
-    await expect(nav.locator('a[data-traced-account-link][href$="/traced/account/"]')).toHaveText('My Account');
-    await expect(nav.locator('a[data-traced-account-link][href$="/traced/account/"]')).toHaveAttribute('href', '/traced/account/');
+    await expect(nav.locator('a[data-traced-account-link][href$="/sa/en/account/"]')).toHaveText('My Account');
+    await expect(nav.locator('a[data-traced-account-link][href$="/sa/en/account/"]')).toHaveAttribute('href', '/sa/en/account/');
     // Existing items keep their order; the language switch is still added at the end.
     await expect(nav.locator(':scope > ul > li')).toHaveText(['Shop', 'Learn', 'My Account', 'العربية'], { useInnerText: true });
-    await expect(page.locator('footer a[href="/traced/account/"]')).toHaveCount(1);
+    await expect(page.locator('footer a[href="/sa/en/account/"]')).toHaveCount(1);
     await expect(page.locator('a[href*="account.traced.life"]')).toHaveCount(0);
     await shot(page, '01-traced-home-header-en', false);
 
-    await page.goto('/ar/traced/');
+    await page.goto('/sa/ar/');
     const arNav = page.locator('header nav').first();
-    await expect(arNav.locator('a[data-traced-account-link][href$="/traced/account/"]')).toHaveText('حسابي');
-    await expect(arNav.locator('a[data-traced-account-link][href$="/traced/account/"]')).toHaveAttribute('href', '/ar/traced/account/');
+    await expect(arNav.locator('a[data-traced-account-link][href$="/sa/ar/account/"]')).toHaveText('حسابي');
+    await expect(arNav.locator('a[data-traced-account-link][href$="/sa/ar/account/"]')).toHaveAttribute('href', '/sa/ar/account/');
     await shot(page, '02-traced-home-header-ar', false);
 
-    await arNav.locator('a[data-traced-account-link][href$="/traced/account/"]').click();
-    await page.waitForURL('**/ar/traced/account/sign-in/**');
+    await arNav.locator('a[data-traced-account-link][href$="/sa/ar/account/"]').click();
+    await page.waitForURL('**/sa/ar/account/sign-in/**');
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   });
 });
@@ -75,10 +75,10 @@ async function reviewNote(page: Page, title: string, body: string, submit: strin
 }
 
 test('signed-out visitors are sent to sign-in and returned afterwards', async ({ page }) => {
-  await page.goto('/traced/account/registrations/');
-  await page.waitForURL('**/traced/account/sign-in/?next=%2Ftraced%2Faccount%2Fregistrations%2F');
+  await page.goto('/sa/en/account/registrations/');
+  await page.waitForURL('**/sa/en/account/sign-in/?next=%2Fsa%2Fen%2Faccount%2Fregistrations%2F');
   // An off-site "next" is ignored (no open redirect).
-  await page.goto('/traced/account/sign-in/?next=https%3A%2F%2Fevil.example%2F');
+  await page.goto('/sa/en/account/sign-in/?next=https%3A%2F%2Fevil.example%2F');
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
 });
 
@@ -86,7 +86,7 @@ test('English: sign up, verify, sign in, empty dashboard, register a child, conf
   const email = uniqueEmail('en.flow');
 
   // Sign-up validation
-  await page.goto('/traced/account/sign-up/');
+  await page.goto('/sa/en/account/sign-up/');
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page.locator('.p-error-summary')).toBeFocused();
   await expect(page.locator('.p-error-summary li')).toHaveCount(3); // email, password, 18+ confirmation
@@ -104,11 +104,11 @@ test('English: sign up, verify, sign in, empty dashboard, register a child, conf
   await shot(page, '04-sign-up-check-email-en');
 
   // Signing in before verifying lands on the verification page with a resend option.
-  await page.goto('/traced/account/sign-in/');
+  await page.goto('/sa/en/account/sign-in/');
   await page.getByLabel('Email address', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.locator('form').getByRole('button', { name: 'Sign in' }).click();
-  await page.waitForURL('**/traced/account/verify-email/');
+  await page.waitForURL('**/sa/en/account/verify-email/');
   await expect(page.getByRole('button', { name: 'Send a new link' })).toBeVisible();
 
   // Verify through the emailed link; the token is removed from the address bar.
@@ -118,7 +118,7 @@ test('English: sign up, verify, sign in, empty dashboard, register a child, conf
   await page.getByRole('link', { name: 'Go to my account' }).click();
 
   // Dashboard empty state
-  await page.waitForURL('**/traced/account/');
+  await page.waitForURL('**/sa/en/account/');
   await expect(page.getByRole('heading', { name: 'No registrations yet' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'My QR codes' })).toBeVisible();
   await expect(page.getByText('Your QR codes will appear here after you register.')).toBeVisible();
@@ -189,7 +189,7 @@ test('English: sign up, verify, sign in, empty dashboard, register a child, conf
   await page.getByRole('button', { name: 'Submit registration' }).click();
 
   // Confirmation: tracking ID, QR code, downloads, resend, instructions
-  await page.waitForURL(/\/traced\/account\/registration\/\?id=[0-9a-f-]{36}$/);
+  await page.waitForURL(/\/sa\/en\/account\/registration\/\?id=[0-9a-f-]{36}$/);
   await expect(page.getByRole('heading', { name: 'Registration successful' })).toBeVisible();
   const trackingId = (await page.locator('.p-tracking-id').textContent())!.trim();
   expect(trackingId).toMatch(/^TRC-SA-(0[1-9]|1[0-2])\/\d{2}-\d{5}$/);
@@ -206,7 +206,7 @@ test('English: sign up, verify, sign in, empty dashboard, register a child, conf
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Download QR (PNG)' }).click()]);
   expect(download.suggestedFilename()).toBe(`TRACED-${trackingId.replace('/', '-')}.png`);
   const qrText = decodeQrPng(await readFile((await download.path())!))!;
-  expect(qrText).toMatch(/^http:\/\/localhost:8791\/traced\/c\/#c1_[A-Za-z0-9_-]{43}$/);
+  expect(qrText).toMatch(/^http:\/\/localhost:8791\/sa\/en\/c\/#c1_[A-Za-z0-9_-]{43}$/);
 
   // The confirmation email was delivered (test mailer) with the tracking ID and the same QR.
   const mailHtml = await readFile(await latestMailFile(email, 'registration_confirmation', '.html'), 'utf8');
@@ -230,7 +230,7 @@ test('English: sign up, verify, sign in, empty dashboard, register a child, conf
   await shot(page, '13-my-registrations-en');
 
   // Dashboard now lists it
-  await page.goto('/traced/account/');
+  await page.goto('/sa/en/account/');
   await expect(page.getByRole('heading', { name: 'Welcome, Fatimah' })).toBeVisible();
   await expect(page.locator('.p-qr-row')).toContainText(trackingId);
   await expect(page.locator('.p-qr-row img')).toBeVisible();
@@ -239,7 +239,7 @@ test('English: sign up, verify, sign in, empty dashboard, register a child, conf
 
 test('Arabic: right-to-left interface, Arabic messages, register myself with an Arabic name', async ({ page }) => {
   const email = uniqueEmail('ar.flow');
-  await page.goto('/ar/traced/account/sign-up/');
+  await page.goto('/sa/ar/account/sign-up/');
   await expect(page.locator('html')).toHaveAttribute('lang', 'ar-SA');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   await page.getByRole('button', { name: 'إنشاء الحساب' }).click();
@@ -278,7 +278,7 @@ test('Arabic: right-to-left interface, Arabic messages, register myself with an 
     'يرجى التأكد من صحة جميع بيانات المريض قبل إرسال طلب التسجيل. لا يمكن تعديل بيانات المريض بعد جمع العينة. إذا كنت بحاجة إلى المساعدة، يرجى التواصل مع فريق الدعم.',
     'إرسال التسجيل', '18b-register-review-note-ar');
   await page.getByRole('button', { name: 'إرسال التسجيل' }).click();
-  await page.waitForURL(/\/ar\/traced\/account\/registration\/\?id=/);
+  await page.waitForURL(/\/sa\/ar\/account\/registration\/\?id=/);
   await expect(page.getByRole('heading', { name: 'تم التسجيل بنجاح' })).toBeVisible();
   await expect(page.locator('.p-tracking-id')).toHaveText(/^TRC-SA-/);
   await expect(page.locator('img.p-qr')).toBeVisible();
@@ -293,12 +293,12 @@ test('Arabic: right-to-left interface, Arabic messages, register myself with an 
 
   // Language switch keeps the same page.
   await page.getByRole('link', { name: 'Switch to English' }).click();
-  await page.waitForURL(/\/traced\/account\/registration\/\?id=/);
+  await page.waitForURL(/\/sa\/en\/account\/registration\/\?id=/);
   await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
   await expect(page.getByRole('heading', { name: 'Registration details' })).toBeVisible();
 
   // Owner decision 8 Dec 2026: registering "myself" again uses the saved details (summary, not asked again).
-  await page.goto('/traced/account/register/');
+  await page.goto('/sa/en/account/register/');
   await page.getByLabel(/Myself/).check();
   await page.getByRole('button', { name: 'Continue' }).click();
   const picker = page.getByLabel('Someone you registered before');
@@ -356,7 +356,7 @@ test('home visit: no branch field or branch error; switching back restores it; r
   await expect(page.locator('main')).toContainText('Wareed will contact you to arrange your home visit based on the location you provided.');
   await expect(page.locator('main')).not.toContainText('Collection branch');
   await page.getByRole('button', { name: 'Submit registration' }).click();
-  await page.waitForURL(/\/traced\/account\/registration\/\?id=[0-9a-f-]{36}$/);
+  await page.waitForURL(/\/sa\/en\/account\/registration\/\?id=[0-9a-f-]{36}$/);
   await expect(page.locator('.p-tracking-id')).toHaveText(/^TRC-SA-/);
   await expect(page.locator('img.p-qr')).toBeVisible();
   await expect(page.locator('main')).toContainText('Wareed will contact you to arrange your home visit based on the location you provided.');
@@ -384,7 +384,7 @@ test('switching from a home visit back to a branch collection requires the branc
 });
 
 test('password visibility toggle and keyboard-only form use', async ({ page }) => {
-  await page.goto('/traced/account/sign-in/');
+  await page.goto('/sa/en/account/sign-in/');
   const password = page.getByLabel('Password', { exact: true });
   const toggle = page.getByRole('button', { name: 'Show password' });
   await password.fill('secret value');
@@ -394,7 +394,7 @@ test('password visibility toggle and keyboard-only form use', async ({ page }) =
   await expect(page.getByRole('button', { name: 'Hide password' })).toHaveAttribute('aria-pressed', 'true');
 
   // Keyboard: skip link, then fields in order, submit with Enter.
-  await page.goto('/traced/account/sign-in/');
+  await page.goto('/sa/en/account/sign-in/');
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
   await page.getByLabel('Email address', { exact: true }).focus();
@@ -428,7 +428,7 @@ test('forgot and reset password through the emailed link', async ({ page }) => {
   await page.getByLabel('Email address', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill('a brand new long password');
   await page.locator('form').getByRole('button', { name: 'Sign in' }).click();
-  await page.waitForURL('**/traced/account/');
+  await page.waitForURL('**/sa/en/account/');
 });
 
 test('settings: save profile, change password, sign out', async ({ page }) => {
@@ -453,7 +453,7 @@ test('settings: save profile, change password, sign out', async ({ page }) => {
   await expect(page.getByText('Your password has been changed.')).toBeVisible();
   await shot(page, '21-settings-en');
 
-  await page.goto('/traced/account/');
+  await page.goto('/sa/en/account/');
   await expect(page.getByRole('heading', { name: 'Welcome, Reem' })).toBeVisible();
   await expect(page.locator('main')).toContainText('050 000 0000');
 });
@@ -461,34 +461,34 @@ test('settings: save profile, change password, sign out', async ({ page }) => {
 test('sign out: a refused request never pretends; a real sign-out ends the session (Back cannot restore it)', async ({ page }) => {
   const email = uniqueEmail('signout.flow');
   await signUpAndSignIn(page, 'en', email);
-  await expect(page).toHaveURL(/\/traced\/account\/$/);
+  await expect(page).toHaveURL(/\/sa\/en\/account\/$/);
   await expect(page.getByRole('heading', { name: /Welcome/ })).toBeVisible();
   // Regression (28 Nov 2026): when the server refused sign-out, the portal still went to the sign-in page,
   // which sent the still-signed-in user straight back. Now it stays and says so.
   await page.route('**/api/v1/auth/sign-out', (route) => route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ error: { code: 'CSRF_REJECTED', message: 'x' } }) }));
   await page.locator('main').getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('alert')).toContainText('You are still signed in');
-  await expect(page).toHaveURL(/\/traced\/account\/$/);
+  await expect(page).toHaveURL(/\/sa\/en\/account\/$/);
   await page.unroute('**/api/v1/auth/sign-out');
   // Real sign-out.
   await page.locator('main').getByRole('button', { name: 'Sign out' }).click();
-  await expect(page).toHaveURL(/\/traced\/account\/sign-in\/\?signedOut=1/);
-  await page.goto('/traced/account/');
-  await expect(page).toHaveURL(/\/traced\/account\/sign-in\//);
+  await expect(page).toHaveURL(/\/sa\/en\/account\/sign-in\/\?signedOut=1/);
+  await page.goto('/sa/en/account/');
+  await expect(page).toHaveURL(/\/sa\/en\/account\/sign-in\//);
   await page.goBack();
   await expect(page.getByRole('heading', { name: /Welcome/ })).toHaveCount(0);
   // Sign in again works.
-  await page.goto('/traced/account/sign-in/');
+  await page.goto('/sa/en/account/sign-in/');
   await page.getByLabel('Email address').fill(email);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(/\/traced\/account\/$/);
+  await expect(page).toHaveURL(/\/sa\/en\/account\/$/);
 });
 
 test('double-clicking submit creates exactly one registration; another customer cannot open it', async ({ page, browser }) => {
   const email = uniqueEmail('dbl.flow');
   await signUpAndSignIn(page, 'en', email);
-  await page.goto('/traced/account/register/');
+  await page.goto('/sa/en/account/register/');
   await page.getByLabel(/Myself/).check();
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByLabel('First name').fill('Noura');
@@ -506,7 +506,7 @@ test('double-clicking submit creates exactly one registration; another customer 
   await page.getByRole('button', { name: 'Submit registration' }).dblclick();
   await page.waitForURL(/registration\/\?id=/);
   const url = page.url();
-  await page.goto('/traced/account/registrations/');
+  await page.goto('/sa/en/account/registrations/');
   await expect(page.locator('.p-item')).toHaveCount(1);
 
   const other = await browser.newPage();
@@ -521,7 +521,7 @@ test.describe('mobile (375 × 812)', () => {
   test.use({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
 
   test('no horizontal scrolling on any portal page (EN and AR) or on the TRACED home header', async ({ page }) => {
-    for (const p of ['/traced/', '/ar/traced/', '/traced/account/sign-in/', '/traced/account/sign-up/', '/traced/account/forgot-password/', '/ar/traced/account/sign-in/']) {
+    for (const p of ['/sa/en/', '/sa/ar/', '/sa/en/account/sign-in/', '/sa/en/account/sign-up/', '/sa/en/account/forgot-password/', '/sa/ar/account/sign-in/']) {
       await page.goto(p);
       await page.waitForLoadState('load'); await page.locator('header').first().waitFor({ state: 'attached' });
       await noHorizontalScroll(page);
@@ -530,16 +530,16 @@ test.describe('mobile (375 × 812)', () => {
     const header = page.locator('header nav').first();
     for (const width of [360, 375, 390, 768]) {
       await page.setViewportSize({ width, height: 812 });
-      for (const p of ['/traced/', '/ar/traced/']) {
+      for (const p of ['/sa/en/', '/sa/ar/']) {
         await page.goto(p);
-        await expect(header.locator('a[data-traced-account-link][href$="/traced/account/"]')).toBeVisible();
+        await expect(header.locator('a[data-traced-account-link][href$="/account/"]')).toBeVisible();
         const fits = await page.locator('.header-bar').first().evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
         expect(fits, `header bar overflows at ${width}px on ${p}`).toBe(true);
         await noHorizontalScroll(page);
       }
     }
     await page.setViewportSize({ width: 375, height: 812 });
-    await page.goto('/traced/');
+    await page.goto('/sa/en/');
     await shot(page, '22-mobile-traced-home-header', false);
 
     await signUpAndSignIn(page, 'en', uniqueEmail('mobile.flow'));
@@ -557,18 +557,18 @@ test.describe('mobile (375 × 812)', () => {
       });
       return (await res.json()).registration.id as string;
     });
-    for (const p of [`/traced/account/registration/?id=${regId}`, `/ar/traced/account/registration/?id=${regId}`]) {
+    for (const p of [`/sa/en/account/registration/?id=${regId}`, `/sa/ar/account/registration/?id=${regId}`]) {
       await page.goto(p);
       await page.locator('img.p-qr').waitFor();
       await noHorizontalScroll(page);
     }
     await shot(page, '26-mobile-registration-qr-ar');
-    for (const p of ['/traced/account/', '/traced/account/settings/', '/traced/account/registrations/', '/traced/account/register/', '/ar/traced/account/', '/ar/traced/account/register/', '/traced/account/verify-email/']) {
+    for (const p of ['/sa/en/account/', '/sa/en/account/settings/', '/sa/en/account/registrations/', '/sa/en/account/register/', '/sa/ar/account/', '/sa/ar/account/register/', '/sa/en/account/verify-email/']) {
       await page.goto(p);
       await page.waitForLoadState('load'); await page.locator('header').first().waitFor({ state: 'attached' });
       await noHorizontalScroll(page);
     }
-    await page.goto('/ar/traced/account/register/');
+    await page.goto('/sa/ar/account/register/');
     await page.getByLabel(/طفلي/).check();
     await page.getByRole('button', { name: 'متابعة' }).click();
     await noHorizontalScroll(page);

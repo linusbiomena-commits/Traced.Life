@@ -5,19 +5,21 @@ import type { Locale } from '../mail/templates.ts';
 
 type LinkKind = 'verify_email' | 'reset_password' | 'staff_setup' | 'admin_setup' | 'sign_in' | 'registration' | 'dashboard' | 'reports' | 'reportReview';
 
+/** Site root per language: country, then language (owner decision 8 Dec 2026; old /traced/ and /ar/traced/ links 301 here). */
+export const sitePrefix = (locale: Locale) => (locale === 'ar' ? '/sa/ar/' : '/sa/en/');
+
 const PATHS: Record<LinkKind, string> = {
-  registration: '/traced/account/registration/',
-  dashboard: '/traced/account/',
-  reports: '/traced/account/reports/',
-  reportReview: '/traced/admin/report-review/',
-  verify_email: '/traced/account/verify-email/',
-  reset_password: '/traced/account/reset-password/',
-  staff_setup: '/traced/staff/accept-invite/',
-  admin_setup: '/traced/admin/accept-invite/',
-  sign_in: '/traced/account/sign-in/',
+  registration: 'account/registration/',
+  dashboard: 'account/',
+  reports: 'account/reports/',
+  reportReview: 'admin/report-review/',
+  verify_email: 'account/verify-email/',
+  reset_password: 'account/reset-password/',
+  staff_setup: 'staff/accept-invite/',
+  admin_setup: 'admin/accept-invite/',
+  sign_in: 'account/sign-in/',
 };
 
 export function buildLink(appOrigin: string, kind: LinkKind, locale: Locale, token?: string): string {
-  const prefix = locale === 'ar' ? '/ar' : '';
-  return `${appOrigin}${prefix}${PATHS[kind]}${token ? `#token=${token}` : ''}`;
+  return `${appOrigin}${sitePrefix(locale)}${PATHS[kind]}${token ? `#token=${token}` : ''}`;
 }

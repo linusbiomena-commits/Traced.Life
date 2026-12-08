@@ -5,7 +5,7 @@
 //     The link sits one level deeper than the other items, so the site's language-switch.js
 //     keeps cloning "Shop" exactly as before.
 //  2. Footer: the existing "Account" link pointed at the original company's US store accounts
-//     (account.traced.life); it now points to /traced/account/ (or /ar/traced/account/).
+//     (account.traced.life); it now points to /sa/en/account/ (or /sa/ar/account/; URL structure of 8 Dec 2026).
 //  3. A <link> to /traced-account-nav.css right after the existing language-switch.css link.
 // Idempotent: running it again changes nothing.
 //
@@ -38,15 +38,15 @@ async function* htmlFiles(dir) {
 }
 
 export function patch(html, arabic) {
-  const pre = arabic ? '/ar' : '';
+  const pre = arabic ? '/sa/ar' : '/sa/en';
   const label = arabic ? 'حسابي' : 'My Account'; // approved labels; phones show the person icon
-  let out = html.split(OLD_ACCOUNT_URL).join(`${pre}/traced/account/`);
+  let out = html.split(OLD_ACCOUNT_URL).join(`${pre}/account/`);
   if (!out.includes(MARKER)) {
     const navStart = out.indexOf('<nav aria-label=', out.indexOf('<header'));
     const navEnd = out.indexOf('</nav>', navStart);
     const cls = FIRST_NAV_LINK_CLASS.exec(out.slice(navStart, navEnd));
     if (navStart < 0 || navEnd < 0 || !cls) throw new Error('header navigation not found');
-    const item = `<li class="shrink h-full"><div class="traced-account-nav__wrap"><a ${MARKER} href="${pre}/traced/account/" class="${cls[1]}">${PERSON_ICON}<span class="body2 traced-account-nav__label">${label}</span></a></div></li>\n`;
+    const item = `<li class="shrink h-full"><div class="traced-account-nav__wrap"><a ${MARKER} href="${pre}/account/" class="${cls[1]}">${PERSON_ICON}<span class="body2 traced-account-nav__label">${label}</span></a></div></li>\n`;
     const ulEnd = out.lastIndexOf('</ul>', navEnd);
     out = `${out.slice(0, ulEnd)}${item} ${out.slice(ulEnd)}`;
   }
@@ -65,12 +65,12 @@ export function patch(html, arabic) {
 const check = process.argv.includes('--check');
 let changed = 0;
 let total = 0;
-for (const base of [path.join(DIST, 'traced'), path.join(DIST, 'ar', 'traced')]) {
+for (const base of [path.join(DIST, 'sa', 'en'), path.join(DIST, 'sa', 'ar')]) {
   for await (const file of htmlFiles(base)) {
     const html = await readFile(file, 'utf8');
     if (html.includes('data-traced-redirect-stub')) continue; // Phase 9: the English landing is a redirect to Arabic
     total++;
-    const arabic = path.relative(DIST, file).startsWith(`ar${path.sep}`);
+    const arabic = path.relative(DIST, file).startsWith(path.join('sa', 'ar') + path.sep);
     let next;
     try {
       next = patch(html, arabic);

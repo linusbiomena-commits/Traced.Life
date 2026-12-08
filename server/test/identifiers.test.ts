@@ -123,7 +123,7 @@ describe('Kit IDs (I3/I4)', () => {
     const token = (await kitToken(t.db, t.deps, kit.id))!;
     expect(token).toMatch(/^k1_[A-Za-z0-9_-]{43}$/);
     expect(token).not.toContain('100000'); // opaque: no identifier in the QR
-    expect((await resolveKit(t.db, t.deps, `https://www.tracedmena.life/traced/k/#${token}`))?.kit_code).toBe('TRC-SA-100000');
+    expect((await resolveKit(t.db, t.deps, `https://www.tracedmena.life/sa/en/k/#${token}`))?.kit_code).toBe('TRC-SA-100000');
     expect((await resolveKit(t.db, t.deps, 'trc-sa-100000'))?.id).toBe(kit.id);
     expect(await resolveKit(t.db, t.deps, 'TRC-SA-11/26-00001')).toBeNull(); // an Order ID is not a Kit ID
     await expect(t.db.query(`UPDATE kits SET kit_code = 'TRC-SA-00000' WHERE id = $1`, [kit.id])).rejects.toThrow(/permanent/);

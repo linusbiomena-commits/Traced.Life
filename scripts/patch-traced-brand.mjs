@@ -101,9 +101,9 @@ export function patchPage(html, arabic) {
 }
 
 export function patchLanding(html, lang) {
-  const url = `${ORIGIN}${lang === 'ar' ? '/ar' : ''}/traced/`;
+  const url = `${ORIGIN}/sa/${lang}/`;
   let out = html
-    .replace('<link rel="canonical" href="/traced/">', `<link rel="canonical" href="${url}">`)
+    .replace('<link rel="canonical" href="/sa/en/">', `<link rel="canonical" href="${url}">`)
     .replace(/<meta property="og:url" content="[^"]*">/, `<meta property="og:url" content="${url}">`)
     .replace(/<link rel="sitemap"[^>]*>\n?/, '')
     // Bilingual site: the language switch is on for both landings again.
@@ -133,26 +133,24 @@ const write = async (file, next, prev) => {
 
 // Bilingual site: a leftover redirect stub on the English landing is replaced by the full English page from git; the
 // branding and landing patches below then bring it up to date. The site root still opens the Arabic landing.
-const enLanding = path.join(DIST, 'traced', 'index.html');
+const enLanding = path.join(DIST, 'sa', 'en', 'index.html');
 const enHtml = await readFile(enLanding, 'utf8');
 if (enHtml.includes(STUB_MARKER)) {
   await write(enLanding, execFileSync('git', ['show', EN_LANDING_SOURCE], { cwd: ROOT, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }), enHtml);
 }
-const rootFile = path.join(DIST, 'index.html');
-const rootHtml = await readFile(rootFile, 'utf8');
-await write(rootFile, rootHtml.split('/traced/').join('/ar/traced/').split('/ar/ar/traced/').join('/ar/traced/'), rootHtml);
+// The site root (dist/index.html) is the country and language selector since 8 Dec 2026 (scripts/site-selector.mjs).
 
 let total = 0;
-for (const base of [path.join(DIST, 'traced'), path.join(DIST, 'ar', 'traced')]) {
+for (const base of [path.join(DIST, 'sa', 'en'), path.join(DIST, 'sa', 'ar')]) {
   for await (const file of htmlFiles(base)) {
     total++;
     const html = await readFile(file, 'utf8');
-    const arabic = path.relative(DIST, file).startsWith(`ar${path.sep}`);
+    const arabic = path.relative(DIST, file).startsWith(path.join('sa', 'ar') + path.sep);
     let next;
     try {
       next = patchPage(html, arabic);
       if (file === enLanding) next = patchLanding(next, 'en');
-      if (arabic && path.relative(DIST, file) === path.join('ar', 'traced', 'index.html')) next = patchLanding(next, 'ar');
+      if (arabic && path.relative(DIST, file) === path.join('sa', 'ar', 'index.html')) next = patchLanding(next, 'ar');
     } catch (err) {
       throw new Error(`${path.relative(ROOT, file)}: ${err.message}`);
     }

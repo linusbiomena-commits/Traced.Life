@@ -11,7 +11,8 @@ import { ATTRIBUTION_PLAIN as ATTRIBUTION } from './attribution.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
-const VERSION = '20261130-m5'; // bump to bust browser caches of portal CSS/JS
+const VERSION = '20261208-sa'; // bump to bust browser caches of portal CSS/JS
+const COUNTRY = 'sa'; // site URLs are /<country>/<language>/ (owner decision 8 Dec 2026)
 
 export const PAGES = [
   { id: 'dashboard', dir: 'account', title: { en: 'My account', ar: 'حسابي' } },
@@ -91,9 +92,9 @@ const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 's
 
 function page(p, lang, logo) {
   const x = TEXT[lang];
-  const pre = lang === 'ar' ? '/ar' : '';
-
-  const other = lang === 'ar' ? `/traced/${p.dir}/` : `/ar/traced/${p.dir}/`;
+  // Site URLs: /<country>/<language>/ (owner decision 8 Dec 2026). Only Saudi Arabia today.
+  const pre = `/${COUNTRY}/${lang}`;
+  const other = `/${COUNTRY}/${lang === 'ar' ? 'en' : 'ar'}/${p.dir}/`;
   return `<!doctype html>
 <html lang="${lang === 'ar' ? 'ar-SA' : 'en'}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}" data-page="${p.id}">
 <head>
@@ -112,9 +113,9 @@ function page(p, lang, logo) {
 <a class="skip-link" href="#main">${x.skip}</a>
 <header class="p-header">
   <div class="p-header__bar">
-    <a class="p-logo" href="${pre}/traced/" aria-label="${x.home}">${logo}</a>
+    <a class="p-logo" href="${pre}/" aria-label="${x.home}">${logo}</a>
     <nav class="p-nav" id="account-nav" aria-label="${x.nav}">
-      <a class="p-nav__home" href="${pre}/traced/">${x.home}</a>
+      <a class="p-nav__home" href="${pre}/">${x.home}</a>
       <a href="${other}" lang="${lang === 'ar' ? 'en' : 'ar-SA'}" hreflang="${lang === 'ar' ? 'en' : 'ar-SA'}" aria-label="${x.switchLabel}">${x.switchTo}</a>
     </nav>
   </div>
@@ -130,8 +131,8 @@ function page(p, lang, logo) {
     <img src="/media/linusbio-mena-footer-logo-traced.png" alt="LinusBio MENA" width="114" height="30" loading="lazy">
     <div class="p-footer__links">
       <span>${x.help} <a href="mailto:info@tracedmena.life" dir="ltr">info@tracedmena.life</a></span>
-      <a href="${pre}/traced/pages/faqs/">${x.faqs}</a>
-      <a href="${pre}/traced/policies/privacy-policy/">${x.privacy}</a>
+      <a href="${pre}/pages/faqs/">${x.faqs}</a>
+      <a href="${pre}/policies/privacy-policy/">${x.privacy}</a>
     </div>
     <p class="p-footer__attribution">${x.attribution.map((l) => `<span>${l}</span>`).join('')}</p>
   </div>
@@ -154,7 +155,7 @@ const logo = '<img class="p-logo__img" src="/media/traced-mena-logo.png" alt="Tr
 let stale = 0;
 for (const p of PAGES) {
   for (const lang of ['en', 'ar']) {
-    const file = path.join(DIST, lang === 'ar' ? 'ar' : '', 'traced', p.dir, 'index.html');
+    const file = path.join(DIST, COUNTRY, lang, p.dir, 'index.html');
     const html = page(p, lang, logo);
     let current = null;
     try {

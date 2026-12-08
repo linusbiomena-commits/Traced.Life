@@ -57,7 +57,7 @@ async function signedIn(browser: Browser, roles: RoleKey[], name: string, mfa: b
   await ctx.setExtraHTTPHeaders({ 'x-forwarded-for': ip() });
   const page = await ctx.newPage();
   const token = /#token=([A-Za-z0-9_-]+)/.exec(acct.setupLink)![1];
-  await page.goto(mfa ? '/traced/admin/sign-in/' : '/traced/staff/sign-in/');
+  await page.goto(mfa ? '/sa/en/admin/sign-in/' : '/sa/en/staff/sign-in/');
   const s = await page.evaluate(async ({ token, email, password, mfa }) => {
     const post = (url: string, body: unknown, csrf?: string) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(csrf ? { 'X-CSRF-Token': csrf } : {}) }, body: JSON.stringify(body) });
     await post('/api/v1/auth/account-setup', { token, password });
@@ -106,11 +106,11 @@ test('Wareed network: admin branches, staff organisation access, kits, working b
   }
 
   // 1. Admin → Branches (EN, AR)
-  await admin.page.goto('/traced/admin/branches/');
+  await admin.page.goto('/sa/en/admin/branches/');
   await expect(admin.page.getByRole('link', { name: 'Export CSV' })).toBeVisible();
   await expect(admin.page.getByText('Authorised for TRACED').first()).toBeVisible();
   await shot(admin.page, 'w01-admin-branches-en');
-  await admin.page.goto('/ar/traced/admin/branches/');
+  await admin.page.goto('/sa/ar/admin/branches/');
   await expect(admin.page.getByRole('link', { name: 'تصدير CSV' })).toBeVisible();
   await expect(admin.page.locator('html')).toHaveAttribute('dir', 'rtl');
   await shot(admin.page, 'w02-admin-branches-ar');
@@ -119,29 +119,29 @@ test('Wareed network: admin branches, staff organisation access, kits, working b
   const staff = await signedIn(browser, ['collection_staff'], 'Sara Collector', false);
   const devRuh = branches.find((b) => b.code === 'DEV-RUH-01')!;
   expect((await call(admin.page, 'PUT', `/admin/staff/${staff.userId}/organization`, { organizationCode: 'WAREED', primaryBranchId: devRuh.id, reason: 'E2E organisation access' })).status).toBe(200);
-  await admin.page.goto(`/traced/admin/staff-member/?id=${staff.userId}`);
+  await admin.page.goto(`/sa/en/admin/staff-member/?id=${staff.userId}`);
   await expect(admin.page.getByText('This staff member has access to all authorized Wareed Medical Laboratories branches.').filter({ visible: true }).first()).toBeVisible();
   await shot(admin.page, 'w03-admin-staff-organisation-en');
-  await admin.page.goto(`/ar/traced/admin/staff-member/?id=${staff.userId}`);
+  await admin.page.goto(`/sa/ar/admin/staff-member/?id=${staff.userId}`);
   await expect(admin.page.getByText('يتمتع هذا الموظف بصلاحية الوصول إلى جميع فروع مختبرات وريد الطبية المعتمدة.').filter({ visible: true }).first()).toBeVisible();
   await shot(admin.page, 'w04-admin-staff-organisation-ar');
 
   // 3. Admin → Kits: "Wareed – All Branches" or one branch; transfer; dispatch destination (EN, AR)
-  await admin.page.goto('/traced/admin/kits/');
+  await admin.page.goto('/sa/en/admin/kits/');
   await expect(admin.page.locator('option', { hasText: 'Wareed Medical Laboratories – All Branches' })).toHaveCount(1);
   await admin.page.getByText('Transfer to another branch').click();
   await shot(admin.page, 'w05-admin-kits-en');
-  await admin.page.goto('/ar/traced/admin/kits/');
+  await admin.page.goto('/sa/ar/admin/kits/');
   await expect(admin.page.locator('option', { hasText: 'مختبرات وريد الطبية – جميع الفروع' })).toHaveCount(1);
   await shot(admin.page, 'w06-admin-kits-ar');
 
   // 4. Staff portal: working branch (primary first), organisation notice, "Change branch" with filters (EN, AR)
-  await staff.page.goto('/traced/staff/');
+  await staff.page.goto('/sa/en/staff/');
   await expect(staff.page.getByText('You have access to all authorized Wareed Medical Laboratories branches.')).toBeVisible();
   await staff.page.getByRole('button', { name: 'Change branch' }).click();
   await expect(staff.page.getByLabel('Region', { exact: true })).toBeVisible();
   await shot(staff.page, 'w07-staff-working-branch-en');
-  await staff.page.goto('/ar/traced/staff/');
+  await staff.page.goto('/sa/ar/staff/');
   await expect(staff.page.getByText('لديك صلاحية الوصول إلى جميع فروع مختبرات وريد الطبية المعتمدة.')).toBeVisible();
   await staff.page.getByRole('button', { name: 'تغيير الفرع' }).click();
   await shot(staff.page, 'w08-staff-working-branch-ar');
@@ -165,7 +165,7 @@ test('Wareed network: admin branches, staff organisation access, kits, working b
   });
   const text = decodeQrPng(Buffer.from(await (await cust.request.get(`/api/v1/me/registrations/${reg.id}/qr.png`)).body()))!;
   for (const lang of ['en', 'ar'] as const) {
-    await staff.page.goto(`${lang === 'ar' ? '/ar' : ''}/traced/staff/scan/`);
+    await staff.page.goto(`/sa/${lang}/staff/scan/`);
     await staff.page.getByLabel(lang === 'ar' ? 'محتوى رمز QR' : 'QR code content').fill(text);
     await staff.page.getByRole('button', { name: lang === 'ar' ? 'التحقق من الرمز' : 'Check code' }).click();
     await expect(staff.page.getByText(lang === 'ar' ? 'الفرع المفضّل للعميل' : 'Customer\'s preferred branch')).toBeVisible();
@@ -176,7 +176,7 @@ test('Wareed network: admin branches, staff organisation access, kits, working b
   }
 
   // 6. Customer branch finder (EN): Wareed selected automatically, region/city/search, map links, no unverified hours
-  await cust.goto('/traced/account/');
+  await cust.goto('/sa/en/account/');
   await cust.getByRole('link', { name: 'New TRACED registration' }).first().click();
   await cust.getByLabel(/My child/).check();
   await cust.getByRole('button', { name: 'Continue' }).click();

@@ -1,12 +1,72 @@
 <!doctype html>
-<html lang="en" dir="ltr">
+<html lang="en" dir="ltr" data-traced-site-selector>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Traced</title>
-<meta http-equiv="refresh" content="0; url=/ar/traced/">
-<link rel="canonical" href="/ar/traced/">
-<script>location.replace("/ar/traced/" + location.search + location.hash);</script>
+<title>TRACED MENA | Choose your country and language · اختر الدولة واللغة</title>
+<meta name="description" content="TRACED by LinusBio MENA. Choose your country and language. اختر الدولة واللغة.">
+<link rel="canonical" href="https://www.tracedmena.life/">
+<link rel="alternate" hreflang="ar-SA" href="https://www.tracedmena.life/sa/ar/">
+<link rel="alternate" hreflang="en-SA" href="https://www.tracedmena.life/sa/en/">
+<link rel="alternate" hreflang="x-default" href="https://www.tracedmena.life/">
+<link rel="icon" type="image/svg+xml" href="/media/6c06a77e8214c2f23ff8.svg">
+<script>
+  // Country and language selector (owner decision 8 Dec 2026). A visitor who chose before goes straight to that site;
+  // /?choose opens the selector again.
+  (function () {
+    var KEY = 'traced-site';
+    var ok = /^\/[a-z]{2}\/(?:ar|en)\/$/;
+    try {
+      var saved = localStorage.getItem(KEY);
+      if (saved && ok.test(saved) && !/[?&]choose\b/.test(location.search)) location.replace(saved);
+    } catch (_) {}
+    document.addEventListener('click', function (e) {
+      var a = e.target.closest && e.target.closest('a[data-site]');
+      if (a && ok.test(a.getAttribute('href'))) {
+        try {
+          localStorage.setItem(KEY, a.getAttribute('href'));
+          // The page language switch (language-switch.js) reads this preference; keep it in step with the choice.
+          localStorage.setItem('linusbiomena-language', /\/ar\/$/.test(a.getAttribute('href')) ? 'ar' : 'en');
+        } catch (_) {}
+      }
+    });
+  })();
+</script>
+<style>
+  :root { --ui-canvas: #f5f5f5; --ui-surface: #fff; --ui-text: #201f1a; --ui-text-muted: #615e50; --ui-brand: #413f32; --ui-line: #e6e4dc; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 1.5rem; background: var(--ui-canvas); color: var(--ui-text);
+    font-family: Saans, "Helvetica Neue", Arial, sans-serif; }
+  main { width: min(100%, 600px); background: var(--ui-surface); border-radius: 1.5rem; padding: 2rem; }
+  .logo { display: block; height: 36px; width: auto; margin-bottom: 1.75rem; }
+  h1 { font-weight: 400; font-size: 1.6rem; line-height: 1.3; margin: 0 0 .35rem; }
+  h1 [lang="ar"] { display: block; }
+  .lead { color: var(--ui-text-muted); margin: 0 0 1.75rem; line-height: 1.5; }
+  .country { border: 1px solid var(--ui-line); border-radius: 1rem; padding: 1.25rem; }
+  .country h2 { margin: 0 0 1rem; font-size: 1.05rem; font-weight: 600; display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+  .langs { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+  .langs a { display: block; text-align: center; padding: .9rem 1rem; border-radius: 999px; text-decoration: none; font-size: 1rem;
+    border: 1px solid var(--ui-brand); color: var(--ui-brand); }
+  .langs a.primary { background: var(--ui-brand); color: #fff; }
+  .langs a:hover { opacity: .88; }
+  a:focus-visible { outline: 2px solid var(--ui-brand); outline-offset: 3px; }
+  .soon { color: var(--ui-text-muted); font-size: .9rem; margin: 1.25rem 0 0; line-height: 1.6; }
+  @media (max-width: 420px) { .langs { grid-template-columns: 1fr; } main { padding: 1.5rem; } }
+</style>
 </head>
-<body><a href="/ar/traced/">Traced</a></body>
+<body>
+<main>
+  <img class="logo" src="/media/traced-mena-logo.png" alt="Traced MENA" width="138" height="36">
+  <h1>Choose your country and language <span lang="ar" dir="rtl">اختر الدولة واللغة</span></h1>
+  <p class="lead">TRACED by LinusBio MENA</p>
+  <section class="country" aria-labelledby="country-sa">
+    <h2 id="country-sa"><span>Saudi Arabia</span><span lang="ar" dir="rtl">المملكة العربية السعودية</span></h2>
+    <div class="langs">
+      <a class="primary" data-site href="/sa/ar/" lang="ar" hreflang="ar-SA" dir="rtl">العربية</a>
+      <a data-site href="/sa/en/" lang="en" hreflang="en-SA">English</a>
+    </div>
+  </section>
+  <p class="soon">More GCC countries are coming soon.<br><span lang="ar" dir="rtl">دول خليجية أخرى قريبًا.</span></p>
+</main>
+</body>
 </html>

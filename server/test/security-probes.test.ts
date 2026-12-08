@@ -35,7 +35,7 @@ describe('A05 security misconfiguration: headers', () => {
 
   it('static portal pages are served with a script-src self CSP and framing denied', async () => {
     const http = createHttpApp({ ...t.deps, config: { ...t.config, serveStatic: true } });
-    const res = await http.request('/traced/account/sign-in/');
+    const res = await http.request('/sa/en/account/sign-in/');
     expect(res.status).toBe(200);
     const csp = res.headers.get('content-security-policy') ?? (await res.text()).match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1] ?? '';
     expect(csp).toMatch(/script-src 'self'/);
@@ -55,7 +55,7 @@ describe('A01 broken access control / CSRF', () => {
 
   it('path traversal and encoded paths never reach files outside the site', async () => {
     const http = createHttpApp({ ...t.deps, config: { ...t.config, serveStatic: true } });
-    for (const p of ['/../package.json', '/%2e%2e/package.json', '/traced/..%2f..%2fpackage.json', '/..%5c..%5cpackage.json', '/.env', '/server/src/config.ts', '/.git/config']) {
+    for (const p of ['/../package.json', '/%2e%2e/package.json', '/sa/en/..%2f..%2fpackage.json', '/..%5c..%5cpackage.json', '/.env', '/server/src/config.ts', '/.git/config']) {
       const res = await http.request(p);
       const body = await res.text();
       expect(body, p).not.toMatch(/"dependencies"|DATABASE_URL|\[core\]|loadConfig/);

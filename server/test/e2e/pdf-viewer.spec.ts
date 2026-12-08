@@ -31,8 +31,8 @@ async function openViewer(page: Page, url: string) {
 }
 
 for (const [lang, url, pageText, nextName] of [
-  ['en', '/traced/account/sign-in/', 'Page 1 of 2', 'Next page'],
-  ['ar', '/ar/traced/account/sign-in/', 'الصفحة 1 من 2', 'الصفحة التالية'],
+  ['en', '/sa/en/account/sign-in/', 'Page 1 of 2', 'Next page'],
+  ['ar', '/sa/ar/account/sign-in/', 'الصفحة 1 من 2', 'الصفحة التالية'],
 ] as const) {
   test(`report viewer renders a multi-page PDF in the page (${lang}), with paging, zoom and close`, async ({ page }) => {
     const problems = await openViewer(page, url);
@@ -57,7 +57,7 @@ for (const [lang, url, pageText, nextName] of [
 
 test('report viewer fits a phone screen and shows a clear error for a damaged file', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
-  const problems = await openViewer(page, '/traced/account/sign-in/');
+  const problems = await openViewer(page, '/sa/en/account/sign-in/');
   const dialog = page.locator('dialog.p-pdfv');
   await expect(dialog.locator('.p-pdfv__page')).toHaveText('Page 1 of 2', { timeout: 20_000 });
   const box = await dialog.boundingBox();
