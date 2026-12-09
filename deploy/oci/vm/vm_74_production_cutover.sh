@@ -147,7 +147,9 @@ echo "== after: REF=$REF MODE=$MODE DB=$DB NODE_ENV=$NODE_ENV"
 [ "$MODE" = production ] && [ "$DB" = traced ] && ok "api.conf: production on traced" || bad "api.conf: MODE=$MODE DB=$DB"
 img=$(docker inspect -f '{{.Config.Image}}' traced-api 2>/dev/null); [ "$img" = "traced-api:$NEW" ] && ok "public API image $img" || bad "public API image $img"
 db=$(docker exec traced-api node -e "console.log(new URL(process.env.DATABASE_URL).pathname)"); [ "$db" = /traced ] && ok "public API database $db" || bad "public API database $db"
-envs=$(docker exec traced-api node -e "const e=process.env;console.log(['NODE_ENV','TRACED_DEPLOYMENT_MODE','MAIL_TRANSPORT','AUDIT_CHECKPOINT_DIR'].map(k=>k+'='+e[k]).join(' '), Object.keys(e).filter(k=>/^(PILOT_|MAIL_CAPTURE|MAIL_DEV|DEV_IDENTITY_VERIFICATION|REPORT_STORAGE|CLAMD)/.test(k)&&!/^PILOT_(MFA_OPTIONAL|LABELS_RETIRED|KIT_SEQ_MAX)$/.test(k)&&e[k]!=='false').join(','))")
+envs=$(docker exec traced-api node -e "const e=process.env;console.log(['NODE_ENV','TRACED_DEPLOYMENT_MODE','MAIL_TRANSPORT','AUDIT_CHECKPOINT_DIR'].map(k=>k+'='+e[k]).join(' '), Object.keys(e).filter(k=>/^(PILOT_|MAIL_CAPTURE|MAIL_DEV|DEV_IDENTITY_VERIFICATION|REPORT_STORAGE|CLAMD)/.test(k)&&!/^PILOT_(MFA_OPTIONAL|LABELS_RETIRED|KIT_SEQ_MAX)$/.test(k)&&!(e.REPORTS_ENABLED==='true'&&!e.PILOT_REPORTS&&/^(REPORT_STORAGE_|CLAMD_HOST$)/.test(k))&&e[k]!=='false').join(','))")
+# 9 Dec 2026 (owner approval): production reports (vm_82) use REPORT_STORAGE_* and CLAMD_HOST; they count as pilot-only only without REPORTS_ENABLED.
+echo "INFO  production reports: $(docker exec traced-api node -e "const e=process.env;console.log(e.REPORTS_ENABLED==='true'?'on, bucket '+e.REPORT_BUCKET+', scanner '+e.CLAMD_HOST:'off')")"
 echo "INFO  $envs"
 [[ "$(echo $envs)" == "NODE_ENV=production TRACED_DEPLOYMENT_MODE=production MAIL_TRANSPORT=resend AUDIT_CHECKPOINT_DIR=/var/lib/traced/checkpoints/production" ]] && ok "production settings, no pilot-only switch active" || bad "settings: $envs"
 docker ps --format '{{.Names}}' | grep -qx traced-api-prod && bad "staging container traced-api-prod still running" || ok "no separate staging container (one production API)"
