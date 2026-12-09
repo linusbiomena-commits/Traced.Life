@@ -236,7 +236,7 @@ describe('Object Storage: laboratory upload → QA → personalisation → relea
     const name = [...bucket.objects.keys()][0]!;
     await expect(bucket.put(name, Buffer.from('replacement'))).rejects.toThrow(/412/);
     const original = bucket.objects.get(name)!;
-    const tampered = Buffer.from(original); tampered[tampered.length - 1] ^= 0xff;
+    const tampered = Buffer.from(original); const last = tampered.length - 1; tampered[last] = tampered[last]! ^ 0xff;
     bucket.objects.set(name, tampered);
     try {
       const vr = await verifyReportStore(t.db, dir, t.config.dataEncryptionKey, bucket);
