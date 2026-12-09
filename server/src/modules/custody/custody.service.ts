@@ -109,8 +109,8 @@ const SAMPLE_SELECT = `
  * typed from it, is the ONLY physical tracking code. There is no separate sample ID or sample QR. Unknown, malformed and
  * revoked codes look the same.
  */
-export async function resolveSample(db: Queryable, deps: Deps, code: string): Promise<{ sample: SampleRow; identifiedBy: 'kit_qr' | 'kit_id_entry' }> {
-  const kit = parseKitCode(code) ? await resolveKit(db, deps, code) : null;
+export async function resolveSample(db: Queryable, deps: Deps, code: string, opts: { allowTypedPilotRange?: boolean } = {}): Promise<{ sample: SampleRow; identifiedBy: 'kit_qr' | 'kit_id_entry' }> {
+  const kit = parseKitCode(code) ? await resolveKit(db, deps, code, opts) : null;
   const row = kit ? (await db.query<SampleRow>(`${SAMPLE_SELECT} WHERE s.kit_ref = $1`, [kit.id])).rows[0] : undefined;
   if (!row) throw new AppError(404, 'SAMPLE_NOT_RECOGNISED', 'This is not a recognised TRACED kit label.');
   return { sample: row, identifiedBy: kit!.identifiedBy === 'token' ? 'kit_qr' : 'kit_id_entry' };
@@ -294,7 +294,9 @@ export async function recordCustodyAction(deps: Deps, actor: SessionInfo, side: 
     throw invalid('REPORT_CONFIRMATION_REQUIRED', 'Confirm that the report is available through the approved delivery process.');
   }
 
-  const { sample: found, identifiedBy } = await resolveSample(deps.db, deps, input.code);
+  // A shipment dispatch is server-side: its kits were identified by Kit QR at MENA receipt and are passed here by their
+  // stored Kit ID, so the production refusal of TYPED pilot-range Kit IDs (KIT_QR_SCAN_REQUIRED) must not apply (9 Dec 2026).
+  const { sample: found, identifiedBy } = await resolveSample(deps.db, deps, input.code, { allowTypedPilotRange: !!opts.shipment });
   if (side === 'branch') await assertBranchAccess(deps.db, actor, found, meta);
   // D16: a kit is collected only at its own partner branch (a kit of another branch scanned there is refused, unchanged).
   if (input.action === 'pickup_from_partner' && found.branch_id !== input.pickupBranchId) {

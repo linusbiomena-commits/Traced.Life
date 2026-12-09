@@ -221,4 +221,23 @@ describe('Wareed → LinusBio MENA → laboratory', () => {
     expect((await staff.c.get('/admin/mena/summary')).status).toBe(403);
     expect((await labA.c.get('/admin/mena/summary')).status).toBe(403);
   });
+  // Production incident (9 Dec 2026): "Dispatch to Laboratory" refused every production kit with KIT_QR_SCAN_REQUIRED.
+  // The server re-resolved each shipment kit by its stored Kit ID, which production refuses as a TYPED pilot-range Kit ID
+  // (TRC-SA-00001…00197). Kits were identified by Kit QR at MENA receipt; the shipment dispatch must accept them.
+  it('dispatch works for kits inside the production pilot Kit ID range; typed Kit IDs stay refused elsewhere', async () => {
+    const s = await ready();
+    await menaPickup(t, s.kit.qr);
+    await menaAct(mena, s.kit.qr, 'receive_at_mena', 'picked_up_from_partner', { condition: 'intact' });
+    await menaAct(mena, s.kit.qr, 'accept_for_shipment', 'received_at_mena');
+    const sh = await ship([s.sampleId]);
+    expect(sh.status, JSON.stringify(sh.body)).toBe(201);
+    t.config.pilotKitSeqMax = 1_000_000; // every kit of this run is inside the "pilot range", as in production
+    try {
+      expect((await staffAct(s.kit.kitId, 'package', 'collected')).body.error?.code).toBe('KIT_QR_SCAN_REQUIRED'); // guard intact
+      const disp = await mena.post(`/admin/mena/shipments/${sh.body.shipment.id}/dispatch`, {});
+      expect(disp.status, JSON.stringify(disp.body)).toBe(200);
+      expect(disp.body.shipment.status).toBe('dispatched');
+      expect((await t.db.query<{ status: string }>('SELECT status FROM samples WHERE id = $1', [s.sampleId])).rows[0]!.status).toBe('dispatched');
+    } finally { t.config.pilotKitSeqMax = null; }
+  });
 });
