@@ -112,6 +112,12 @@ describe('production configuration guards', () => {
     expect(() => loadConfig({ ...prod, SCHEDULER_OIDC_AUDIENCE: 'https://traced-api.example.run.app' })).toThrow(/SCHEDULER_OIDC_SERVICE_ACCOUNT/);
     expect(loadConfig({ ...prod, SCHEDULER_OIDC_AUDIENCE: 'https://traced-api.example.run.app', SCHEDULER_OIDC_SERVICE_ACCOUNT: 'scheduler@p.iam.gserviceaccount.com' }).schedulerOidcAudience).toBeDefined();
   });
+  it('production accepts typed Kit IDs by default (owner, 9 Dec 2026); PILOT_KIT_SEQ_MAX switches the pilot-range refusal back on', () => {
+    const ok = { ...prod, INTERNAL_CRON_SECRET: randomBytes(32).toString('hex') };
+    expect(loadConfig(ok).pilotKitSeqMax).toBeNull();
+    expect(loadConfig({ ...ok, PILOT_KIT_SEQ_MAX: '197' }).pilotKitSeqMax).toBe(197);
+    expect(loadConfig(ok).pilotPrintedKitGuard).toBe(true); // printed pilot numbers stay unissued until retirement
+  });
   it('refuses a local or plain-http origin', () => {
     const ok = { ...prod, INTERNAL_CRON_SECRET: randomBytes(32).toString('hex') };
     expect(() => loadConfig({ ...ok, APP_ORIGIN: 'https://localhost:8787' })).toThrow(/APP_ORIGIN/);

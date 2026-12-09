@@ -227,7 +227,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     devIdentityVerification: e.NODE_ENV !== 'production' && e.DEV_IDENTITY_VERIFICATION,
     collectionAreaPolicy: e.COLLECTION_AREA_POLICY,
     dbPoolMax: e.DB_POOL_MAX,
-    pilotKitSeqMax: e.PILOT_KIT_SEQ_MAX ?? (e.NODE_ENV === 'production' ? 197 : null),
+    // Owner, 9 Dec 2026 ("solve similar issue in all the portals"): typed Kit IDs are accepted in production again. The
+    // refusal of typed pilot-range IDs (7 Dec) blocked every live kit (TRC-SA-00001…) in the laboratory, MENA and partner
+    // portals. Pilot labels stay safe without it: pilot QR codes (k1_) are refused, the 12 printed pilot numbers are not
+    // issued until their retirement is confirmed (pilotPrintedKitGuard), and production cannot reach the pilot database.
+    // PILOT_KIT_SEQ_MAX=197 switches the refusal back on.
+    pilotKitSeqMax: e.PILOT_KIT_SEQ_MAX ?? null,
     pilotPrintedKitGuard: e.NODE_ENV === 'production' && !e.PILOT_LABELS_RETIRED,
     internalCronSecret: e.INTERNAL_CRON_SECRET,
     serveStatic: e.SERVE_STATIC,
