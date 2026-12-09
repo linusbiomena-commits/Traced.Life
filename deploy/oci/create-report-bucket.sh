@@ -6,7 +6,8 @@
 #
 # Creates:
 #   traced-production-reports      me-riyadh-1, Standard tier, NoPublicAccess, encrypted with traced-master-key,
-#                                  object versioning ON, retention rule 10 years NOT locked (Privacy Notice v1.1 §7)
+#                                  retention rule 10 years NOT locked (Privacy Notice v1.1 §7); versioning off/suspended
+#                                  (Oracle does not allow both; the retention rule already blocks overwrite and delete)
 #   traced-production-reports-jed  me-jeddah-1 replica (read-only replication target; Oracle-managed key; the files are
 #                                  already AES-256-GCM encrypted by TRACED before upload)
 #   replication policy             Riyadh -> Jeddah
@@ -44,19 +45,27 @@ print(f"-- TRACED-Workload-Policy: {len(cur)} statement(s); report statements pr
 EOF
 if [ "$ACT" = check ]; then echo "RESULT: check only, nothing changed"; exit 0; fi
 
-[ "$jed_sub" = READY ] || { echo "refusing: $JED is not subscribed for this tenancy (owner decision needed before the replica)"; exit 1; }
+# Owner decision 9 Dec 2026 ("Riyadh now, Jeddah later"): the tenancy is subscribed to Riyadh only. Without Jeddah the
+# replica steps are skipped; re-run apply after the owner subscribes me-jeddah-1 and existing objects are replicated then.
 # 1. Riyadh bucket
 if [ -z "$(bucket_state "$B")" ]; then
   oci_ os bucket create --compartment-id "$CMP" --namespace "$NS" --name "$B" --kms-key-id "$KEY" \
-    --public-access-type NoPublicAccess --storage-tier Standard --versioning Enabled --query 'data.name' --raw-output
+    --public-access-type NoPublicAccess --storage-tier Standard --versioning Disabled --query 'data.name' --raw-output
 else echo "exists: $B"; fi
+# Oracle refuses a retention rule while versioning is Enabled (9 Dec 2026, BucketVersioningEnabled). The 10-year retention
+# rule is the stronger protection (no overwrite or delete by anyone while it stands), so versioning is Suspended.
+if [ "$(oci_ os bucket get --namespace "$NS" --bucket-name "$B" --query 'data.versioning' --raw-output)" = Enabled ]; then
+  oci_ os bucket update --namespace "$NS" --bucket-name "$B" --versioning Suspended --query 'data.versioning' --raw-output
+fi
 # 2. Jeddah replica bucket (replication target: no versioning, no retention rule; becomes read-only once replication starts)
-if [ -z "$(bucket_state "$BJ" "$JED")" ]; then
+if [ "$jed_sub" != READY ]; then echo "SKIPPED: Jeddah replica ($JED not subscribed; owner: Jeddah later)"
+elif [ -z "$(bucket_state "$BJ" "$JED")" ]; then
   oci_ os bucket create --region "$JED" --compartment-id "$CMP" --namespace "$NS" --name "$BJ" \
     --public-access-type NoPublicAccess --storage-tier Standard --query 'data.name' --raw-output
 else echo "exists: $BJ"; fi
 # 3. Replication Riyadh -> Jeddah (uses the existing TRACED-Services-Policy: objectstorage-me-riyadh-1 manages object-family in TRACED)
-if [ "$(oci_ os replication list-replication-policies --namespace "$NS" --bucket-name "$B" --query 'length(data)' --raw-output)" = 0 ]; then
+if [ "$jed_sub" != READY ]; then echo "SKIPPED: replication policy (no Jeddah)"
+elif [ "$(oci_ os replication list-replication-policies --namespace "$NS" --bucket-name "$B" --query 'length(data)' --raw-output)" = 0 ]; then
   oci_ os replication create-replication-policy --namespace "$NS" --bucket-name "$B" --name reports-to-jeddah \
     --destination-region "$JED" --destination-bucket "$BJ" --query 'data.{name:name,status:status}'
 else echo "exists: replication policy"; fi
@@ -75,5 +84,6 @@ if ! cmp -s <(python -I -c "import json,sys;print(json.load(open(sys.argv[1])))"
            <(python -I -c "import json,sys;print(json.load(open(sys.argv[1])))" "$(winpath "$WORK/wl-after.json")"); then
   oci_ iam policy update --policy-id "$POL" --statements "file://$(winpath "$WORK/wl-after.json")" --version-date "" --force --query 'length(data.statements)'
 else echo "exists: IAM statements"; fi
-echo "-- after:"; bucket_state "$B"; bucket_state "$BJ" "$JED"
+echo "-- after:"; bucket_state "$B"; [ "$jed_sub" = READY ] && bucket_state "$BJ" "$JED"
+oci_ os retention-rule list --namespace "$NS" --bucket-name "$B" --query 'data.items[].{name:"display-name",duration:duration,locked:"time-rule-locked"}'
 echo "RESULT: applied"
