@@ -11,6 +11,8 @@ export type Deps = {
   mailer: Mailer;
   /** Test hook: replaces Google's JWKS download when verifying Cloud Scheduler OIDC tokens. */
   schedulerJwks?: JwksFetcher;
+  /** Test hook: replaces Oracle Object Storage for report files (production uses the instance-principal client). */
+  reportObjects?: import('./modules/reports/object-store.ts').ObjectBackend;
 };
 
 /** The signed-in user as loaded for one request. */

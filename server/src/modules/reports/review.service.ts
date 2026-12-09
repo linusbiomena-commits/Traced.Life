@@ -17,6 +17,7 @@ import { scanWithClamd } from './clamav.ts';
 import { inspectPdf } from './inspect.ts';
 import { CHUNK_BYTES, reportStore, type ReportRow, displayKitId } from './reports.service.ts';
 import { ReportStore, sha256Hex } from './storage.ts';
+import { ReportStorageError } from './object-store.ts';
 import { isReservedTestEmail } from '../../lib/synthetic.ts';
 import { ROLE_PERMISSIONS, type RoleKey } from '../rbac/catalogue.ts';
 
@@ -604,9 +605,9 @@ export async function completePersonalisedUpload(deps: Deps, actor: SessionInfo,
       await tx.query(
         `INSERT INTO report_personalised_files (id, report_file_id, sample_id, registration_id, version, status, cover_template, confirmations, file_name, size_bytes, sha256,
            storage_driver, storage_key, stored_bytes, scan_engine, scanned_at, pages, uploaded_by)
-         VALUES ($1, $2, $3, $4, $5, 'current', $6, $7, $8, $9, $10, 'pilot_local', $11, $12, $13, now(), $14, $15)`,
+         VALUES ($1, $2, $3, $4, $5, 'current', $6, $7, $8, $9, $10, $16, $11, $12, $13, now(), $14, $15)`,
         [id, ctx.lab.id, ctx.lab.sample_id, ctx.lab.registration_id, version, coverTemplate, JSON.stringify(confirmations), sess.file_name, sess.size_bytes, put.sha256,
-          put.storageKey, put.storedBytes, scan.engine, inspection.pages, actor.userId]);
+          put.storageKey, put.storedBytes, scan.engine, inspection.pages, actor.userId, store.driver]);
       await tx.query(`UPDATE report_reviews SET state = 'ready_for_release', personalised_id = $2 WHERE report_file_id = $1`, [ctx.lab.id, id]);
       await event(tx, deps, actor, { reportFileId: ctx.lab.id, action: 'personalised_uploaded', from, to: 'ready_for_release', version: ctx.lab.version, personalisedId: id,
         details: { personalisedVersion: version, coverTemplate, sha256: put.sha256, pages: inspection.pages }, requestId: meta.requestId });
@@ -615,6 +616,13 @@ export async function completePersonalisedUpload(deps: Deps, actor: SessionInfo,
       await store.removeReport(put.storageKey);
       throw err;
     }
+  }).catch(async (err) => {
+    // G7: remote store unreachable or write refused. Nothing is recorded; the reviewer uploads again.
+    if (err instanceof ReportStorageError) {
+      log.error('report storage failed', { personalisedId: id, error: err.message });
+      throw await fail(503, 'REPORT_STORAGE_UNAVAILABLE', 'The report could not be stored right now. Nothing was saved. Upload it again in a few minutes.');
+    }
+    throw err;
   });
   await audit(deps.db, { ...meta, action: 'report.personalised_uploaded', outcome: 'success', targetType: 'report', targetId: sess.source_report_id, metadata: { personalisedId: out.id, version: out.version, sha256: sha256Hex(pdf) } });
   return { state: 'ready_for_release' as const, personalised: { id: out.id, version: out.version } };

@@ -9,6 +9,7 @@ import { riyadhToday } from '../registrations/rules.ts';
 import { scanWithClamd } from './clamav.ts';
 import { IDENTITY_FINDINGS, inspectPdf, REVIEW_FINDINGS, type Identifiers } from './inspect.ts';
 import { ReportStore, sha256Hex } from './storage.ts';
+import { ReportStorageError, ociObjectBackend } from './object-store.ts';
 
 // Phase 9 Package 1 (B1-B14 approval, 29 Nov 2026): laboratory PDF upload into encrypted pilot storage.
 // The laboratory uploads a finished PDF; nothing here reads results, interprets or generates reports.
@@ -24,11 +25,21 @@ const UPLOADABLE = ['analysis_completed', 'report_available'];
 export const REPORT_STATUSES = ['quarantined', 'pending_review', 'validated', 'superseded', 'revoked'] as const;
 
 const stores = new Map<string, ReportStore>();
+const testStores = new WeakMap<object, ReportStore>();
 export function reportStore(deps: Deps): ReportStore {
   const cfg = deps.config.reports;
   if (!cfg) throw new AppError(404, 'REPORTS_DISABLED', 'Report upload is not available.');
-  let s = stores.get(cfg.dir);
-  if (!s) { s = new ReportStore(cfg.dir, deps.config.dataEncryptionKey); stores.set(cfg.dir, s); }
+  if (deps.reportObjects) { // tests: one store per injected backend
+    let t = testStores.get(deps.reportObjects);
+    if (!t) { t = new ReportStore(cfg.dir, deps.config.dataEncryptionKey, deps.reportObjects); testStores.set(deps.reportObjects, t); }
+    return t;
+  }
+  const id = `${cfg.dir}|${cfg.objectStorage ? `${cfg.objectStorage.region}/${cfg.objectStorage.namespace}/${cfg.objectStorage.bucket}` : 'local'}`;
+  let s = stores.get(id);
+  if (!s) {
+    s = new ReportStore(cfg.dir, deps.config.dataEncryptionKey, cfg.objectStorage ? ociObjectBackend(cfg.objectStorage) : undefined);
+    stores.set(id, s);
+  }
   return s;
 }
 
@@ -259,11 +270,11 @@ export async function completeUpload(deps: Deps, actor: SessionInfo, uploadId: s
         `INSERT INTO report_files AS rf (id, sample_id, registration_id, kit_id, version, status, lab_test_id, report_date, flag_physician_review, flag_toxic_high,
            file_name, size_bytes, sha256, storage_driver, storage_key, stored_bytes, scan_status, scan_engine, scanned_at, privacy_status, findings, processing,
            replace_reason, uploaded_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'pilot_local', $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $24, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
          RETURNING ${REPORT_COLS}`,
         [reportId, sample.id, sample.registration_id, sample.kit_code!, version, status, sess.lab_test_id, sess.report_date, sess.flag_physician_review,
           sess.flag_toxic_high, sess.file_name, sess.size_bytes, put.sha256, put.storageKey, put.storedBytes, scanStatus,
-          scan.status === 'clean' ? scan.engine : null, scan.status === 'clean' ? new Date() : null, privacy, findings, processing, sess.replace_reason, actor.userId])).rows[0]!;
+          scan.status === 'clean' ? scan.engine : null, scan.status === 'clean' ? new Date() : null, privacy, findings, processing, sess.replace_reason, actor.userId, store.driver])).rows[0]!;
       // Milestone 5: a new laboratory version replaces every unreleased review of the earlier versions (history kept).
       const open = (await tx.query<{ report_file_id: string; state: string; version: number }>(
         `SELECT rv.report_file_id, rv.state, rf.version FROM report_reviews rv JOIN report_files rf ON rf.id = rv.report_file_id
@@ -280,6 +291,13 @@ export async function completeUpload(deps: Deps, actor: SessionInfo, uploadId: s
       await store.removeReport(put.storageKey); // never leave an orphaned file
       throw err;
     }
+  }).catch(async (err) => {
+    // G7: the remote store was unreachable or refused the write. Nothing is recorded; the laboratory simply uploads again.
+    if (err instanceof ReportStorageError) {
+      log.error('report storage failed', { reportId, error: err.message });
+      throw await fail(503, 'REPORT_STORAGE_UNAVAILABLE', 'The report could not be stored right now. Nothing was saved. Upload it again in a few minutes.');
+    }
+    throw err;
   });
   const totalMs = Date.now() - started;
   log.info('report processed', { reportId, version: row.version, status, sizeBytes: sess.size_bytes, ...processing, totalMs });

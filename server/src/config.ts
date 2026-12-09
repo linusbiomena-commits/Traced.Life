@@ -92,6 +92,13 @@ const schema = z.object({
   // ClamAV daemon (clamd) for the virus scan; when unset or unreachable, uploads stay quarantined.
   CLAMD_HOST: z.string().max(200).optional(),
   CLAMD_PORT: z.coerce.number().int().min(1).max(65535).default(3310),
+  // Production laboratory reports (owner approval 9 Dec 2026, docs/reports/production-report-storage-proposal-2026-12-09.md):
+  // finished files in the private Oracle Object Storage bucket (instance principal, create + read only); review and
+  // two-person release on. Refused unless the bucket and the virus scanner are configured.
+  REPORTS_ENABLED: bool.default(false),
+  REPORT_BUCKET: z.string().regex(/^[A-Za-z0-9._-]{1,256}$/).optional(),
+  REPORT_BUCKET_NAMESPACE: z.string().regex(/^[a-z0-9]{1,64}$/).optional(),
+  REPORT_BUCKET_REGION: z.string().regex(/^[a-z]{2}-[a-z]+-\d$/).default('me-riyadh-1'),
   // Phase 7: Cloud Scheduler may call /internal/* with a Google-signed OIDC token instead of (or
   // as well as) the shared secret. Audience = the service URL; the token must come from this SA.
   SCHEDULER_OIDC_AUDIENCE: z.url().optional(),
@@ -152,7 +159,8 @@ export type Config = {
   /** Phase 9 Milestone 5: report review, release and delivery (pilot only; needs `reports`). */
   reportRelease?: boolean;
   releasePolicy?: 'two_person' | 'synthetic_single_reviewer';
-  reports?: { dir: string; maxBytes: number; quotaBytes: number; minFreeBytes: number; clamd?: { host: string; port: number } };
+  reports?: { dir: string; maxBytes: number; quotaBytes: number; minFreeBytes: number; clamd?: { host: string; port: number };
+    objectStorage?: { namespace: string; bucket: string; region: string } };
   schedulerOidcAudience?: string;
   schedulerOidcServiceAccount?: string;
   auditCheckpointKey?: string;
@@ -187,6 +195,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (e.PILOT_RELEASE_POLICY !== 'two_person') throw new Error('PILOT_RELEASE_POLICY is for the restricted synthetic pilot only; production release needs the approved clinical release policy');
     if (e.PILOT_REPORT_RELEASE) throw new Error('PILOT_REPORT_RELEASE is for the restricted pilot only; real report release needs the approved clinical release policy and storage');
     if (e.PILOT_REPORTS) throw new Error('PILOT_REPORTS is for the restricted pilot only (synthetic reports on the server disk); production reports need the approved private bucket');
+    if (e.REPORTS_ENABLED && (!e.REPORT_BUCKET || !e.REPORT_BUCKET_NAMESPACE)) throw new Error('REPORTS_ENABLED needs REPORT_BUCKET and REPORT_BUCKET_NAMESPACE: production reports are stored only in the approved private bucket');
+    if (e.REPORTS_ENABLED && !e.CLAMD_HOST) throw new Error('REPORTS_ENABLED needs CLAMD_HOST: production reports are never stored or released unscanned');
     // Production must state its proxy chain explicitly; a guessed value either trusts forgeable
     // headers or puts every client into one rate-limit bucket.
     if (e.TRUSTED_PROXY_HOPS === undefined) throw new Error('TRUSTED_PROXY_HOPS must be set explicitly in production');
@@ -241,13 +251,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     registrationPhase9: e.NODE_ENV !== 'production' && e.PILOT_REGISTRATION_PHASE9,
     customerStatusEmails: e.CUSTOMER_STATUS_EMAILS,
     branchDirectory: e.NODE_ENV !== 'production' && e.PILOT_BRANCH_DIRECTORY,
-    reportRelease: e.NODE_ENV !== 'production' && e.PILOT_REPORTS && e.PILOT_REPORT_RELEASE,
+    reportRelease: e.NODE_ENV === 'production' ? e.REPORTS_ENABLED : e.PILOT_REPORTS && e.PILOT_REPORT_RELEASE,
     releasePolicy: e.NODE_ENV !== 'production' && e.PILOT_REPORTS && e.PILOT_REPORT_RELEASE ? e.PILOT_RELEASE_POLICY : 'two_person',
     consentPack: e.NODE_ENV === 'production' || e.PILOT_CONSENT_PACK,
     consentPackRevision: e.NODE_ENV === 'production' ? 'v1.0' : e.PILOT_CONSENT_PACK_REVISION,
-    reports: e.NODE_ENV !== 'production' && e.PILOT_REPORTS ? {
+    reports: (e.NODE_ENV === 'production' ? e.REPORTS_ENABLED : e.PILOT_REPORTS) ? {
       dir: e.REPORT_STORAGE_DIR, maxBytes: e.REPORT_MAX_MB * 1024 * 1024, quotaBytes: e.REPORT_STORAGE_QUOTA_MB * 1024 * 1024,
       minFreeBytes: e.REPORT_MIN_FREE_DISK_MB * 1024 * 1024, ...(e.CLAMD_HOST ? { clamd: { host: e.CLAMD_HOST, port: e.CLAMD_PORT } } : {}),
+      ...(e.REPORT_BUCKET && e.REPORT_BUCKET_NAMESPACE ? { objectStorage: { namespace: e.REPORT_BUCKET_NAMESPACE, bucket: e.REPORT_BUCKET, region: e.REPORT_BUCKET_REGION } } : {}),
     } : undefined,
     schedulerOidcAudience: e.SCHEDULER_OIDC_AUDIENCE,
     schedulerOidcServiceAccount: e.SCHEDULER_OIDC_SERVICE_ACCOUNT,
