@@ -105,6 +105,20 @@ umask 077
     # Owner instruction (30 Nov 2026): Wareed directory preview for customers; refused in production.
     echo "PILOT_BRANCH_DIRECTORY=true"
   fi
+  # Owner approval (9 Dec 2026, docs/reports/production-report-storage-proposal-2026-12-09.md): production laboratory
+  # reports in the private bucket traced-production-reports (instance principal, create + read only), ClamAV scan and
+  # two-person release. Switched by REPORTS=on in api.conf (vm_82_reports.sh); off unless set.
+  if [ "$MODE" = production ] && [ "${REPORTS:-off}" = on ]; then
+    install -d -m 750 -o 1000 -g 1000 /var/lib/traced/reports/production   # temporary encrypted upload parts only
+    echo "REPORTS_ENABLED=true"
+    echo "REPORT_BUCKET=traced-production-reports"
+    echo "REPORT_BUCKET_NAMESPACE=$NS"
+    echo "REPORT_BUCKET_REGION=me-riyadh-1"
+    echo "REPORT_STORAGE_DIR=/var/lib/traced/reports/production"
+    echo "REPORT_STORAGE_QUOTA_MB=2048"
+    echo "REPORT_MIN_FREE_DISK_MB=4096"
+    echo "CLAMD_HOST=traced-clamav"
+  fi
   # Chain: browser -> Vercel (adds x-traced-proxy-auth) -> Caddy -> API. Two proxy hops.
   echo "TRUSTED_PROXY_HOPS=2"
   # Proxy secret = the Vault content exactly as the OCI Console shows it (base64 form); the same text is in
