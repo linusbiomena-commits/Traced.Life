@@ -1,6 +1,6 @@
 # TRACED: Changelog
 
-## 2026-12-09: Kit labels: 8 mm and 6 mm wrap-around QR layouts for the 15 mm tube (committed, NOT deployed: waiting for the owner's physical print and scan test)
+## 2026-12-09: Kit labels: 8 mm and 6 mm wrap-around QR layouts for the 15 mm tube (LIVE 9 Dec ~12:45 Riyadh, owner: "go ahead deploy it": API traced-api:52b807e, website tracedlife-ct52q4mpe from 8079c24; physical print/scan test still pending)
 - Owner's request: two more options in the Kit labels "QR size and layout" list, after 12 mm: **8 mm** and **6 mm** (45 × 25 mm label only). "22.6 mm — Original" stays the default (byte-identical test unchanged); existing layouts, Kit IDs, QR content and kit generation unchanged; no migration.
 - Design for the 15 mm tube (circumference ~47.1 mm; the 45 mm label width goes round it): `label-pdf.ts` `layout: 'wrap'` prints the same QR **three times**, 15 mm apart (~115°), each with its 4-module quiet zone; each copy spans only ~61° (8 mm) / ~46° (6 mm) of the tube, so it stays nearly flat and one copy faces the scanner wherever the tube is turned. The Kit ID (8 pt bold) and "TRACED MENA" run **along** the tube (rotated 90°), which does not curve.
 - Printer resolutions as for the other layouts (modules snapped down to whole dots, never enlarged): 8 mm → 8 / 5.63 (1 dot) / 7.62 mm (2 dots) at exact / 203 / 300 dpi; 6 mm → 6 / 5.63 (1 dot) / 3.81 mm (1 dot). 1-dot modules are at the printer's limit; 8 mm at 300 dpi is the strongest candidate. The admin page shows the actual size, plus a wrap-around hint (EN/AR).
