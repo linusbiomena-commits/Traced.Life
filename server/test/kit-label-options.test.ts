@@ -34,12 +34,18 @@ describe('kit label QR layouts and printer resolutions (45 x 25 mm)', () => {
     expect(r.body.layoutSizes).toEqual(['45x25']);
     expect(r.body.resolutions).toEqual(['exact', '203', '300']);
     const by = Object.fromEntries((r.body.layouts as { id: string }[]).map((l) => [l.id, l])) as Record<string, any>;
-    expect(Object.keys(by)).toEqual(['original', 'qr18', 'qr15', 'qr12', 'flagA', 'flagB']);
+    expect(Object.keys(by)).toEqual(['original', 'qr18', 'qr15', 'qr12', 'qr8', 'qr6', 'flagA', 'flagB']);
     expect(by.original.nominalMm).toBe(22.6);
     expect(by.qr18.resolutions.exact.drawnMm).toBe(18);
     expect(by.qr18.resolutions['203']).toMatchObject({ drawnMm: 16.89, dotsPerModule: 3 });
     expect(by.qr15.resolutions['300']).toMatchObject({ drawnMm: 11.43, dotsPerModule: 3 });
     expect(by.flagB).toMatchObject({ flag: true, nominalMm: 17, tubePanelMm: 9, flagPanelMm: 18 });
+    // 9 Dec 2026: 8 mm and 6 mm wrap-around layouts (three copies round the 15 mm tube); printer alignment never enlarges.
+    expect(by.qr8).toMatchObject({ nominalMm: 8, flag: false, wrap: true, copies: 3 });
+    expect(by.qr8.resolutions).toMatchObject({ exact: { drawnMm: 8 }, 203: { drawnMm: 5.63, dotsPerModule: 1 }, 300: { drawnMm: 7.62, dotsPerModule: 2 } });
+    expect(by.qr6).toMatchObject({ nominalMm: 6, flag: false, wrap: true, copies: 3 });
+    expect(by.qr6.resolutions).toMatchObject({ exact: { drawnMm: 6 }, 203: { drawnMm: 5.63, dotsPerModule: 1 }, 300: { drawnMm: 3.81, dotsPerModule: 1 } });
+    expect(by.qr12).not.toHaveProperty('wrap');
     expect(JSON.stringify(r.body)).not.toMatch(/k1_[A-Za-z0-9_-]{43}/); // geometry never carries a real token
   });
 
@@ -76,6 +82,24 @@ describe('kit label QR layouts and printer resolutions (45 x 25 mm)', () => {
     const bulk = await post('/admin/kits/label-print', { kitIds: ids, size: '45x25', layout: 'qr15', resolution: 'exact', reason: 'bulk physical test' });
     expect(bulk.status).toBe(200);
     expect(await bulk.json()).toMatchObject({ printed: 3 });
+  });
+
+  it('8 mm and 6 mm: PDF download and browser print record the layout and resolution in the audit history', async () => {
+    for (const [layout, resolution] of [['qr8', 'exact'], ['qr8', '203'], ['qr8', '300'], ['qr6', 'exact'], ['qr6', '203'], ['qr6', '300']] as const) {
+      const res = await post('/admin/kits/labels.pdf', { kitIds: [ids[1]], size: '45x25', layout, resolution, reason: `wrap test ${layout} ${resolution}` });
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-disposition')).toContain(`TRACED-kit-labels-45x25-${layout}${resolution === 'exact' ? '' : `-${resolution}dpi`}-`);
+      const pdf = Buffer.from(await res.arrayBuffer()).toString('latin1');
+      expect(pdf.match(/\(TRC-SA-\d+\) Tj/g)).toHaveLength(3); // the Kit ID once per copy
+      expect(pdf).not.toMatch(/k[12]_[A-Za-z0-9_-]{43}/);
+      expect((await lastAudit())).toMatchObject({ action: 'kit.label_reprinted', metadata: { kits: 1, size: '45x25', layout, resolution } });
+      const pr = await post('/admin/kits/label-print', { kitIds: [ids[1]], size: '45x25', layout, resolution, reason: `browser print ${layout} ${resolution}` });
+      expect(pr.status).toBe(200);
+      expect((await lastAudit()).metadata).toMatchObject({ layout, resolution });
+    }
+    const svg = await (await getRaw(`/admin/kits/${ids[1]}/label.svg?size=45x25&layout=qr6&resolution=300`)).text();
+    expect(svg.match(/<text /g)).toHaveLength(6);
+    expect((await post('/admin/kits/labels.pdf', { kitIds: [ids[1]], size: '50x30', layout: 'qr8', reason: 'wrong size test' })).status).toBe(422);
   });
 
   it('rejects layouts on other sizes and unknown options', async () => {

@@ -8,6 +8,10 @@
 // FLAG label. They change only the drawing: same QR content, same Kit ID, same 45 × 25 mm page. The default layout
 // (no options) is unchanged byte for byte. Since 7 Dec 2026 the admin portal offers every variant for physical testing
 // (KIT_LABEL_LAYOUTS × KIT_LABEL_RESOLUTIONS, 45 × 25 mm only); "original" + "exact" stays the default.
+// 9 Dec 2026: 8 mm and 6 mm WRAP-AROUND test layouts for the 15 mm tube (circumference ~47.1 mm): the 45 mm label
+// width goes round the tube, so the QR (with its Kit ID running ALONG the tube axis, which does not curve) is printed
+// three times, ~115° apart. Each copy spans only ~61° (8 mm) or ~46° (6 mm) of the tube, so it stays nearly flat, and
+// one copy faces the scanner wherever the tube is turned. Same QR content and Kit ID; quiet zone of 4 modules kept.
 import QRCode from 'qrcode';
 
 const MM = 72 / 25.4; // PDF points per millimetre
@@ -23,10 +27,12 @@ export type KitLabelLayout = {
   dpi?: number;
   /** 'flag': the strip is [tube panel | flag front | flag back]; the two flag panels fold together back to back and
    *  stand off the tube, so the QR stays flat. Each flag panel carries the same QR and Kit ID. 45 × 25 mm only. */
-  layout?: 'standard' | 'flag';
+  layout?: 'standard' | 'flag' | 'wrap';
   /** Flag only: width of the panel that sticks to the tube (8–15 mm, default 13); the rest is split between the two
    *  flag panels, so a narrower tube panel allows a larger flat QR. */
   flagTubeMm?: number;
+  /** Wrap only: how many times the QR and Kit ID repeat across the label width (default 3). */
+  copies?: number;
 };
 
 function esc(s: string) {
@@ -71,6 +77,7 @@ function textOps(kitId: string, xMm: number, baselineMm: number, availMm: number
 /** One label: QR on the left (quiet zone included), Kit ID and brand on the right. */
 function labelContent(qrText: string, kitId: string, wMm: number, hMm: number, layout: KitLabelLayout = {}): string {
   if (layout.layout === 'flag') return flagContent(qrText, kitId, wMm, hMm, layout);
+  if (layout.layout === 'wrap') return wrapContent(qrText, kitId, wMm, hMm, layout);
   const full = hMm - 2 * MARGIN;
   if (layout.qrMm === undefined && layout.dpi === undefined) {
     // Unchanged production layout (byte-identical to the Milestone 4 output).
@@ -118,6 +125,29 @@ function flagContent(qrText: string, kitId: string, wMm: number, hMm: number, la
   return ops.join('\n');
 }
 
+// Wrap-around label on 45 × 25 mm media: `copies` equal cells across the width; each cell holds the Kit ID and brand
+// rotated 90° (reading bottom to top, along the tube) and the QR to their right, vertically centred.
+const WRAP_MIN_QR = 6;
+function wrapContent(qrText: string, kitId: string, wMm: number, hMm: number, layout: KitLabelLayout): string {
+  if (wMm !== 45 || hMm !== 25) throw new Error('the wrap layout is defined for 45 x 25 mm labels');
+  const box = layout.qrMm ?? 8, copies = layout.copies ?? 3;
+  const kitPt = Math.min(8, ((hMm - 2 * MARGIN) * MM) / (kitId.length * 0.6));
+  const brandPt = kitPt * 0.62;
+  const kitCap = (kitPt * 0.72) / MM, brandCap = (brandPt * 0.72) / MM, gap = 0.9; // Helvetica cap height ~0.72 em
+  const colW = kitCap + gap + brandCap, groupW = colW + 0.8 + box, cell = wMm / copies;
+  if (!(Number.isInteger(copies) && copies >= 1 && box >= WRAP_MIN_QR && groupW <= cell - 1.6)) throw new Error(`wrap QR size must be ${WRAP_MIN_QR}–${(cell - 1.6 - colW - 0.8).toFixed(1)} mm with ${copies} copies`);
+  const kitLen = (kitId.length * 0.6 * kitPt) / MM;
+  const yStart = (hMm - kitLen) / 2; // text centred along the tube axis (PDF y, from the bottom)
+  const ops: string[] = [];
+  for (let i = 0; i < copies; i++) {
+    const gx = i * cell + (cell - groupW) / 2;
+    ops.push(...qrOps(qrText, gx + colW + 0.8, (hMm - box) / 2, box, hMm, layout.dpi).ops);
+    ops.push('BT', `/F1 ${kitPt.toFixed(2)} Tf`, `0 1 -1 0 ${((gx + kitCap) * MM).toFixed(2)} ${(yStart * MM).toFixed(2)} Tm`, `(${esc(kitId)}) Tj`, 'ET');
+    ops.push('BT', `/F2 ${brandPt.toFixed(2)} Tf`, `0 1 -1 0 ${((gx + colW) * MM).toFixed(2)} ${(yStart * MM).toFixed(2)} Tm`, '(TRACED MENA) Tj', 'ET');
+  }
+  return ops.join('\n');
+}
+
 /** Raw drawing operators of one label (for composing test sheets); the page is wMm × hMm, origin bottom-left. */
 export function kitLabelContent(label: { kitId: string; qrText: string }, size: string, layout: KitLabelLayout = {}) {
   const dims = SIZES[size];
@@ -129,7 +159,7 @@ export function kitLabelContent(label: { kitId: string; qrText: string }, size: 
 export function kitLabelQrGeometry(qrText: string, size: string, layout: KitLabelLayout = {}) {
   const dims = SIZES[size];
   if (!dims) throw new Error(`unknown label size ${size}`);
-  const box = layout.qrMm ?? (layout.layout === 'flag' ? 15 : dims[1] - 2 * MARGIN);
+  const box = layout.qrMm ?? (layout.layout === 'flag' ? 15 : layout.layout === 'wrap' ? 8 : dims[1] - 2 * MARGIN);
   const g = qrOps(qrText, 0, 0, box, dims[1], layout.dpi);
   return { modules: g.modules, quietModules: QUIET, boxMm: box, moduleMm: g.moduleMm, drawnMm: g.drawnMm };
 }
@@ -165,18 +195,20 @@ export function kitLabelsPdf(labels: { kitId: string; qrText: string }[], size: 
 }
 
 // ---- Admin portal options (7 Dec 2026): named layouts and printer resolutions for the 45 x 25 mm label ----------
-export const KIT_LABEL_LAYOUTS = ['original', 'qr18', 'qr15', 'qr12', 'flagA', 'flagB'] as const;
+export const KIT_LABEL_LAYOUTS = ['original', 'qr18', 'qr15', 'qr12', 'qr8', 'qr6', 'flagA', 'flagB'] as const;
 export const KIT_LABEL_RESOLUTIONS = ['exact', '203', '300'] as const;
 export type KitLabelLayoutId = (typeof KIT_LABEL_LAYOUTS)[number];
 export type KitLabelResolution = (typeof KIT_LABEL_RESOLUTIONS)[number];
 /** The sizes a named layout applies to (the variants are defined for 45 x 25 mm media only). */
 export const LAYOUT_SIZES = ['45x25'] as const;
 
-const NAMED: Record<KitLabelLayoutId, { nominalMm: number; flag: boolean; opts: KitLabelLayout }> = {
+const NAMED: Record<KitLabelLayoutId, { nominalMm: number; flag: boolean; wrap?: boolean; opts: KitLabelLayout }> = {
   original: { nominalMm: 22.6, flag: false, opts: {} },
   qr18: { nominalMm: 18, flag: false, opts: { qrMm: 18 } },
   qr15: { nominalMm: 15, flag: false, opts: { qrMm: 15 } },
   qr12: { nominalMm: 12, flag: false, opts: { qrMm: 12 } },
+  qr8: { nominalMm: 8, flag: false, wrap: true, opts: { layout: 'wrap', qrMm: 8 } },
+  qr6: { nominalMm: 6, flag: false, wrap: true, opts: { layout: 'wrap', qrMm: 6 } },
   flagA: { nominalMm: 15, flag: true, opts: { layout: 'flag', qrMm: 15 } },
   flagB: { nominalMm: 17, flag: true, opts: { layout: 'flag', flagTubeMm: 9, qrMm: 17 } },
 };
@@ -195,6 +227,7 @@ export const isDefaultKitLabelLayout = (layout?: string, resolution?: string) =>
 export function kitLabelLayoutCatalog(qrText: string, size = '45x25') {
   return KIT_LABEL_LAYOUTS.map((id) => ({
     id, nominalMm: NAMED[id].nominalMm, flag: NAMED[id].flag,
+    ...(NAMED[id].wrap ? { wrap: true, copies: NAMED[id].opts.copies ?? 3 } : {}),
     ...(NAMED[id].flag ? { tubePanelMm: NAMED[id].opts.flagTubeMm ?? 13, flagPanelMm: flagPanelsMm(NAMED[id].opts.flagTubeMm).front } : {}),
     resolutions: Object.fromEntries(KIT_LABEL_RESOLUTIONS.map((r) => {
       const g = kitLabelQrGeometry(qrText, size, kitLabelLayoutOptions(id, r));

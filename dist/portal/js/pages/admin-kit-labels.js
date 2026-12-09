@@ -11,6 +11,7 @@ import { alertBox, errorMessage, focusTitle, pageHeading, setBusy } from '../cor
 // 7 Dec 2026: on the 45 × 25 mm label the administrator can choose a QR layout (22.6 mm original, 18 / 15 / 12 mm,
 // flag A / B) and a printer resolution (exact, 203 or 300 DPI) for physical testing. The preview is the server's
 // label SVG (same geometry as the PDF). "Original" + "Exact" keeps the existing layout and stays the default.
+// 9 Dec 2026: 8 mm and 6 mm wrap-around layouts (QR and Kit ID three times round the 15 mm tube).
 export default async function render({ app }) {
   const params = new URLSearchParams(location.search);
   const batchId = params.get('batchId');
@@ -47,11 +48,12 @@ export default async function render({ app }) {
   const resSelect = h('select', { class: 'p-select', id: 'kit-label-resolution' }, (data.resolutions || []).map((r) => h('option', { value: r, selected: r === resolution || undefined }, t(`qrl.res.${r}`))));
   const geometry = h('p', { class: 'p-hint p-qrl-geometry', 'aria-live': 'polite', id: 'kit-label-geometry' });
   const flagHint = h('p', { class: 'p-hint' });
+  const wrapHint = h('p', { class: 'p-hint', id: 'kit-label-wrap-hint' });
   const testNote = h('p', { class: 'p-small p-muted' }, t('qrl.testNote'));
   const layoutFields = h('div', { class: 'p-stack' },
     h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: 'kit-label-layout' }, t('qrl.layoutLabel')), h('p', { class: 'p-hint' }, t('qrl.layoutHint')), layoutSelect),
     h('div', { class: 'p-field' }, h('label', { class: 'p-label', for: 'kit-label-resolution' }, t('qrl.resLabel')), h('p', { class: 'p-hint' }, t('qrl.resHint')), resSelect),
-    geometry, flagHint, testNote);
+    geometry, flagHint, wrapHint, testNote);
   const describe = () => {
     layoutFields.hidden = !hasLayouts();
     if (!hasLayouts()) return;
@@ -63,6 +65,8 @@ export default async function render({ app }) {
     else mount(geometry, h('strong', {}, t('qrl.actualDiffers', { mm: fmt(g.drawnMm), nominal: fmt(l.nominalMm), dots: g.dotsPerModule, dpi: resolution })));
     flagHint.hidden = !l.flag;
     if (l.flag) mount(flagHint, t('qrl.flagHint', { tube: fmt(l.tubePanelMm), panel: fmt(l.flagPanelMm) }));
+    wrapHint.hidden = !l.wrap;
+    if (l.wrap) mount(wrapHint, t('qrl.wrapHint', { copies: l.copies }));
     testNote.hidden = isDefault();
   };
   describe();

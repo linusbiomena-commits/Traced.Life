@@ -2,12 +2,17 @@
 // layout must stay byte-identical; the variants change only the drawing (same QR content, same Kit ID, same page).
 import { createHash } from 'node:crypto';
 import QRCode from 'qrcode';
+import jsQRModule from 'jsqr';
 import { describe, expect, it } from 'vitest';
 import {
   KIT_LABEL_LAYOUTS, KIT_LABEL_RESOLUTIONS, kitLabelContent, kitLabelLayoutOptions, kitLabelQrGeometry, kitLabelSvg, kitLabelsPdf,
 } from '../src/modules/identifiers/label-pdf.ts';
+import { greyToRgba, TUBE_CIRCUMFERENCE_MM, tubeFrame } from './helpers/tube.ts';
 
 const MM = 72 / 25.4;
+// jsqr is CommonJS; under NodeNext its default export arrives as the module object (as in helpers/registration.ts).
+type JsQr = (data: Uint8ClampedArray, width: number, height: number) => { data: string } | null;
+const jsQR: JsQr = ((jsQRModule as unknown as { default?: JsQr }).default ?? (jsQRModule as unknown as JsQr));
 // Synthetic, real-format content (84 characters => QR version 5, 37 × 37 modules), matching no kit.
 const label = { kitId: 'TRC-SA-00000', qrText: 'https://www.tracedmena.life/traced/k/#k1_' + 'B'.repeat(43) };
 
@@ -96,6 +101,9 @@ describe('permanent kit label layouts', () => {
     expect(() => kitLabelContent(label, '45x25', { layout: 'flag', qrMm: 16 })).toThrow();
     expect(() => kitLabelContent(label, '50x30', { layout: 'flag' })).toThrow();
     expect(() => kitLabelContent(label, '45x25', { layout: 'flag', flagTubeMm: 20 })).toThrow();
+    expect(() => kitLabelContent(label, '45x25', { layout: 'wrap', qrMm: 5 })).toThrow(); // below 6 mm
+    expect(() => kitLabelContent(label, '45x25', { layout: 'wrap', qrMm: 10 })).toThrow(); // three copies no longer fit
+    expect(() => kitLabelContent(label, '50x30', { layout: 'wrap', qrMm: 8 })).toThrow();
   });
 });
 
@@ -105,6 +113,8 @@ describe('named layouts for the admin portal', () => {
     expect(kitLabelLayoutOptions('original', '203')).toEqual({ dpi: 203 });
     expect(kitLabelLayoutOptions('qr18', 'exact')).toEqual({ qrMm: 18 });
     expect(kitLabelLayoutOptions('qr12', '300')).toEqual({ qrMm: 12, dpi: 300 });
+    expect(kitLabelLayoutOptions('qr8', 'exact')).toEqual({ layout: 'wrap', qrMm: 8 });
+    expect(kitLabelLayoutOptions('qr6', '203')).toEqual({ layout: 'wrap', qrMm: 6, dpi: 203 });
     expect(kitLabelLayoutOptions('flagA', 'exact')).toEqual({ layout: 'flag', qrMm: 15 });
     expect(kitLabelLayoutOptions('flagB', '203')).toEqual({ layout: 'flag', flagTubeMm: 9, qrMm: 17, dpi: 203 });
     expect(createHash('sha256').update(kitLabelsPdf([label], '45x25', kitLabelLayoutOptions('original', 'exact'))).digest('hex'))
@@ -124,9 +134,9 @@ describe('named layouts for the admin portal', () => {
         const p = pdfRects[i]!;
         expect(Math.max(Math.abs(s.x - p.x), Math.abs(s.top - p.top), Math.abs(s.w - p.w))).toBeLessThan(0.001);
       });
-      const flag = l.startsWith('flag');
-      expect(svg.match(/>TRC-SA-00000<\/text>/g)).toHaveLength(flag ? 3 : 1);
-      expect(svg.match(/>TRACED MENA<\/text>/g)).toHaveLength(flag ? 3 : 1);
+      const flag = l.startsWith('flag'), wrap = l === 'qr8' || l === 'qr6';
+      expect(svg.match(/>TRC-SA-00000<\/text>/g)).toHaveLength(flag || wrap ? 3 : 1);
+      expect(svg.match(/>TRACED MENA<\/text>/g)).toHaveLength(flag || wrap ? 3 : 1);
       expect(svg.match(/<line /g) ?? []).toHaveLength(flag ? 4 : 0);
     }
     expect(kitLabelSvg({ kitId: 'A<&>', qrText: label.qrText }, '45x25')).toContain('>A&lt;&amp;&gt;</text>');
@@ -139,5 +149,71 @@ describe('kit label URL (URL structure of 8 Dec 2026)', () => {
     const text = kitQrUrl('https://www.tracedmena.life', 'k1_' + 'B'.repeat(43));
     expect(text).toBe('https://www.tracedmena.life/sa/en/k/#k1_' + 'B'.repeat(43));
     for (const t of [text, label.qrText]) expect(QRCode.create(t, { errorCorrectionLevel: 'M' }).modules.size).toBe(37);
+  });
+});
+
+// 9 Dec 2026: 8 mm and 6 mm wrap-around layouts for the 15 mm tube (circumference ~47.12 mm).
+describe('8 mm and 6 mm wrap-around layouts', () => {
+  const qr = QRCode.create(label.qrText, { errorCorrectionLevel: 'M' });
+  let dark = 0; for (let i = 0; i < qr.modules.size ** 2; i++) dark += qr.modules.data[i] ? 1 : 0;
+  const text = (ops: string) => [...ops.matchAll(/^\/(F[12]) ([\d.]+) Tf\n0 1 -1 0 ([\d.]+) ([\d.]+) Tm\n\((.*)\) Tj$/gm)]
+    .map((m) => ({ font: m[1]!, pt: +m[2]!, x: +m[3]! / MM, y: +m[4]! / MM, s: m[5]! }));
+  /** Flat label as a sampler (modules only; 0.01 mm grid). */
+  const sampler = (ops: string) => {
+    const G = 0.01, gw = 4500, grid = new Uint8Array(gw * 2500);
+    for (const r of modules(ops)) for (let i = Math.round(r.x / G); i < Math.round((r.x + r.w) / G); i++) for (let j = Math.round(r.top / G); j < Math.round((r.top + r.w) / G); j++) grid[j * gw + i] = 1;
+    return (u: number, v: number) => (grid[Math.floor(v / G) * gw + Math.floor(u / G)] ? 25 : 245);
+  };
+
+  it.each([[8, 'qr8'], [6, 'qr6']] as const)('%i mm: the same QR three times round the tube, each with its 4-module quiet zone, and the Kit ID along the tube', (s, id) => {
+    for (const r of KIT_LABEL_RESOLUTIONS) {
+      const opts = kitLabelLayoutOptions(id, r);
+      const { ops } = kitLabelContent(label, '45x25', opts);
+      const pdf = kitLabelsPdf([label], '45x25', opts).toString('latin1');
+      expect(pdf).toContain('/MediaBox [0 0 127.559 70.866]');
+      expect(pdf).not.toMatch(/\/Image|\/XObject/);
+      const g = kitLabelQrGeometry(label.qrText, '45x25', opts);
+      expect(g.drawnMm).toBeLessThanOrEqual(s + 1e-9);
+      if (r !== 'exact') expect(Math.abs(g.moduleMm / (25.4 / +r) - Math.round(g.moduleMm / (25.4 / +r)))).toBeLessThan(1e-9);
+      const rects = modules(ops);
+      expect(rects).toHaveLength(3 * dark); // exactly three copies of the same symbol
+      const copies = [0, 1, 2].map((i) => rects.slice(i * dark, (i + 1) * dark));
+      const t = text(ops);
+      expect(t.filter((x) => x.s === 'TRC-SA-00000')).toHaveLength(3);
+      expect(t.filter((x) => x.s === 'TRACED MENA')).toHaveLength(3);
+      expect(ops.match(/\) Tj/g)).toHaveLength(6); // nothing else printed
+      copies.forEach((c, i) => {
+        const b = bbox(c);
+        expect(b.x1 - b.x0).toBeCloseTo(37 * g.moduleMm, 3); // same size, same symbol (relative to the first copy)
+        c.forEach((m, k) => { expect(m.x - b.x0).toBeCloseTo(copies[0]![k]!.x - bbox(copies[0]!).x0, 3); expect(m.top).toBeCloseTo(copies[0]![k]!.top, 3); });
+        expect(Math.abs(b.y0 + b.y1 - 25)).toBeLessThan(0.2); // vertically centred (within half a printer dot each way)
+        const quiet = 4 * g.moduleMm;
+        const kit = t.filter((x) => x.s === 'TRC-SA-00000')[i]!, brand = t.filter((x) => x.s === 'TRACED MENA')[i]!;
+        expect(b.x0 - quiet).toBeGreaterThan(brand.x + 0.3); // own text column ends before the quiet zone
+        const next = t.filter((x) => x.s === 'TRC-SA-00000')[i + 1];
+        if (next) expect(b.x1 + quiet).toBeLessThan(next.x - (next.pt * 0.72) / MM); // next copy's Kit ID after the quiet zone
+        expect(kit.pt).toBe(8); // Kit ID 8 pt bold (cap height ~2 mm), running along the tube axis
+        expect(kit.y).toBeGreaterThanOrEqual(1.2);
+        expect(kit.y + (12 * 0.6 * kit.pt) / MM).toBeLessThanOrEqual(25 - 1.2);
+        expect(kit.x - (kit.pt * 0.72) / MM).toBeGreaterThan(0.8); // inside the label
+        expect(b.x1 + quiet).toBeLessThan(45 - 0.8);
+      });
+      // Copies about a third of the tube apart (115° at 15 mm), so one faces the camera wherever the tube is turned.
+      const centres = copies.map((c) => (bbox(c).x0 + bbox(c).x1) / 2);
+      expect(Math.abs(centres[1]! - centres[0]! - 15)).toBeLessThan(0.15);
+      expect(((centres[1]! - centres[0]!) / TUBE_CIRCUMFERENCE_MM) * 360).toBeGreaterThan(110);
+    }
+  });
+
+  it.each(['qr8', 'qr6'] as const)('%s decodes flat and wrapped round the 15 mm tube, at every printer resolution', (id) => {
+    for (const r of KIT_LABEL_RESOLUTIONS) {
+      const { ops } = kitLabelContent(label, '45x25', kitLabelLayoutOptions(id, r));
+      const sample = sampler(ops);
+      const mid = bbox(modules(ops).slice(dark, 2 * dark));
+      const centre = (mid.x0 + mid.x1) / 2;
+      // 28 camera pixels per mm at the tube (e.g. a 640-pixel frame 23 mm wide: a phone camera close to the tube).
+      const curved = tubeFrame(sample, centre, 28);
+      expect(jsQR(greyToRgba(curved), 640, 480)?.data, `${id} ${r} on the tube`).toBe(label.qrText);
+    }
   });
 });

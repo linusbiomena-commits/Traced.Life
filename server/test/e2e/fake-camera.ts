@@ -4,6 +4,7 @@ import path from 'node:path';
 import { chromium, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
 import QRCode from 'qrcode';
+import { tubeFrame } from '../helpers/tube.ts';
 
 // Builds a .y4m video (the format Chromium/Edge accept for --use-file-for-fake-video-capture)
 // so browser tests exercise the real camera → decode path with a known QR code.
@@ -15,7 +16,7 @@ const H = 480;
 type Rgb = [number, number, number];
 
 /** Encodes one 4:2:0 frame from a pixel function. */
-function yuvFrame(rgba: (x: number, y: number) => Rgb): Buffer {
+function yuvFrame(rgba: (x: number, y: number) => Rgb, W = 640, H = 480): Buffer {
   const y = Buffer.alloc(W * H);
   const u = Buffer.alloc((W / 2) * (H / 2));
   const v = Buffer.alloc((W / 2) * (H / 2));
@@ -33,7 +34,7 @@ function yuvFrame(rgba: (x: number, y: number) => Rgb): Buffer {
   return Buffer.concat([Buffer.from('FRAME\n'), y, u, v]);
 }
 
-function y4m(frames: Buffer[]): Buffer {
+function y4m(frames: Buffer[], W = 640, H = 480): Buffer {
   return Buffer.concat([Buffer.from(`YUV4MPEG2 W${W} H${H} F10:1 Ip A1:1 C420jpeg\n`), ...frames]);
 }
 
@@ -69,16 +70,37 @@ export async function writeQrCamera(text: string, file = FAKE_CAMERA_FILE): Prom
 }
 
 /**
+ * 9 Dec 2026: camera video of a PRINTED kit label wrapped round the 15 mm sample tube. labelPng is the label rendered
+ * flat (the server's label SVG) at labelPxPerMm; centreMm is the label position facing the camera; cameraPxPerMm is
+ * the camera's pixels per millimetre at the tube. The frames turn the tube slightly (±1.2 mm of its surface), like a hand.
+ * frame: camera resolution (default 640 × 480; 1920 × 1080 is what a phone gives when the portal asks for HD).
+ */
+export function tubeLabelVideo(labelPng: Buffer, labelPxPerMm: number, centreMm: number, cameraPxPerMm: number, frame = { W, H }): Buffer {
+  const png = PNG.sync.read(labelPng);
+  const sample = (u: number, v: number) => {
+    const x = Math.min(png.width - 1, Math.floor(u * labelPxPerMm)), y = Math.min(png.height - 1, Math.floor(v * labelPxPerMm));
+    const k = (y * png.width + x) * 4;
+    return 0.299 * png.data[k]! + 0.587 * png.data[k + 1]! + 0.114 * png.data[k + 2]!;
+  };
+  const frames = [0, 0.6, -0.6, 1.2, -1.2, 0.3, -0.3, 0.9].map((turn) => {
+    const g = tubeFrame(sample, centreMm + turn, cameraPxPerMm, frame.W, frame.H);
+    return yuvFrame((x, y) => [g[y * frame.W + x]!, g[y * frame.W + x]!, g[y * frame.W + x]!], frame.W, frame.H);
+  });
+  return y4m(frames, frame.W, frame.H);
+}
+
+/**
  * Phase 7 (root cause of the intermittent camera failures): Edge opens the fake-capture file once
  * per browser process and keeps reading the copy it opened, so rewriting the shared file between
  * tests raced with the device already running in the shared browser. Each camera step now gets
  * its own Edge instance whose camera file is written before launch and never changed, with the
  * signed-in session carried over (cookies and local storage). Call close() when done.
  */
-export async function cameraPage(from: Page, text: string | null, url: string, opts: { headers?: Record<string, string>; mobile?: boolean } = {}) {
+export async function cameraPage(from: Page, text: string | null | { video: Buffer }, url: string, opts: { headers?: Record<string, string>; mobile?: boolean } = {}) {
   const file = path.resolve('test-results/cameras', `${randomUUID()}.y4m`);
   mkdirSync(path.dirname(file), { recursive: true });
   if (text === null) writeBlankCamera(file);
+  else if (typeof text === 'object') writeFileSync(file, text.video);
   else await writeQrCamera(text, file);
   const browser = await chromium.launch({ channel: 'msedge', args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-video-capture=${file}`] });
   const origin = new URL(from.url()).origin;

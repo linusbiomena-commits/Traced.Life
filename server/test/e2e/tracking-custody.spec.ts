@@ -11,7 +11,8 @@ import { MemoryMailer } from '../../src/modules/mail/mailer.ts';
 import type { RoleKey } from '../../src/modules/rbac/catalogue.ts';
 import { decodeQrPng } from '../helpers/registration.ts';
 import { makePdf } from '../helpers/pdf.ts';
-import { cameraPage } from './fake-camera.ts';
+import { kitLabelContent, kitLabelLayoutOptions, type KitLabelLayoutId, type KitLabelResolution } from '../../src/modules/identifiers/label-pdf.ts';
+import { cameraPage, tubeLabelVideo } from './fake-camera.ts';
 import { noHorizontalScroll, PASSWORD, signUpAndSignIn, uniqueEmail } from './helpers.ts';
 import { saveScreenshot } from './redact-qr.ts';
 
@@ -100,7 +101,7 @@ async function receivedKit(admin: Page, staff: Page) {
     await fetch('/api/v1/staff/kits/receive', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': me.csrfToken }, body: JSON.stringify({ kitIds: [id] }) });
   }, kit.id);
   const png = await admin.request.get(`/api/v1/admin/kits/${kit.id}/qr.png`);
-  return { kitId: kit.kitId, qr: decodeQrPng(Buffer.from(await png.body()))! };
+  return { id: kit.id, kitId: kit.kitId, qr: decodeQrPng(Buffer.from(await png.body()))! };
 }
 
 /** Staff: collect through the existing flow (manual entry of the customer QR), linking the permanent kit first. */
@@ -463,6 +464,20 @@ test('kit inventory: generate, print labels, allocate, dispatch, partner receipt
   await admin.page.getByLabel('Printer resolution').selectOption('exact');
   await expect(admin.page.getByText('Tube panel 9 mm, each flag panel 18 mm.', { exact: false })).toBeVisible();
   await shot(admin.page, 'k01b-admin-kit-label-layouts');
+  // 9 Dec 2026: 8 mm and 6 mm wrap-around layouts, after 12 mm and before the flag labels.
+  expect(await layoutSel.locator('option').allTextContents()).toEqual(['22.6 mm — Original (current default)', '18 mm', '15 mm', '12 mm', '8 mm', '6 mm',
+    'Flag A — 15 mm (13 mm tube panel)', 'Flag B — 17 mm (9 mm tube panel)']);
+  await layoutSel.selectOption('qr6');
+  await expect(admin.page.locator('#kit-label-geometry')).toHaveText('QR including the quiet zone: 6 mm (module 0.133 mm).');
+  await expect(admin.page.locator('#kit-label-wrap-hint')).toContainText('printed 3 times around the tube');
+  await admin.page.getByLabel('Printer resolution').selectOption('300');
+  await expect(admin.page.locator('#kit-label-geometry')).toHaveText('Printer-aligned QR: 3.8 mm instead of 6 mm (1 printer dots per module at 300 DPI).');
+  await layoutSel.selectOption('qr8');
+  await expect(admin.page.locator('#kit-label-geometry')).toHaveText('Printer-aligned QR: 7.6 mm instead of 8 mm (2 printer dots per module at 300 DPI).');
+  await expect.poll(() => admin.page.locator('.p-slabel__svg').first().evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0)).toBe(true);
+  await shot(admin.page, 'k01c-admin-kit-label-wrap-8mm');
+  await layoutSel.selectOption('qr12');
+  await expect(admin.page.locator('#kit-label-wrap-hint')).toBeHidden();
   // Allocate the batch to the synthetic Riyadh branch, then dispatch it.
   await admin.page.goto('/sa/en/admin/kits/');
   await admin.page.getByRole('link', { name: 'Show kits' }).first().click();
@@ -536,4 +551,61 @@ test('scanned Kit QR: Link kit sends the scanned QR, not the displayed Kit ID (E
   }
   await staff.ctx.close();
   await admin.ctx.close();
+});
+
+// 9 Dec 2026: the 8 mm and 6 mm wrap-around labels, printed (the server's label SVG, rendered flat) and wrapped round the
+// 15 mm tube, filmed by the simulated camera, scan in the Partner (EN and AR), Inventory and Laboratory portals at every
+// printer resolution. Camera: 24 pixels per mm at the tube (a 640 × 480 frame 27 mm wide: a phone camera held close).
+// Scanning only looks the kit up; nothing changes. Checked on the request each portal sends: the kit's own QR token.
+const CAMERA_PX_PER_MM = 24;
+const LABEL_PX_PER_MM = 40;
+async function tubeVideo(admin: Page, kit: { id: string; kitId: string; qr: string }, layout: KitLabelLayoutId, resolution: KitLabelResolution) {
+  const svg = await (await admin.request.get(`/api/v1/admin/kits/${kit.id}/label.svg?size=45x25&layout=${layout}&resolution=${resolution}`)).text();
+  const page = await admin.context().newPage();
+  await page.setViewportSize({ width: 45 * LABEL_PX_PER_MM, height: 25 * LABEL_PX_PER_MM });
+  await page.setContent(`<style>html,body{margin:0;background:#fff}</style>${svg.replace('width="45mm" height="25mm"', `width="${45 * LABEL_PX_PER_MM}" height="${25 * LABEL_PX_PER_MM}"`)}`);
+  const png = await page.locator('svg').screenshot();
+  await page.close();
+  // Middle copy of the QR faces the camera (geometry from the same drawing operators as the SVG).
+  const { ops } = kitLabelContent({ kitId: kit.kitId, qrText: kit.qr }, '45x25', kitLabelLayoutOptions(layout, resolution));
+  const xs = [...ops.matchAll(/^(-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+) re$/gm)].map((m) => [+m[1]! / (72 / 25.4), +m[3]! / (72 / 25.4)] as const).filter(([x]) => x > 15 && x < 30);
+  const centre = (Math.min(...xs.map(([x]) => x)) + Math.max(...xs.map(([x, w]) => x + w))) / 2;
+  return { video: tubeLabelVideo(png, LABEL_PX_PER_MM, centre, CAMERA_PX_PER_MM) };
+}
+
+test('8 mm and 6 mm wrap-around labels on the 15 mm tube scan in the Partner, Inventory and Laboratory portals', async ({ browser }) => {
+  test.setTimeout(300_000);
+  const admin = await signedIn(browser, ['admin'], 'Label Admin');
+  const staff = await signedIn(browser, ['collection_staff'], 'Tube Scanner', ['DEV-RUH-01']);
+  const mena = await signedIn(browser, ['mena_inventory'], 'Tube Inventory');
+  const lab = await signedIn(browser, ['lab_operator'], 'Tube Lab');
+  await admin.page.goto('/sa/en/admin/');
+  const scan = async (from: Page, url: string, video: { video: Buffer }, button: string | RegExp, endpoint: string, token: string) => {
+    await from.goto(url);
+    const cam = track(await cameraPage(from, video, url));
+    const sent = cam.page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(endpoint), { timeout: 30_000 });
+    await cam.page.getByRole('button', { name: button }).click();
+    expect(((await sent).postDataJSON() as { code: string }).code).toBe(token); // decoded from the curved label
+    return cam;
+  };
+  for (const layout of ['qr8', 'qr6'] as const) {
+    const kit = await receivedKit(admin.page, staff.page);
+    const token = kit.qr.slice(kit.qr.lastIndexOf('#') + 1);
+    // Partner portal (English, exact dimensions): kit receipt lookup.
+    let cam = await scan(staff.page, '/sa/en/staff/kits/', await tubeVideo(admin.page, kit, layout, 'exact'), 'Scan with camera', '/staff/kits/receipt-lookup', token);
+    await expect(cam.page.getByText(`Kit ${kit.kitId} is already received at your branch. Nothing was changed.`)).toBeVisible();
+    await cam.close();
+    // Partner portal (Arabic, 300 DPI).
+    cam = await scan(staff.page, '/sa/ar/staff/kits/', await tubeVideo(admin.page, kit, layout, '300'), 'المسح بالكاميرا', '/staff/kits/receipt-lookup', token);
+    await expect(cam.page.locator('main')).toContainText(kit.kitId);
+    await cam.close();
+    // Inventory portal (LinusBio MENA central inventory, 203 DPI): arrival scan, read-only.
+    cam = await scan(mena.page, '/sa/en/admin/central-inventory/receive/', await tubeVideo(admin.page, kit, layout, '203'), 'Scan with camera', '/admin/mena/scan', token);
+    await expect(cam.page.getByText(`Kit ${kit.kitId} has no collected sample (unused kit).`)).toBeVisible();
+    await cam.close();
+    // Laboratory portal (300 DPI): sample scan, read-only.
+    cam = await scan(lab.page, '/sa/en/lab/scan/', await tubeVideo(admin.page, kit, layout, '300'), 'Scan with camera', '/lab/samples/scan', token);
+    await cam.close();
+  }
+  for (const c of [admin, staff, mena, lab]) await c.ctx.close();
 });
