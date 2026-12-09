@@ -237,7 +237,9 @@ export async function labSampleView(db: Queryable, s: SampleRow, deps?: Deps) {
     // Identifiers (Kit ID, Customer ID, Order ID, Partner ID), initials ("M. A." format, K1 D4), age and gender; never a name.
     ...(q ? { identifiers: q.identifiers, patientInitials: q.patientInitials, questionnaire: q.questionnaire } : {}),
     ...core(s), patientAge: labAge(s.dob), patientGender: s.gender === 'male' || s.gender === 'female' ? s.gender : null,
-    dispatch: f.dispatch, receipt: f.receipt, rejection: f.rejection, steps: f.steps, allowedActions: allowedActions('laboratory', s.status),
+    dispatch: f.dispatch, receipt: f.receipt, rejection: f.rejection, steps: f.steps,
+    // With LinusBio MENA review and release on, the laboratory is not offered "report available" (it is refused below).
+    allowedActions: allowedActions('laboratory', s.status).filter((a) => !(a === 'report_available' && deps?.config.reportRelease)),
     report: await latestReportSummary(db, s.id), // Phase 9 Package 1: upload status only (version, status, time)
     lisId: await activeLisId(db, s.id), // Phase 9 Package 2A: the laboratory's own ID (entered, never generated)
   };

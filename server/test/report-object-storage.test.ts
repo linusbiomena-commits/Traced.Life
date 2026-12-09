@@ -148,6 +148,10 @@ describe('production configuration', () => {
 describe('Object Storage: laboratory upload → QA → personalisation → release → My Reports', () => {
   it('stores encrypted objects without personal data in their names; nothing on the server disk; customer gets the exact file', async () => {
     const o = await analysed(adult('Layla', 'Qahtani'));
+    // The laboratory is not offered "report available" (release goes through LinusBio MENA); upload is the way.
+    const scan = await lab.c.post('/lab/samples/scan', { code: o.code });
+    expect(scan.status, JSON.stringify(scan.body)).toBe(200);
+    expect(scan.body.sample.allowedActions).not.toContain('report_available');
     const labPdf = makePdf();
     const rep = await labUpload(o.sample, labPdf, { physicianReviewRequired: false, toxicHigh: false });
     expect(rep.status).toBe('validated');
