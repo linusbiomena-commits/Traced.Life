@@ -379,6 +379,7 @@ describe('search and language metadata (owner, 13 Dec 2026)', () => {
         }
         expect(html, where).not.toMatch(/<a\b[^>]*href="https?:\/\/(www\.)?traced\.life/);
         expect(html, where).toMatch(new RegExp(`<meta property="og:url" content="${ORIGIN}/sa/${lang}/${rel}">|^(?![\\s\\S]*og:url)`));
+        expect(html, where).not.toMatch(/<meta property="og:site_name" content="Traced">|og:locale" content="en_US"|(?:og|product):availability/);
       }
     }
   });
@@ -401,7 +402,8 @@ describe('no US store or tracking traces (LinusBio US, 13 Dec 2026)', () => {
     .map((f) => path.relative(ROOT, f).replace(/\\/g, '/'))
     .filter((f) => !/^dist\/(portal|media)\//.test(f) && !/^dist\/sa\/(en|ar)\/(account|staff|admin|lab|c|s|k)\//.test(f));
   const US = [/G-LGE5Q9M6YR/, /AW-18309390806/, /clarity\.ms|microsoft-clarity/i, /awin1\.com|dwin1\.com|\bawin\b/i, /130415/,
-    /goaffpro/i, /seal-?subscriptions|sealapps/i, /myshopify/i, /70566805578/, /var __st\b/, /google-site-verification" content="xSyoEr6v6HyBRS/];
+    /goaffpro/i, /seal-?subscriptions|sealapps/i, /myshopify/i, /70566805578/, /var __st\b/, /google-site-verification" content="xSyoEr6v6HyBRS/,
+    /href="https:\/\/okendo\.reviews/, /linusbio-host\.s3[^"]*(?:Terms|Privacy)/, /googletagmanager|google-analytics\.com|gtag\(|fbq\(|connect\.facebook\.net/i];
   it('no page names the US analytics, ads, session recording, affiliate, subscription or Shopify accounts', () => {
     const hits: string[] = [];
     for (const f of pages) {

@@ -7,6 +7,9 @@
 //   - the review snapshot's product links to traced.life (now this site's product page)
 //   - the US site's Google Search Console verification tag (it lets the US account verify tracedmena.life) and the
 //     PayPal metadata tag carrying the US shop id; an empty ReelUp header block
+//   - the reviews widget's "Write a Review" button (it opened the US store's Okendo account)
+//   - the contact form's consent links to LinusBio (US) Terms / Privacy PDFs: the sentence already names LinusBio
+//     MENA's documents, so they now open this site's own Privacy Policy and Terms of Service pages
 // LinusBio MENA's own Search Console tag, when the owner supplies it, goes in OWN_SEARCH_CONSOLE (one tag per page).
 // Idempotent.   node scripts/remove-store-remnants-2026-12.mjs [--check]
 import { readdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
@@ -25,6 +28,7 @@ export const FORBIDDEN = [
   /clarity\.ms|microsoft-clarity|clarity_js/i, /klaviyo/i, /reelup/i, /goaffpro/i, /\bawin\b|awin1\.com|dwin1\.com/i, /seal-?subscriptions|sealapps/i,
   /G-LGE5Q9M6YR/, /AW-18309390806/, /googletagmanager|google-analytics\.com|gtag\(/i, /trekkie|monorail/i,
   /\/\/(?:www\.)?traced\.life\/products/, /in-context-paypal-metadata|data-shop-id/,
+  /href="https:\/\/okendo\.reviews/, /linusbio-host\.s3[^"]*(?:Terms|Privacy)/,
 ];
 
 function pages(dir, rel = '') {
@@ -47,6 +51,9 @@ function clean(html, rel) {
     .replace(/[ \t]*<meta id="in-context-paypal-metadata"[^>]*>\n?/g, '')
     .replace(/<div id="shopify-block-[^"]*reelup[^"]*" class="shopify-block shopify-app-block">\s*<\/div>\n?/g, '')
     .replace(/[ \t]*<meta name="google-site-verification" content="[^"]*">\n?/g, '')
+    .replace(/<a href="https:\/\/okendo\.reviews\/[^"]*"[^>]*class="oke-w-writeReview oke-button">[\s\S]*?<\/a>/g, '')
+    .replace(/<a href="https:\/\/linusbio-host\.s3\.[^"]*Privacy[^"]*"[^>]*>/g, `<a href="/sa/${lang}/policies/privacy-policy/">`)
+    .replace(/<a href="https:\/\/linusbio-host\.s3\.[^"]*Terms[^"]*"[^>]*>/g, `<a href="/sa/${lang}/policies/terms-of-service/">`)
     .replace(/<head>\n?/, (m) => (OWN_SEARCH_CONSOLE && /^sa[\\/](?:ar|en)[\\/]index\.html$|^index\.html$/.test(rel)
       ? `${m}<meta name="google-site-verification" content="${OWN_SEARCH_CONSOLE}">\n` : m));
 }

@@ -21,6 +21,8 @@ export const ORIGIN = 'https://www.tracedmena.life';
 const COUNTRY = 'sa';
 const LANGS = ['ar', 'en'];
 const HREFLANG = { ar: 'ar-SA', en: 'en-SA' };
+const SITE_NAME = { ar: 'Traced السعودية', en: 'Traced Saudi Arabia' };
+const OG_LOCALE = { ar: 'ar_SA', en: 'en_SA' };
 const PORTAL_TOP = new Set(['account', 'staff', 'admin', 'lab', 'c', 's', 'k']);
 // Owner to confirm the Saudi retail price (SAR, VAT included). null = no Offer in structured data yet.
 export const PRICE_SAR = null;
@@ -82,7 +84,7 @@ function website(lang) {
     '@type': 'WebSite',
     '@id': SITE_ID,
     url: url(lang, ''),
-    name: lang === 'ar' ? 'Traced السعودية' : 'Traced Saudi Arabia',
+    name: SITE_NAME[lang],
     inLanguage: HREFLANG[lang],
     publisher: { '@id': ORG_ID },
   };
@@ -143,8 +145,12 @@ function patchPage(html, lang, rel) {
   ];
   if (!pagesBy[other].has(rel)) throw new Error(`no ${other} equivalent for /${COUNTRY}/${lang}/${rel}`);
   html = html.replace(/<head>\n?/, (m) => `${m}<!-- traced-seo -->\n${tags.join('\n')}\n<!-- /traced-seo -->\n`);
-  // 2. og:url
-  html = html.replace(/<meta property="og:url" content="[^"]*">/g, `<meta property="og:url" content="${self}">`);
+  // 2. og:url, site name, locale; no stock claim while the product page says "Coming soon" (re-add with the price)
+  html = html.replace(/<meta property="og:url" content="[^"]*">/g, `<meta property="og:url" content="${self}">`)
+    .replace(/<meta property="og:site_name" content="[^"]*">/g, `<meta property="og:site_name" content="${SITE_NAME[lang]}">`)
+    .replace(/[ \t]*<meta property="og:locale(?::alternate)?" content="[^"]*">\n?/g, '')
+    .replace(/[ \t]*<meta property="(?:og|product):availability" content="[^"]*">\n?/g, '')
+    .replace(/(<meta property="og:url" content="[^"]*">)/, `$1\n<meta property="og:locale" content="${OG_LOCALE[lang]}">\n<meta property="og:locale:alternate" content="${OG_LOCALE[other]}">`);
   // 3. structured data
   const blocks = [];
   html = html.replace(LD, (m, body) => {
