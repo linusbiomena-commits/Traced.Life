@@ -1,5 +1,8 @@
 # TRACED: Changelog
 
+## 2026-12-13 (night): Cookie banner restyled to the owner's reference, still NOT live
+- Commit `e910230`; protected preview `tracedlife-co4adwwpp` (`dpl_9xZochdEna2BW4Fef5c2SSsdYN3y`). No heading, text with inline Privacy Policy link, three equal outlined buttons, round close button, no bold. Category panel removed: Manage Preferences opens the Privacy Policy cookie section (`#cookies`); footer Cookie Settings reopens the banner. Production unchanged. Tests 643/643; browser checks 57/57.
+
 ## 2026-12-13 (evening): Cookie consent + LinusBio MENA GA4/GTM built, NOT live
 - Commit `62ef8dc`; protected preview `tracedlife-gkgdkw054` (`dpl_J5ehHKrCs43nJ5PphxfUpx9wkSYh`). Production unchanged (`tracedlife-k0krt6p9m`); API `52b807e` and database untouched.
 - Bottom-right floating consent panel (EN/AR, brand palette, no bold), preferences panel, close = essential only, footer Cookie Settings, withdrawal.
