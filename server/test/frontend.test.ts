@@ -304,7 +304,7 @@ describe('independent hosting, no US-store code or trackers (owner, 8 Dec 2026)'
   const NOT_LOADED = /<link\b[^>]*\brel=["'](?:canonical|alternate)["']/i;
 
   it('the cleanup and image checks pass (idempotent: a re-run changes nothing)', () => {
-    for (const s of ['remove-legacy-store.mjs', 'localize-external-images.mjs', 'snapshot-reviews.mjs']) {
+    for (const s of ['remove-legacy-store.mjs', 'remove-store-remnants-2026-12.mjs', 'localize-external-images.mjs', 'snapshot-reviews.mjs']) {
       execFileSync(process.execPath, [path.join(ROOT, 'scripts', s), '--check'], { cwd: ROOT, stdio: 'pipe' });
     }
   });
@@ -393,5 +393,21 @@ describe('search and language metadata (owner, 13 Dec 2026)', () => {
     expect(xml).not.toMatch(/\/(account|staff|admin|lab)\//);
     expect(xml.match(/hreflang="x-default"/g)?.length).toBe(pub.length * 2 + 1);
     expect(readFileSync(path.join(ROOT, 'dist', 'robots.txt'), 'utf8')).toContain(`Sitemap: ${ORIGIN}/sitemap.xml`);
+  });
+});
+
+describe('no US store or tracking traces (LinusBio US, 13 Dec 2026)', () => {
+  const pages = files(path.join(ROOT, 'dist'), '.html')
+    .map((f) => path.relative(ROOT, f).replace(/\\/g, '/'))
+    .filter((f) => !/^dist\/(portal|media)\//.test(f) && !/^dist\/sa\/(en|ar)\/(account|staff|admin|lab|c|s|k)\//.test(f));
+  const US = [/G-LGE5Q9M6YR/, /AW-18309390806/, /clarity\.ms|microsoft-clarity/i, /awin1\.com|dwin1\.com|\bawin\b/i, /130415/,
+    /goaffpro/i, /seal-?subscriptions|sealapps/i, /myshopify/i, /70566805578/, /var __st\b/, /google-site-verification" content="xSyoEr6v6HyBRS/];
+  it('no page names the US analytics, ads, session recording, affiliate, subscription or Shopify accounts', () => {
+    const hits: string[] = [];
+    for (const f of pages) {
+      const s = readFileSync(path.join(ROOT, f), 'utf8');
+      for (const re of US) if (re.test(s)) hits.push(`${f}: ${re}`);
+    }
+    expect(hits).toEqual([]);
   });
 });
