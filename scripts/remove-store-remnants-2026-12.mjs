@@ -70,6 +70,27 @@ for (const rel of list) {
   if (after === before) continue;
   if (check) stale.push(rel); else { writeFileSync(file, after); changed++; }
 }
+// Analytics allow-list (owner, 13 Dec 2026): across EVERY file in dist (pages, portal, scripts, media), the only Google
+// tag identifiers allowed are LinusBio MENA's, and the only file allowed to load Google Tag Manager / Analytics is the
+// consent-gated loader dist/traced-consent.js. Any other ID (US or unknown) or loader anywhere fails the build.
+export const APPROVED_TAG_IDS = new Set(['G-WX8FDHWF1B', 'GTM-PGWWG4K9']);
+export const TAG_LOADER_FILES = new Set(['traced-consent.js']);
+const TAG_ID = /\b(?:G-[A-Z0-9]{8,12}|GTM-[A-Z0-9]{6,9}|AW-[0-9]{8,12}|UA-[0-9]{4,10}-[0-9]{1,4})\b/g;
+const TAG_LOADER = /googletagmanager\.com|google-analytics\.com|googleadservices\.com|doubleclick\.net|clarity\.ms|connect\.facebook\.net|fbq\(|analytics\.tiktok\.com|snap\.licdn\.com/i;
+function allFiles(dir, rel = '') {
+  const out = [];
+  for (const e of readdirSync(dir)) {
+    const p = path.join(dir, e);
+    const r = rel ? `${rel}/${e}` : e;
+    if (statSync(p).isDirectory()) out.push(...allFiles(p, r)); else if (/\.(?:html|js|mjs|json|css|xml|txt)$/.test(e)) out.push(r);
+  }
+  return out;
+}
+for (const rel of allFiles(DIST)) {
+  const s = readFileSync(path.join(DIST, rel), 'utf8');
+  for (const id of s.match(TAG_ID) || []) if (!APPROVED_TAG_IDS.has(id)) left.push(`dist/${rel}: unapproved tag ID ${id}`);
+  if (TAG_LOADER.test(s) && !TAG_LOADER_FILES.has(rel)) left.push(`dist/${rel}: analytics/advertising loader outside traced-consent.js`);
+}
 if (left.length) { console.error(`US store traces still present:\n  ${left.slice(0, 10).join('\n  ')}`); process.exit(1); }
 if (check) {
   if (stale.length) { console.error(`${stale.length} page(s) still carry US store remnants, e.g. ${stale[0]}. Run node scripts/remove-store-remnants-2026-12.mjs`); process.exit(1); }

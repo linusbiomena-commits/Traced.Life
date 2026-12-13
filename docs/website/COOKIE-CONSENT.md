@@ -1,0 +1,82 @@
+# TRACED MENA: cookie consent and LinusBio MENA analytics (implementation record)
+
+Status (13 Dec 2026): built and verified; NOT live on www.tracedmena.life.
+The code is in the repository and runs on local and Vercel preview hosts for testing. On the production hostnames it
+does nothing (no banner, no footer link, no Google request) until `LIVE_HOSTS` in `dist/traced-consent.js` is set
+after the owner's approvals. This also protects against another session deploying the website before approval.
+
+Style: no bold text anywhere in the banner or preferences panel (owner, 13 Dec 2026); all weights are normal (400).
+
+## Files
+| File | Purpose |
+|---|---|
+| `dist/traced-consent.js` | Banner, preferences, consent storage, Consent Mode, consent-gated Tag Manager loader |
+| `dist/traced-consent.css` | Floating corner panel (brand palette), responsive and RTL |
+| `scripts/patch-consent-2026-12.mjs` | Adds the script to the 57 public pages and the footer "Cookie Settings" link; `--check` in `check:portal` |
+| `scripts/remove-store-remnants-2026-12.mjs` | Allow-list: only `G-WX8FDHWF1B` and `GTM-PGWWG4K9` anywhere in `dist`; Google, Ads, Clarity, Meta, TikTok and LinkedIn loaders only in `traced-consent.js` |
+| `scripts/verify-consent.mjs` | Browser verification (55 checks): `node scripts/verify-consent.mjs <base-url> [screenshot-dir]` |
+| `server/test/frontend.test.ts` | "cookie consent and LinusBio MENA analytics" tests |
+
+## Configuration
+- IDs (LinusBio MENA only): GA4 `G-WX8FDHWF1B`, GTM `GTM-PGWWG4K9`. Google Tag "GA4 – TRACED MENA" fires on the
+  Custom Event `mena_analytics_consent_granted`, requires `analytics_storage`, once per page.
+- Consent record: `localStorage["traced-consent"] = {v, analytics, method, ts}` (first-party, same for English and
+  Arabic). `method` is `accept_all`, `reject`, `preferences` or `closed`. Valid 180 days; raising `CONSENT_VERSION`
+  after a material policy change asks everyone again.
+- Defaults: `analytics_storage`, `ad_storage`, `ad_user_data`, `ad_personalization` = denied (local dataLayer only;
+  nothing is fetched). `ads_data_redaction` true, `url_passthrough` false.
+- On analytics consent: consent update (`analytics_storage` granted, advertising denied), then `gtag('set')` with the
+  sanitised `page_location` (origin + path), `page_referrer` (external: origin only; private internal paths: empty),
+  Google signals and ad personalisation off, `cookie_expires` 180 days; then Tag Manager loads once; then the event
+  `mena_analytics_consent_granted` (with `mena_page_location`, `mena_page_referrer`, `mena_page_title`). One event and
+  one Tag Manager load per page; saved consent restores this on later public pages.
+- Close (X), Escape or Reject: essential only, stored, nothing loaded.
+- Withdrawal (footer Cookie Settings, analytics off, Save; or Reject): consent denied, `_ga`, `_ga_WX8FDHWF1B`, `_gid`,
+  `_gat*`, `_gcl*` cookies deleted, page reloads without Google.
+- Where it runs: application-level allow-list `/`, `/sa/(ar|en)/` and `/sa/(ar|en)/(pages|products|blogs|policies)/…`
+  only. Never on `/sa/*/account|staff|admin|lab|c|s|k/…`, `/portal/…` or `/api/…` (customer, partner, staff, admin,
+  lab and reviewer portals, sign-in, sign-up, registration, tracking, reports). Those pages do not include the script,
+  and their CSP (`script-src 'self'; connect-src 'self'`) blocks Google even if it were added.
+
+## Owner settings in Google (before publishing the container)
+In GA4 (G-WX8FDHWF1B), Admin:
+1. Data streams, web stream: Enhanced measurement OFF (also stops automatic form, scroll, outbound-click and
+   site-search events).
+2. Data collection: Google signals OFF; user-provided data collection OFF; granular location and device data OFF.
+3. Data retention: 2 months; reset on new activity off.
+4. Product links: no Google Ads link and no BigQuery link for now.
+5. Data streams, Configure tag settings: Configure your domains left empty (no cross-domain with traced.life).
+6. Ads personalisation disabled for all regions.
+
+In GTM (GTM-PGWWG4K9):
+1. Google Tag "GA4 – TRACED MENA": Tag ID `G-WX8FDHWF1B`; trigger Custom Event `mena_analytics_consent_granted`;
+   Advanced, Consent settings, require additional consent `analytics_storage`; firing option Once per page.
+2. Recommended configuration parameters on that tag (in addition to the website's `gtag('set')`):
+   `page_location` = Data Layer Variable `mena_page_location`; `page_referrer` = DLV `mena_page_referrer`;
+   `allow_google_signals` = false; `allow_ad_personalization_signals` = false.
+3. No other tags (no Ads, Conversion Linker, Clarity, Meta, custom HTML) and no "All Pages" or "Initialization"
+   trigger on the GA4 tag.
+4. Check with Preview (Tag Assistant) on the Vercel preview URL: the tag fires only after Accept or analytics on,
+   once per page.
+
+## When to publish the GTM container
+Publish only after all of these:
+1. The owner approves the banner wording (EN/AR) and the screenshots.
+2. The legal / privacy reviewer approves the Privacy Policy cookie section (`PRIVACY-COOKIE-DISCLOSURE-DRAFT.md`).
+3. The GA4 admin settings above are done, and Tag Assistant preview on the Vercel preview shows the expected behaviour.
+
+Then the owner publishes the container and tells the developer, who in one release (a) adds the production hosts to
+`LIVE_HOSTS` and raises the asset version, (b) publishes the approved Privacy Policy text, (c) deploys, and
+(d) verifies on www.tracedmena.life with the network log (reject: no Google request; accept: one `gtm.js` and one GA4
+`collect` with sanitised URLs) and GA4 Realtime (only public pages, no query strings).
+Publishing the container before step (a) is harmless: the production site never loads it until then.
+
+## Verification (13 Dec 2026, local static build, Edge)
+`node scripts/verify-consent.mjs http://localhost:8768`: 55/55 checks passed. Covered: first visit (no other-host
+request, no Google cookies), EN/AR desktop geometry (bottom-right, 20 px, 630 px wide, three equal buttons, no
+overflow), close X, reject, accept (order consent update, GTM, event; one GTM request; sanitised location; no synthetic
+personal value in requests), returning visitor across EN/AR, five portal pages with consent granted (no script, no
+dataLayer, no Google request), withdrawal from the footer (reload, cookies cleared), Manage Preferences EN/AR
+(analytics off by default, analytics-only save loads GTM), mobile EN/AR and tablet (inside the screen, under 60 % of
+the height, 44 px buttons). The GTM container is unpublished, so no GA4 `collect` request was possible yet; GA4
+Realtime is verified after publication.

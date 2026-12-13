@@ -458,3 +458,63 @@ describe('US customer reviews are labelled as US reviews (owner, 13 Dec 2026)', 
     }
   });
 });
+
+describe('cookie consent and LinusBio MENA analytics (owner, 13 Dec 2026)', () => {
+  const all = files(path.join(ROOT, 'dist'), '.html').map((f) => path.relative(ROOT, f).replace(/\\/g, '/'));
+  const portal = all.filter((f) => /^dist\/portal\//.test(f) || /^dist\/sa\/(en|ar)\/(account|staff|admin|lab|c|s|k)\//.test(f));
+  const publicHtml = all.filter((f) => f === 'dist/index.html' || (/^dist\/sa\/(en|ar)\//.test(f) && !portal.includes(f)));
+  const js = readFileSync(path.join(ROOT, 'dist', 'traced-consent.js'), 'utf8');
+
+  it('every public page loads the consent script; no portal page does', () => {
+    expect(publicHtml.length).toBe(57);
+    expect(portal.length).toBeGreaterThan(50);
+    for (const f of publicHtml) expect(readFileSync(path.join(ROOT, f), 'utf8'), f).toMatch(/<script src="\/traced-consent\.js\?v=[^"]+" defer><\/script>/);
+    for (const f of portal) expect(readFileSync(path.join(ROOT, f), 'utf8'), f).not.toMatch(/traced-consent|googletagmanager|GTM-|G-WX8FDHWF1B/);
+    execFileSync(process.execPath, [path.join(ROOT, 'scripts/patch-consent-2026-12.mjs'), '--check'], { cwd: ROOT });
+  });
+
+  it('footer "Cookie Settings" is in the footer of every public page, hidden until consent is active (EN/AR)', () => {
+    for (const f of publicHtml.filter((x) => x !== 'dist/index.html')) {
+      const html = readFileSync(path.join(ROOT, f), 'utf8');
+      const label = f.startsWith('dist/sa/ar/') ? 'إعدادات ملفات تعريف الارتباط' : 'Cookie Settings';
+      expect(html, f).toContain(`<button type="button" data-traced-cookie-settings hidden class="`);
+      expect(html, f).toContain(`>${label}</button>`);
+    }
+  });
+
+  it('only the approved MENA IDs; Google is loaded only after consent; advertising always denied', () => {
+    expect(js).toContain("var GTM_ID = 'GTM-PGWWG4K9';");
+    expect(js).toContain("var GA_ID = 'G-WX8FDHWF1B';");
+    expect(js).toContain("var CONSENT_EVENT = 'mena_analytics_consent_granted';");
+    expect(js).toMatch(/gtag\('consent', 'default', \{ analytics_storage: 'denied', ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' \}\)/);
+    expect(js).not.toMatch(/ad_storage: 'granted'|ad_user_data: 'granted'|ad_personalization: 'granted'/);
+    // The only googletagmanager reference sits inside startAnalytics, which runs only after an analytics "yes".
+    const start = js.indexOf('function startAnalytics()');
+    const end = js.indexOf('function clearAnalyticsCookies()');
+    expect(js.indexOf('googletagmanager.com')).toBeGreaterThan(start);
+    expect(js.indexOf('googletagmanager.com')).toBeLessThan(end);
+    expect(js.split('googletagmanager.com').length - 1).toBe(1);
+    expect(js.match(/startAnalytics\(\)/g)!.length).toBe(3); // definition + "accept/save with analytics" + saved consent
+    // Ordering: consent update, then Tag Manager, then the custom event.
+    const body = js.slice(start, end);
+    expect(body.indexOf("gtag('consent', 'update'")).toBeLessThan(body.indexOf('gtm.js?id='));
+    expect(body.indexOf('gtm.js?id=')).toBeLessThan(body.indexOf('event: CONSENT_EVENT'));
+  });
+
+  it('runs only on public marketing paths and stays off in production until the owner approves', () => {
+    expect(js).toContain('var LIVE_HOSTS = [];');
+    const m = js.match(/var ALLOW = (\/.*\/);/);
+    expect(m).not.toBeNull();
+    const ALLOW = new Function(`return ${m![1]}`)() as RegExp;
+    const ok = (p: string) => ALLOW.test(p) && !/\/(account|staff|admin|lab|c|s|k|portal|api)(\/|$)/.test(p);
+    for (const p of ['/', '/sa/en/', '/sa/ar/', '/sa/en/products/test/', '/sa/ar/pages/faqs/', '/sa/en/blogs/press/', '/sa/ar/policies/privacy-policy/']) expect(ok(p), p).toBe(true);
+    for (const p of ['/sa/en/account/', '/sa/en/account/sign-in/', '/sa/ar/account/sign-up/', '/sa/en/staff/', '/sa/en/admin/', '/sa/en/lab/',
+      '/sa/en/c/x', '/sa/en/s/x', '/sa/en/k/TRC-SA-00001', '/portal/', '/api/v1/health', '/sa/en/unknown/', '/sa/fr/']) expect(ok(p), p).toBe(false);
+  });
+
+  it('page URLs and referrers are sanitised; no form fields or personal data are pushed', () => {
+    expect(js).toContain('function sanitizedLocation() { return location.origin + location.pathname; }');
+    expect(js).not.toMatch(/location\.(search|hash|href)/);
+    expect(js).not.toMatch(/FormData|querySelectorAll\('input|\.value\b/);
+  });
+});

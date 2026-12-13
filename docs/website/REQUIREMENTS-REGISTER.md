@@ -1,19 +1,19 @@
 # TRACED MENA website: digital infrastructure and SEO requirements register
 
-**Last updated:** 13 Dec 2026 (owner decisions of 13 Dec 2026). Scope: the public website www.tracedmena.life and its
+Last updated: 13 Dec 2026 (owner decisions of 13 Dec 2026). Scope: the public website www.tracedmena.life and its
 search / social / analytics setup. ERP and portal launch items are tracked in `docs/deploy/production-release-readiness.md`
 and `docs/HANDOVER.md`, not here.
 
-**Primary official domain:** https://www.tracedmena.life (the apex tracedmena.life redirects to it).
+Primary official domain: https://www.tracedmena.life (the apex tracedmena.life redirects to it).
 
-**Website launch blockers: none.** The items below are either complete, deferred by the owner, or waiting for owner
+Website launch blockers: none. The items below are either complete, deferred by the owner, or waiting for owner
 input that does not block the website.
 
 ## Waiting for owner input (not blockers)
 | Item | What is needed | What happens then |
 |---|---|---|
 | Package prices | The officially approved Saudi prices (SAR, VAT treatment) for the three packages | Prices are added to the cards and to the product structured data (`PRICE_SAR` in `scripts/patch-seo-2026-12.mjs`, Offer with seller LinusBio MENA). Until then no price is shown; a test fails on any SAR / riyal / dollar amount. No US or estimated prices. |
-| Analytics and advertising | Separate owner authorisation, the new LinusBio MENA account IDs, and approval of the consent configuration and Privacy Policy update | Implemented per `INDEPENDENT-ANALYTICS-PREP.md`. Until then nothing is active and the build blocks any analytics or advertising tag. |
+| Analytics (GA4 + GTM) and cookie consent | Built and verified, off in production. Owner: approve banner wording and screenshots; legal/privacy review of `PRIVACY-COOKIE-DISCLOSURE-DRAFT.md`; GA4 admin settings; publish the GTM container (steps in `COOKIE-CONSENT.md`) | Developer sets `LIVE_HOSTS`, publishes the approved policy text, deploys and verifies (network log + GA4 Realtime). Advertising (Ads, conversions, Clarity) stays off: separate IDs and authorisation needed. |
 
 ## Deferred by the owner (not blockers)
 | Item | Note |
@@ -25,7 +25,7 @@ input that does not block the website.
 |---|---|
 | Independent MENA website | US analytics, advertising, Shopify, review-account, affiliate and verification identifiers removed (8 and 13 Dec 2026); only same-origin requests on page load. Guarded by `scripts/remove-store-remnants-2026-12.mjs` (in `check:portal`) and `server/test/frontend.test.ts`. |
 | English and Arabic SEO | `/sa/ar/` and `/sa/en/` with matching slugs; absolute self canonicals; hreflang ar-SA / en-SA / x-default; language switcher without auto-redirect; own structured data (LinusBio MENA, brand Traced). Kept by `scripts/patch-seo-2026-12.mjs`. |
-| Google Search Console | Property verified by the DNS TXT record on tracedmena.life (Squarespace DNS; keep it). Sitemap `https://www.tracedmena.life/sitemap.xml` submitted by the owner, status **Success** (13 Dec 2026). Priority indexing URLs: `SEARCH-CONSOLE.md`. |
+| Google Search Console | Property verified by the DNS TXT record on tracedmena.life (Squarespace DNS; keep it). Sitemap `https://www.tracedmena.life/sitemap.xml` submitted by the owner, status Success (13 Dec 2026). Priority indexing URLs: `SEARCH-CONSOLE.md`. |
 | robots.txt and private portals | robots.txt allows public pages and points to the sitemap; all portal paths send `noindex, nofollow` and are not in the sitemap. |
 | Site icon | Traced mark as `/favicon.ico` and `/favicon-48|96|192|512.png` on every page; site name "TRACED MENA" (13 Dec 2026). Google shows it after recrawling the home page. |
 | LinkedIn | LinusBio MENA company page `https://www.linkedin.com/company/linusbio-mena/` (13 Dec 2026). |
