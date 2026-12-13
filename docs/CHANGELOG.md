@@ -1,5 +1,11 @@
 # TRACED: Changelog
 
+## 2026-12-13 (latest): US review attribution, owner decisions recorded (LIVE)
+- **Live:** website `tracedlife-k0krt6p9m` (`dpl_43M78EFfBcJQFNYoR1K9fuFxfKM6`) from `2926b08`. Website only; API `52b807e`, database and portals unchanged.
+- **Reviews:** the US customer reviews stay on the product page (static copy, no Okendo). A note above them (EN/AR) says they were written by Traced customers in the United States on traced.life and are not reviews from customers in Saudi Arabia.
+- **Owner decisions:** Facebook link kept (verified: opens the "Tracedmena.life" page); sitemap submitted, Search Console status Success; `traced.sa` / `traced.com.sa` deferred; prices hidden and analytics off until the owner authorises.
+- **Register:** `docs/website/REQUIREMENTS-REGISTER.md`: no website launch blockers.
+
 ## 2026-12-13 (later): Site icon for Google, LinusBio MENA LinkedIn, analytics and Search Console plans (LIVE)
 - **Live:** website `tracedlife-n2iny7qmu` (`dpl_5ywVLcwYim3KZyh9WorjEkjkyJ3s`) from `1feb62e`. Website only; API `52b807e`, database and portals unchanged.
 - **Site icon:** the Traced mark as `/favicon.ico` (16/32/48) and `/favicon-48|96|192|512.png`, linked on every public, portal and root page (Google search results show a crawlable square icon in a circle; `/favicon.ico` used to 404). Root page declares the site name "TRACED MENA" (WebSite structured data). Google updates the icon after recrawling `/`.
