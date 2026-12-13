@@ -11,7 +11,7 @@ import { ATTRIBUTION_PLAIN as ATTRIBUTION } from './attribution.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
-const VERSION = '20261213-sa'; // bump to bust browser caches of portal CSS/JS
+const VERSION = '20261213b-sa'; // bump to bust browser caches of portal CSS/JS
 const COUNTRY = 'sa'; // site URLs are /<country>/<language>/ (owner decision 8 Dec 2026)
 
 export const PAGES = [
@@ -105,7 +105,10 @@ function page(p, lang, logo) {
 <meta name="robots" content="noindex, nofollow">
 <title>${p.title[lang]} | TRACED</title>
 <link rel="icon" type="image/svg+xml" href="/media/6c06a77e8214c2f23ff8.svg">
-<link rel="alternate" hreflang="${lang === 'ar' ? 'en' : 'ar-SA'}" href="${other}">
+<link rel="canonical" href="https://www.tracedmena.life${pre}/${p.dir}/">
+<link rel="alternate" hreflang="ar-SA" href="https://www.tracedmena.life/${COUNTRY}/ar/${p.dir}/">
+<link rel="alternate" hreflang="en-SA" href="https://www.tracedmena.life/${COUNTRY}/en/${p.dir}/">
+<link rel="alternate" hreflang="x-default" href="https://www.tracedmena.life/">
 <link rel="stylesheet" href="/portal/css/portal.css?v=${VERSION}">
 <script type="module" src="/portal/js/main.js?v=${VERSION}"></script>
 </head>
@@ -116,7 +119,7 @@ function page(p, lang, logo) {
     <a class="p-logo" href="${pre}/" aria-label="${x.home}">${logo}</a>
     <nav class="p-nav" id="account-nav" aria-label="${x.nav}">
       <a class="p-nav__home" href="${pre}/">${x.home}</a>
-      <a href="${other}" lang="${lang === 'ar' ? 'en' : 'ar-SA'}" hreflang="${lang === 'ar' ? 'en' : 'ar-SA'}" aria-label="${x.switchLabel}">${x.switchTo}</a>
+      <a href="${other}" lang="${lang === 'ar' ? 'en' : 'ar-SA'}" hreflang="${lang === 'ar' ? 'en-SA' : 'ar-SA'}" aria-label="${x.switchLabel}">${x.switchTo}</a>
     </nav>
   </div>
 </header>

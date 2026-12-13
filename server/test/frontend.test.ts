@@ -59,7 +59,8 @@ describe('portal pages', () => {
       expect(html).toMatch(/http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'/);
       expect(html).toContain('<meta name="robots" content="noindex, nofollow">');
       expect(html).not.toMatch(/<script(?![^>]*\bsrc="\/portal\/)/); // only our own module, nothing inline
-      expect(html).not.toMatch(/https?:\/\/(?!www\.w3\.org)/); // no external URLs at all
+      // No external URLs at all; the only absolute URLs are this site's own canonical and hreflang tags (13 Dec 2026).
+      expect(html.replace(/<link rel="(?:canonical|alternate)"[^>]*href="https:\/\/www\.tracedmena\.life\/[^"]*">/g, '')).not.toMatch(/https?:\/\/(?!www\.w3\.org)/);
       expect(html).not.toMatch(/style="/);
     }
   });
@@ -342,5 +343,55 @@ describe('independent hosting, no US-store code or trackers (owner, 8 Dec 2026)'
     const snap = JSON.parse(readFileSync(path.join(ROOT, 'dist/media/traced-reviews.json'), 'utf8'));
     expect(snap.reviews.length).toBeGreaterThan(0);
     for (const r of snap.reviews) expect(Object.keys(r).sort()).toEqual(['body', 'dateCreated', 'helpfulCount', 'isRecommended', 'rating', 'reviewId', 'reviewer', 'title', 'unhelpfulCount']);
+  });
+});
+
+describe('search and language metadata (owner, 13 Dec 2026)', () => {
+  const ORIGIN = 'https://www.tracedmena.life';
+  const PORTAL = /^(account|staff|admin|lab|c|s|k)\//;
+  const rels = (lang: string) => files(path.join(ROOT, 'dist', 'sa', lang), '.html')
+    .map((f) => path.relative(path.join(ROOT, 'dist', 'sa', lang), f).replace(/\\/g, '/'))
+    .filter((f) => f.endsWith('index.html')).map((f) => f.replace(/index\.html$/, ''));
+  const ar = rels('ar');
+  const en = rels('en');
+
+  it('every Arabic page has an English page at the same slug, and vice versa', () => {
+    expect([...ar].sort()).toEqual([...en].sort());
+  });
+
+  it('the SEO patch is current (re-running changes nothing)', () => {
+    execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'patch-seo-2026-12.mjs'), '--check'], { cwd: ROOT, stdio: 'pipe' });
+  });
+
+  it('each page: self canonical (full URL) and hreflang ar-SA, en-SA, x-default; no traced.life in structured data', () => {
+    for (const lang of ['ar', 'en']) {
+      for (const rel of lang === 'ar' ? ar : en) {
+        const html = readFileSync(path.join(ROOT, 'dist', 'sa', lang, rel, 'index.html'), 'utf8');
+        const where = `/sa/${lang}/${rel}`;
+        const canon = [...html.matchAll(/<link rel="canonical" href="([^"]*)">/g)].map((m) => m[1]);
+        expect(canon, where).toEqual([`${ORIGIN}/sa/${lang}/${rel}`]);
+        expect(html, where).toContain(`<link rel="alternate" hreflang="ar-SA" href="${ORIGIN}/sa/ar/${rel}">`);
+        expect(html, where).toContain(`<link rel="alternate" hreflang="en-SA" href="${ORIGIN}/sa/en/${rel}">`);
+        expect(html, where).toContain(`<link rel="alternate" hreflang="x-default" href="${ORIGIN}/">`);
+        if (PORTAL.test(rel)) continue;
+        for (const m of html.matchAll(/<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)) {
+          expect(m[1], where).not.toMatch(/\/\/(www\.)?traced\.life/);
+        }
+        expect(html, where).not.toMatch(/<a\b[^>]*href="https?:\/\/(www\.)?traced\.life/);
+        expect(html, where).toMatch(new RegExp(`<meta property="og:url" content="${ORIGIN}/sa/${lang}/${rel}">|^(?![\\s\\S]*og:url)`));
+      }
+    }
+  });
+
+  it('the sitemap lists every public page with the same alternates; robots.txt points to it', () => {
+    const xml = readFileSync(path.join(ROOT, 'dist', 'sitemap.xml'), 'utf8');
+    const pub = ar.filter((r) => !PORTAL.test(r));
+    for (const rel of pub) {
+      for (const lang of ['ar', 'en']) expect(xml).toContain(`<loc>${ORIGIN}/sa/${lang}/${rel}</loc>`);
+    }
+    expect(xml).toContain(`<loc>${ORIGIN}/</loc>`);
+    expect(xml).not.toMatch(/\/(account|staff|admin|lab)\//);
+    expect(xml.match(/hreflang="x-default"/g)?.length).toBe(pub.length * 2 + 1);
+    expect(readFileSync(path.join(ROOT, 'dist', 'robots.txt'), 'utf8')).toContain(`Sitemap: ${ORIGIN}/sitemap.xml`);
   });
 });

@@ -9,8 +9,9 @@
   const suffix = location.search + location.hash;
   let preferred;
   try { preferred = localStorage.getItem('linusbiomena-language'); } catch (_) {}
-  if (preferred === 'ar' && !isArabic) {
-    location.replace(arabicPath + suffix);
+  // The visitor's own earlier choice (switch or selector) only; never location or browser language.
+  if ((preferred === 'ar' && !isArabic) || (preferred === 'en' && isArabic)) {
+    location.replace((preferred === 'ar' ? arabicPath : englishPath) + suffix);
     return;
   }
   document.documentElement.lang = isArabic ? 'ar-SA' : 'en';
@@ -41,7 +42,7 @@
     link.href = targetPath + suffix;
     link.removeAttribute('target');
     link.removeAttribute('aria-current');
-    link.lang = isArabic ? 'en' : 'ar-SA';
+    link.lang = isArabic ? 'en-SA' : 'ar-SA';
     link.hreflang = link.lang;
     link.setAttribute('aria-label', isArabic ? 'Switch to English' : 'التبديل إلى العربية');
     const walker = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
@@ -69,11 +70,5 @@
     contact.parentElement.classList.add('language-switch-row');
     contact.insertAdjacentElement('afterend', link);
   });
-  [{ lang: 'en', path: englishPath }, { lang: 'ar-SA', path: arabicPath }].forEach(option => {
-    const alternate = document.createElement('link');
-    alternate.rel = 'alternate';
-    alternate.hreflang = option.lang;
-    alternate.href = option.path + suffix;
-    document.head.append(alternate);
-  });
+  // hreflang alternates are static in each page (scripts/patch-seo-2026-12.mjs, build-portal-pages.mjs).
 })();
