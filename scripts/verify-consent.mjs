@@ -52,7 +52,8 @@ const dl = (page) => page.evaluate(() => (window.dataLayer || []).map((x) => (x 
   ok('EN desktop: banner shown on first visit', !!g);
   ok('EN desktop: bottom-right, ~20 px from edges', g && Math.abs(g.right - 20) <= 1 && Math.abs(g.bottom - 20) <= 1, g && `right ${g.right}, bottom ${g.bottom}`);
   ok('EN desktop: width 600-650 px', g && g.width >= 600 && g.width <= 650, g && `${g.width}`);
-  ok('EN desktop: three equal-width buttons', g && g.btns.length === 3 && new Set(g.btns.map((b) => b[0])).size === 1, g && JSON.stringify(g.btns));
+  ok('EN desktop: three equal buttons', g && g.btns.length === 3 && new Set(g.btns.map((b) => b.join('x'))).size === 1, g && JSON.stringify(g.btns));
+  ok('EN desktop: no heading, Privacy Policy link inside the text', await page.evaluate(() => !document.querySelector('#traced-consent h1, #traced-consent h2, #traced-consent h3') && !!document.querySelector('#traced-consent .tc-body .tc-link')));
   ok('EN desktop: no horizontal overflow', g && !g.overflowX);
   ok('EN: no request to any other host before consent', external.length === 0, external.slice(0, 3).join(' '));
   ok('EN: no Google cookies before consent', !(await ctx.cookies()).some((c) => /^_ga|^_gid|^_gcl/.test(c.name)));
@@ -67,7 +68,8 @@ const dl = (page) => page.evaluate(() => (window.dataLayer || []).map((x) => (x 
   const g = await geometry(page);
   ok('AR desktop: banner shown, RTL', g && g.dir === 'rtl');
   ok('AR desktop: bottom-right, no overflow', g && Math.abs(g.right - 20) <= 1 && !g.overflowX);
-  ok('AR: Arabic heading', (await banner(page).locator('.tc-title').textContent()) === 'خصوصيتك تهمنا');
+  ok('AR: Arabic text and buttons', (await banner(page).locator('.tc-body').textContent()).startsWith('نستخدم ملفات تعريف الارتباط') && (await banner(page).locator('[data-tc="reject"]').textContent()) === 'رفض ملفات تعريف الارتباط غير الأساسية');
+  ok('AR desktop: three equal buttons', g && new Set(g.btns.map((b) => b.join('x'))).size === 1, g && JSON.stringify(g.btns));
   ok('AR: no request to any other host before consent', external.length === 0);
   await shot(page, '2-ar-desktop-banner');
   await ctx.close();
@@ -138,28 +140,24 @@ const dl = (page) => page.evaluate(() => (window.dataLayer || []).map((x) => (x 
   await ctx.addCookies([{ name: '_ga', value: 'GA1.1.synthetic', url: origin }, { name: '_ga_WX8FDHWF1B', value: 'GS1.synthetic', url: origin }]);
   await page.locator('[data-traced-cookie-settings]').click();
   await settle(page, 600);
-  ok('Settings link opens preferences with analytics on', (await page.locator('#traced-consent [data-tc="analytics-toggle"]').getAttribute('aria-checked')) === 'true');
-  await page.locator('#traced-consent [data-tc="analytics-toggle"]').click();
+  ok('Footer Cookie Settings reopens the banner', (await banner(page).count()) === 1);
   external.length = 0;
-  await Promise.all([page.waitForEvent('load'), page.locator('#traced-consent [data-tc="save"]').click()]);
+  await Promise.all([page.waitForEvent('load'), page.locator('#traced-consent [data-tc="reject"]').click()]);
   await settle(page, 2500);
   const c = await page.evaluate(() => JSON.parse(localStorage.getItem('traced-consent')));
-  ok('Withdraw: stored analytics false', c && c.analytics === false && c.method === 'preferences');
+  ok('Withdraw: stored analytics false', c && c.analytics === false && c.method === 'reject');
   ok('Withdraw: page reloaded without Tag Manager', google(external).length === 0 && !(await page.evaluate(() => window.__tracedConsent.gtmLoaded())));
   ok('Withdraw: analytics cookies cleared', !(await ctx.cookies()).some((x) => /^_ga|^_gid/.test(x.name)), (await ctx.cookies()).map((x) => x.name).join(','));
   await ctx.close();
 }
-// 6. Manage Preferences: enable analytics only and save; screenshots EN and AR.
+// 6. Manage Preferences opens the Privacy Policy cookie section; nothing is loaded and no choice is stored.
 for (const lang of ['en', 'ar']) {
   const { ctx, page, external } = await fresh();
   await page.goto(`${BASE}/sa/${lang}/`); await settle(page, 800);
-  await page.locator('#traced-consent [data-tc="manage"]').click(); await settle(page, 500);
-  ok(`${lang.toUpperCase()} preferences: analytics off by default`, (await page.locator('#traced-consent [data-tc="analytics-toggle"]').getAttribute('aria-checked')) === 'false');
-  ok(`${lang.toUpperCase()} preferences: no Google before saving`, google(external).length === 0);
-  await shot(page, `5-${lang}-preferences`);
-  await page.locator('#traced-consent [data-tc="analytics-toggle"]').click();
-  await page.locator('#traced-consent [data-tc="save"]').click(); await settle(page, 2500);
-  ok(`${lang.toUpperCase()} preferences: analytics only → Tag Manager loads`, external.some((u) => u.includes('gtm.js?id=GTM-PGWWG4K9')));
+  ok(`${lang.toUpperCase()}: Manage Preferences links to the Privacy Policy cookie section`, (await page.locator('#traced-consent [data-tc="manage"]').getAttribute('href')) === `/sa/${lang}/policies/privacy-policy/#cookies`);
+  await page.locator('#traced-consent [data-tc="manage"]').click(); await settle(page, 1500);
+  ok(`${lang.toUpperCase()}: policy page opens with the banner still asking`, page.url().includes(`/sa/${lang}/policies/privacy-policy/`) && (await banner(page).count()) === 1);
+  ok(`${lang.toUpperCase()}: no choice stored, no Google request`, (await page.evaluate(() => localStorage.getItem('traced-consent'))) === null && google(external).length === 0);
   await ctx.close();
 }
 // 8. Mobile and tablet.

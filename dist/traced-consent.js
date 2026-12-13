@@ -43,40 +43,22 @@
 
   var T = {
     en: {
-      region: 'Cookie consent',
       title: 'Your privacy matters',
       body: 'We use essential cookies to enable website functionality. With your permission, we also use optional analytics cookies to understand how our website is used and improve your experience. You can manage or withdraw your preferences at any time. Closing this banner allows you to continue with essential cookies only.',
       privacy: 'Privacy Policy',
       manage: 'Manage Preferences',
       accept: 'Accept All',
       reject: 'Reject Non-Essential',
-      save: 'Save Preferences',
       close: 'Close and continue with essential cookies only',
-      prefsTitle: 'Cookie preferences',
-      essential: 'Essential cookies',
-      essentialBody: 'Required for essential website functionality, security and applicable session management.',
-      always: 'Always Active',
-      analytics: 'Analytics cookies',
-      analyticsBody: 'Used to understand public website usage and improve the website experience.',
-      on: 'On', off: 'Off'
     },
     ar: {
-      region: 'الموافقة على ملفات تعريف الارتباط',
       title: 'خصوصيتك تهمنا',
       body: 'نستخدم ملفات تعريف الارتباط الأساسية لضمان عمل الموقع الإلكتروني. وبموافقتك، نستخدم أيضًا ملفات تعريف الارتباط التحليلية الاختيارية لفهم كيفية استخدام الموقع وتحسين تجربتك. يمكنك إدارة تفضيلاتك أو سحب موافقتك في أي وقت. عند إغلاق هذه النافذة، يمكنك متابعة استخدام الموقع باستخدام ملفات تعريف الارتباط الأساسية فقط.',
       privacy: 'سياسة الخصوصية',
       manage: 'إدارة التفضيلات',
       accept: 'قبول الكل',
       reject: 'رفض ملفات تعريف الارتباط غير الأساسية',
-      save: 'حفظ التفضيلات',
       close: 'إغلاق ومتابعة الاستخدام بملفات تعريف الارتباط الأساسية فقط',
-      prefsTitle: 'تفضيلات ملفات تعريف الارتباط',
-      essential: 'ملفات تعريف الارتباط الأساسية',
-      essentialBody: 'ضرورية لعمل الموقع الإلكتروني الأساسي وأمانه وإدارة الجلسات عند الحاجة.',
-      always: 'مفعّلة دائمًا',
-      analytics: 'ملفات تعريف الارتباط التحليلية',
-      analyticsBody: 'تُستخدم لفهم كيفية استخدام الموقع العام وتحسين تجربة التصفح.',
-      on: 'مفعّلة', off: 'غير مفعّلة'
     }
   }[lang];
   var PRIVACY_URL = '/sa/' + lang + '/policies/privacy-policy/';
@@ -166,7 +148,7 @@
     (kids || []).forEach(function (c) { if (c) n.appendChild(c); });
     return n;
   }
-  var X_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>';
+  var X_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>';
 
   function closeBtn() {
     var b = el('button', { type: 'button', class: 'tc-close', 'aria-label': T.close, title: T.close, on: { click: function () { choose(false, 'closed'); } } });
@@ -177,9 +159,9 @@
 
   function mount(view) {
     hide(true);
-    root = el('section', { id: 'traced-consent', class: 'tc tc--' + view, role: 'region', 'aria-label': T.region, dir: lang === 'ar' ? 'rtl' : 'ltr', lang: lang === 'ar' ? 'ar' : 'en' });
+    root = el('section', { id: 'traced-consent', class: 'tc tc--' + view, role: 'region', 'aria-label': T.title, dir: lang === 'ar' ? 'rtl' : 'ltr', lang: lang === 'ar' ? 'ar' : 'en' });
     root.appendChild(closeBtn());
-    root.appendChild(view === 'prefs' ? prefsView() : bannerView());
+    root.appendChild(bannerView());
     document.body.appendChild(root);
     root.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.preventDefault(); choose(false, 'closed'); } });
     requestAnimationFrame(function () { if (root) root.classList.add('tc--in'); });
@@ -192,61 +174,27 @@
   }
   function choose(analytics, method) { hide(); applyChoice(analytics, method); }
 
+  // Layout per the owner's reference (13 Dec 2026): the text with the Privacy Policy link at its end on the left, three
+  // outlined buttons of equal size on the right, a round close button. No heading.
   function bannerView() {
+    var text = el('p', { class: 'tc-body', id: 'tc-text', text: T.body + ' ' });
+    text.appendChild(privacyLink());
     return el('div', { class: 'tc-grid' }, [
-      el('div', { class: 'tc-text' }, [
-        el('h2', { class: 'tc-title', id: 'tc-title', text: T.title }),
-        el('p', { class: 'tc-body', text: T.body }),
-        privacyLink()
-      ]),
+      el('div', { class: 'tc-text' }, [text]),
       el('div', { class: 'tc-actions' }, [
-        el('button', { type: 'button', class: 'tc-btn tc-btn--ghost', 'data-tc': 'manage', text: T.manage, on: { click: function () { mount('prefs'); focusFirst(); } } }),
-        el('button', { type: 'button', class: 'tc-btn tc-btn--solid', 'data-tc': 'accept', text: T.accept, on: { click: function () { choose(true, 'accept_all'); } } }),
-        el('button', { type: 'button', class: 'tc-btn tc-btn--solid', 'data-tc': 'reject', text: T.reject, on: { click: function () { choose(false, 'reject'); } } })
+        // Manage Preferences opens the cookie section of the Privacy Policy (owner, 13 Dec 2026); the choice itself is
+        // Accept All or Reject Non-Essential, and the footer "Cookie Settings" reopens this banner to change it.
+        el('a', { class: 'tc-btn', 'data-tc': 'manage', href: PRIVACY_URL + '#cookies', text: T.manage }),
+        el('button', { type: 'button', class: 'tc-btn', 'data-tc': 'accept', text: T.accept, on: { click: function () { choose(true, 'accept_all'); } } }),
+        el('button', { type: 'button', class: 'tc-btn', 'data-tc': 'reject', text: T.reject, on: { click: function () { choose(false, 'reject'); } } })
       ])
     ]);
   }
 
-  function prefsView() {
-    var current = readConsent();
-    var on = !!(current && current.analytics);
-    var toggle = el('button', { type: 'button', class: 'tc-switch', role: 'switch', 'aria-checked': String(on), 'aria-labelledby': 'tc-analytics-name', 'data-tc': 'analytics-toggle' }, [
-      el('span', { class: 'tc-switch__track', 'aria-hidden': 'true' }, [el('span', { class: 'tc-switch__thumb' })]),
-      el('span', { class: 'tc-switch__state', text: on ? T.on : T.off })
-    ]);
-    toggle.addEventListener('click', function () {
-      on = !on;
-      toggle.setAttribute('aria-checked', String(on));
-      toggle.querySelector('.tc-switch__state').textContent = on ? T.on : T.off;
-    });
-    return el('div', { class: 'tc-prefs' }, [
-      el('h2', { class: 'tc-title', id: 'tc-title', text: T.prefsTitle }),
-      el('div', { class: 'tc-cat' }, [
-        el('div', { class: 'tc-cat__head' }, [
-          el('h3', { class: 'tc-cat__name', text: T.essential }),
-          el('span', { class: 'tc-badge', text: T.always })
-        ]),
-        el('p', { class: 'tc-cat__body', text: T.essentialBody })
-      ]),
-      el('div', { class: 'tc-cat' }, [
-        el('div', { class: 'tc-cat__head' }, [
-          el('h3', { class: 'tc-cat__name', id: 'tc-analytics-name', text: T.analytics }),
-          toggle
-        ]),
-        el('p', { class: 'tc-cat__body', text: T.analyticsBody })
-      ]),
-      el('div', { class: 'tc-prefs__actions' }, [
-        el('button', { type: 'button', class: 'tc-btn tc-btn--ghost', 'data-tc': 'save', text: T.save, on: { click: function () { choose(on, 'preferences'); } } }),
-        el('button', { type: 'button', class: 'tc-btn tc-btn--solid', 'data-tc': 'accept', text: T.accept, on: { click: function () { choose(true, 'accept_all'); } } }),
-        el('button', { type: 'button', class: 'tc-btn tc-btn--solid', 'data-tc': 'reject', text: T.reject, on: { click: function () { choose(false, 'reject'); } } })
-      ]),
-      privacyLink()
-    ]);
-  }
   function focusFirst() {
     if (!root) return;
-    var f = root.querySelector('.tc-title');
-    if (f) { f.setAttribute('tabindex', '-1'); f.focus(); }
+    var f = root.querySelector('.tc-btn');
+    if (f) f.focus();
   }
 
   // Footer "Cookie Settings" links (hidden in the HTML until this script runs, so they never appear on hosts
@@ -259,7 +207,7 @@
       links[i].addEventListener('click', function (e) {
         e.preventDefault();
         lastFocus = e.currentTarget;
-        mount('prefs');
+        mount('banner');
         focusFirst();
       });
     }

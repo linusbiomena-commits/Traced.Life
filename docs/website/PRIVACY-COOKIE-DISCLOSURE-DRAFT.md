@@ -4,7 +4,7 @@ Status: PROPOSED wording, 13 Dec 2026. Not published. Requires the owner's appro
 privacy (PDPL) review. No legal, DPO or regulatory approval has been given or is implied. Bracketed items must be
 confirmed by the reviewer before publication.
 
-Placement: a new section "15. Cookies and website analytics" in Part A of the Privacy Policy
+Placement: a new section "15. Cookies and website analytics" (heading with `id="cookies"`: the banner's Manage Preferences button opens `privacy-policy/#cookies`) in Part A of the Privacy Policy
 (`/sa/en/policies/privacy-policy/` and `/sa/ar/policies/privacy-policy/`), plus one line in section 14 (Changes)
 noting the update date. The banner links to this page.
 
@@ -27,8 +27,7 @@ and stay secure: for example, remembering your language and your cookie choice i
 in the customer account area, the security and session cookies needed to sign you in. These do not track you for
 analytics or advertising and cannot be switched off.
 
-15.3 Optional analytics cookies (only with your consent). If you choose "Accept All" or switch on analytics in
-"Manage Preferences", LinusBio MENA uses Google Analytics 4, loaded through Google Tag Manager, to understand how our
+15.3 Optional analytics cookies (only with your consent). If you choose "Accept All", LinusBio MENA uses Google Analytics 4, loaded through Google Tag Manager, to understand how our
 public website pages are used (for example, which pages are visited, how visitors arrive and the type of device and
 browser) so that we can improve the website. Until you consent, these tools are not loaded at all and no
 information is sent to Google.
@@ -56,8 +55,8 @@ Europe. We rely on your consent and on the safeguards in Google's terms for this
 Data Protection Law and its regulations on transfers outside the Kingdom [reviewer to confirm the transfer basis and
 whether a transfer risk assessment is recorded].
 
-15.7 Your choice and how to change it. You can accept, reject non-essential cookies, or choose in "Manage
-Preferences". Closing the banner continues with essential cookies only. Your choice is kept for up to 6 months, or
+15.7 Your choice and how to change it. In the cookie banner you can choose "Accept All" or "Reject Non-Essential";
+"Manage Preferences" opens this section. Closing the banner continues with essential cookies only. Your choice is kept for up to 6 months, or
 until we change this section in a way that needs your consent again. You can change or withdraw your consent at any
 time using "Cookie Settings" at the bottom of every page; when you withdraw, we stop analytics, delete our analytics
 cookies from your browser and reload the page without them. Withdrawing does not affect analytics collected before
@@ -80,8 +79,7 @@ analytics identifier from your browser. Contact us at info@tracedmena.life.
 لغتك واختيارك بشأن ملفات تعريف الارتباط في التخزين المحلي لمتصفحك، وفي منطقة حساب العميل ملفات تعريف الارتباط الخاصة
 بالأمان والجلسة اللازمة لتسجيل دخولك. لا تُستخدم هذه الملفات لتتبعك لأغراض التحليل أو الإعلان، ولا يمكن إيقافها.
 
-15.3 ملفات تعريف الارتباط التحليلية الاختيارية (بموافقتك فقط). إذا اخترت "قبول الكل" أو فعّلت التحليلات في "إدارة
-التفضيلات"، تستخدم LinusBio MENA خدمة Google Analytics 4، التي يتم تحميلها من خلال Google Tag Manager، لفهم كيفية
+15.3 ملفات تعريف الارتباط التحليلية الاختيارية (بموافقتك فقط). إذا اخترت "قبول الكل"، تستخدم LinusBio MENA خدمة Google Analytics 4، التي يتم تحميلها من خلال Google Tag Manager، لفهم كيفية
 استخدام صفحات موقعنا العامة (مثل الصفحات التي تتم زيارتها، وكيفية وصول الزوار، ونوع الجهاز والمتصفح) بهدف تحسين
 الموقع. وقبل موافقتك لا يتم تحميل هذه الأدوات إطلاقًا ولا تُرسل أي معلومات إلى Google.
 
@@ -105,8 +103,8 @@ analytics identifier from your browser. Contact us at info@tracedmena.life.
 الواردة في شروط Google، بما يتوافق مع نظام حماية البيانات الشخصية ولوائحه المتعلقة بالنقل خارج المملكة [يؤكد المراجع
 أساس النقل وما إذا كان تقييم مخاطر النقل موثقًا].
 
-15.7 اختيارك وكيفية تغييره. يمكنك قبول الكل، أو رفض ملفات تعريف الارتباط غير الأساسية، أو الاختيار من "إدارة
-التفضيلات". وعند إغلاق النافذة تتابع الاستخدام بملفات تعريف الارتباط الأساسية فقط. ويُحفظ اختيارك لمدة تصل إلى 6 أشهر،
+15.7 اختيارك وكيفية تغييره. يمكنك في نافذة ملفات تعريف الارتباط اختيار "قبول الكل" أو "رفض ملفات تعريف الارتباط غير
+الأساسية"، ويفتح زر "إدارة التفضيلات" هذا القسم. وعند إغلاق النافذة تتابع الاستخدام بملفات تعريف الارتباط الأساسية فقط. ويُحفظ اختيارك لمدة تصل إلى 6 أشهر،
 أو حتى نغيّر هذا القسم بطريقة تتطلب موافقتك من جديد. ويمكنك تغيير موافقتك أو سحبها في أي وقت من خلال "إعدادات ملفات
 تعريف الارتباط" أسفل كل صفحة؛ وعند السحب نوقف التحليلات ونحذف ملفات تعريف الارتباط التحليلية من متصفحك ونعيد تحميل
 الصفحة بدونها. ولا يؤثر السحب على التحليلات التي جُمعت قبل ذلك. كما يمكنك حذف ملفات تعريف الارتباط من إعدادات متصفحك.

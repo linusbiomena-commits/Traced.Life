@@ -8,7 +8,11 @@ after the owner's approvals. This also protects against another session deployin
 Protected preview (Vercel Authentication; open while signed in to Vercel): https://tracedlife-gkgdkw054-linus-bio-mena.vercel.app
 (deployment `dpl_J5ehHKrCs43nJ5PphxfUpx9wkSYh`, commit `62ef8dc`). Production is unchanged (`tracedlife-k0krt6p9m`).
 
-Style: no bold text anywhere in the banner or preferences panel (owner, 13 Dec 2026); all weights are normal (400).
+Design (owner, 13 Dec 2026, from the reference image): no heading; the consent text with the Privacy Policy link at its
+end on the left; three outlined buttons of equal size on the right (Manage Preferences, Accept All, Reject
+Non-Essential); a round close button. No bold text. No essential / analytics category panel: Manage Preferences opens
+the Privacy Policy cookie section (`/sa/<lang>/policies/privacy-policy/#cookies`), and the footer Cookie Settings link
+reopens the banner to change or withdraw the choice.
 
 ## Files
 | File | Purpose |
@@ -17,14 +21,14 @@ Style: no bold text anywhere in the banner or preferences panel (owner, 13 Dec 2
 | `dist/traced-consent.css` | Floating corner panel (brand palette), responsive and RTL |
 | `scripts/patch-consent-2026-12.mjs` | Adds the script to the 57 public pages and the footer "Cookie Settings" link; `--check` in `check:portal` |
 | `scripts/remove-store-remnants-2026-12.mjs` | Allow-list: only `G-WX8FDHWF1B` and `GTM-PGWWG4K9` anywhere in `dist`; Google, Ads, Clarity, Meta, TikTok and LinkedIn loaders only in `traced-consent.js` |
-| `scripts/verify-consent.mjs` | Browser verification (55 checks): `node scripts/verify-consent.mjs <base-url> [screenshot-dir]` |
+| `scripts/verify-consent.mjs` | Browser verification (57 checks): `node scripts/verify-consent.mjs <base-url> [screenshot-dir]` |
 | `server/test/frontend.test.ts` | "cookie consent and LinusBio MENA analytics" tests |
 
 ## Configuration
 - IDs (LinusBio MENA only): GA4 `G-WX8FDHWF1B`, GTM `GTM-PGWWG4K9`. Google Tag "GA4 – TRACED MENA" fires on the
   Custom Event `mena_analytics_consent_granted`, requires `analytics_storage`, once per page.
 - Consent record: `localStorage["traced-consent"] = {v, analytics, method, ts}` (first-party, same for English and
-  Arabic). `method` is `accept_all`, `reject`, `preferences` or `closed`. Valid 180 days; raising `CONSENT_VERSION`
+  Arabic). `method` is `accept_all`, `reject` or `closed`. Valid 180 days; raising `CONSENT_VERSION`
   after a material policy change asks everyone again.
 - Defaults: `analytics_storage`, `ad_storage`, `ad_user_data`, `ad_personalization` = denied (local dataLayer only;
   nothing is fetched). `ads_data_redaction` true, `url_passthrough` false.
@@ -34,7 +38,7 @@ Style: no bold text anywhere in the banner or preferences panel (owner, 13 Dec 2
   `mena_analytics_consent_granted` (with `mena_page_location`, `mena_page_referrer`, `mena_page_title`). One event and
   one Tag Manager load per page; saved consent restores this on later public pages.
 - Close (X), Escape or Reject: essential only, stored, nothing loaded.
-- Withdrawal (footer Cookie Settings, analytics off, Save; or Reject): consent denied, `_ga`, `_ga_WX8FDHWF1B`, `_gid`,
+- Withdrawal (footer Cookie Settings reopens the banner, then Reject Non-Essential): consent denied, `_ga`, `_ga_WX8FDHWF1B`, `_gid`,
   `_gat*`, `_gcl*` cookies deleted, page reloads without Google.
 - Where it runs: application-level allow-list `/`, `/sa/(ar|en)/` and `/sa/(ar|en)/(pages|products|blogs|policies)/…`
   only. Never on `/sa/*/account|staff|admin|lab|c|s|k/…`, `/portal/…` or `/api/…` (customer, partner, staff, admin,
@@ -75,11 +79,11 @@ Then the owner publishes the container and tells the developer, who in one relea
 Publishing the container before step (a) is harmless: the production site never loads it until then.
 
 ## Verification (13 Dec 2026, local static build, Edge)
-`node scripts/verify-consent.mjs http://localhost:8768`: 55/55 checks passed. Covered: first visit (no other-host
+`node scripts/verify-consent.mjs http://localhost:8768`: 57/57 checks passed. Covered: first visit (no other-host
 request, no Google cookies), EN/AR desktop geometry (bottom-right, 20 px, 630 px wide, three equal buttons, no
-overflow), close X, reject, accept (order consent update, GTM, event; one GTM request; sanitised location; no synthetic
-personal value in requests), returning visitor across EN/AR, five portal pages with consent granted (no script, no
-dataLayer, no Google request), withdrawal from the footer (reload, cookies cleared), Manage Preferences EN/AR
-(analytics off by default, analytics-only save loads GTM), mobile EN/AR and tablet (inside the screen, under 60 % of
-the height, 44 px buttons). The GTM container is unpublished, so no GA4 `collect` request was possible yet; GA4
-Realtime is verified after publication.
+heading, link inside the text, no overflow), close X, reject, accept (order consent update, GTM, event; one GTM
+request; sanitised location; no synthetic personal value in requests), returning visitor across EN/AR, five portal
+pages with consent granted (no script, no dataLayer, no Google request), withdrawal from the footer (banner reopens,
+reject, reload, cookies cleared), Manage Preferences EN/AR (opens the policy, no choice stored, nothing loaded), mobile
+EN/AR and tablet (inside the screen, under 60 % of the height, 44 px touch targets). The GTM container is unpublished,
+so no GA4 `collect` request was possible yet; GA4 Realtime is verified after publication.
