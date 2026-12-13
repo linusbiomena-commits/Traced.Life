@@ -39,14 +39,14 @@ after "Accept All" or a saved yes, and stays off on www.tracedmena.life until th
      "Consent Mode – TRACED MENA": no additional consent; "GA4 – TRACED MENA": additional consent analytics_storage.
 
 6. Preview with Tag Assistant (Preview button) on the protected preview, signed in to Vercel in the same browser:
-   https://tracedlife-PREVIEW-linus-bio-mena.vercel.app/sa/en/pages/faqs/?utm_source=tagtest (see COOKIE-CONSENT.md)
+   https://tracedlife-rek6j8mo3-linus-bio-mena.vercel.app/sa/en/pages/faqs/?utm_source=tagtest (see COOKIE-CONSENT.md)
    - Click Accept All on the cookie card.
    - Consent Initialization event: "Consent Mode – TRACED MENA" fired; Consent tab shows On-page Default denied for all four.
    - Consent tab on the later events: analytics_storage Granted, the three ad signals Denied.
    - `mena_analytics_consent_granted`: "GA4 – TRACED MENA" fired once; its consent check is met.
    - The GA4 hit: `gcs=G101`; `dl` is the page address without `?utm_source=tagtest`; `npa=1`.
    - Open a new preview session, click Reject Non-Essential: no tag fires and nothing is sent.
-   - Open https://tracedlife-PREVIEW-linus-bio-mena.vercel.app/sa/en/account/sign-in/: Tag Assistant cannot connect
+   - Open https://tracedlife-rek6j8mo3-linus-bio-mena.vercel.app/sa/en/account/sign-in/: Tag Assistant cannot connect
      (no Google code on portal pages), which is expected.
 
 7. Publish

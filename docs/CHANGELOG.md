@@ -1,5 +1,11 @@
 # TRACED: Changelog
 
+## 2026-12-14 (later): GA4 request checked; query strings removed before Google loads; GTM consent template (preview only)
+- Actual GA4 request (simulated GTM tag, aborted): gcs=G101, gcd=13q3r3q3q5 (default denied x4, only analytics updated to granted), npa=1. Consent enforced; Tag Assistant "Consent not configured" is a reporting limitation of late-loaded GTM (its consent record only fills from container-set or in-sequence consent).
+- Fixed a real leak path: Google's tag uses the browser address for its first page_view and ignores page_location. The query string is now removed from the address before GTM loads (fragment kept); public pages send origin-only referrers (meta referrer strict-origin).
+- GTM consent template `docs/website/gtm/traced-mena-consent-mode.tpl` (setDefaultConsentState / updateConsentState, analytics only from the saved choice, never ads) and `GTM-SETUP.md` with exact steps.
+- verify-consent 84/84 (incl. GA4 request parameters); npm test 644/644. Commit `1e60753`; preview `tracedlife-rek6j8mo3` (`dpl_4pstrxuVPgab2QhJNwWbtUtbX47j`). Production unchanged; analytics off.
+
 ## 2026-12-14: Consent Mode order corrected; policy links open in a new tab (preview only)
 - Tag Assistant "Consent not configured": the consent update was queued before `gtm.js`, so GTM processed default and update together before Consent Initialization. Now default -> `gtm.js` -> update -> `mena_analytics_consent_granted` (Google's documented order). GTM still loads only after consent; no cookieless requests.
 - Cookie card Privacy Policy link and Manage Preferences open the official `/sa/{en,ar}/policies/privacy-policy/` in a new tab; card design, choice storage and approved policy text unchanged.
