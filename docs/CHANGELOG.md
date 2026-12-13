@@ -1,5 +1,13 @@
 # TRACED: Changelog
 
+## 2026-12-13 (evening): Cookie consent + LinusBio MENA GA4/GTM built, NOT live
+- Commit `62ef8dc`; protected preview `tracedlife-gkgdkw054` (`dpl_J5ehHKrCs43nJ5PphxfUpx9wkSYh`). Production unchanged (`tracedlife-k0krt6p9m`); API `52b807e` and database untouched.
+- Bottom-right floating consent panel (EN/AR, brand palette, no bold), preferences panel, close = essential only, footer Cookie Settings, withdrawal.
+- Consent Mode defaults denied; GTM-PGWWG4K9 loads only after analytics consent, then `mena_analytics_consent_granted`; sanitised URLs; ads always denied; public-page allow-list only; portals excluded.
+- Off on www.tracedmena.life (`LIVE_HOSTS` empty) until the owner approves wording, the Privacy Policy draft is reviewed and the GTM container is published.
+- Guards: only the two MENA IDs anywhere in `dist`; loaders only in `traced-consent.js`. Tests 643/643, typecheck clean, check:portal pass, browser verification 55/55.
+- Docs: `docs/website/COOKIE-CONSENT.md`, `PRIVACY-COOKIE-DISCLOSURE-DRAFT.md`, `WEBSITE-SECURITY.md`, screenshots in `docs/website/consent-screenshots/`.
+
 ## 2026-12-13 (latest): US review attribution, owner decisions recorded (LIVE)
 - **Live:** website `tracedlife-k0krt6p9m` (`dpl_43M78EFfBcJQFNYoR1K9fuFxfKM6`) from `2926b08`. Website only; API `52b807e`, database and portals unchanged.
 - **Reviews:** the US customer reviews stay on the product page (static copy, no Okendo). A note above them (EN/AR) says they were written by Traced customers in the United States on traced.life and are not reviews from customers in Saudi Arabia.

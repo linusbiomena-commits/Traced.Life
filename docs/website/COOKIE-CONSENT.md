@@ -5,6 +5,9 @@ The code is in the repository and runs on local and Vercel preview hosts for tes
 does nothing (no banner, no footer link, no Google request) until `LIVE_HOSTS` in `dist/traced-consent.js` is set
 after the owner's approvals. This also protects against another session deploying the website before approval.
 
+Protected preview (Vercel Authentication; open while signed in to Vercel): https://tracedlife-gkgdkw054-linus-bio-mena.vercel.app
+(deployment `dpl_J5ehHKrCs43nJ5PphxfUpx9wkSYh`, commit `62ef8dc`). Production is unchanged (`tracedlife-k0krt6p9m`).
+
 Style: no bold text anywhere in the banner or preferences panel (owner, 13 Dec 2026); all weights are normal (400).
 
 ## Files
