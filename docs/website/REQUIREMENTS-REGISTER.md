@@ -13,7 +13,7 @@ input that does not block the website.
 | Item | What is needed | What happens then |
 |---|---|---|
 | Package prices | The officially approved Saudi prices (SAR, VAT treatment) for the three packages | Prices are added to the cards and to the product structured data (`PRICE_SAR` in `scripts/patch-seo-2026-12.mjs`, Offer with seller LinusBio MENA). Until then no price is shown; a test fails on any SAR / riyal / dollar amount. No US or estimated prices. |
-| Analytics (GA4 + GTM) and cookie consent | Built and verified, off in production. Owner: approve banner wording and screenshots; legal/privacy review of `PRIVACY-COOKIE-DISCLOSURE-DRAFT.md`; GA4 admin settings; publish the GTM container (steps in `COOKIE-CONSENT.md`) | Developer sets `LIVE_HOSTS`, publishes the approved policy text, deploys and verifies (network log + GA4 Realtime). Advertising (Ads, conversions, Clarity) stays off: separate IDs and authorisation needed. |
+| Analytics (GA4 + GTM) and cookie consent | Built and verified, off in production. Banner approved by the owner (13 Dec 2026). Remaining: legal/privacy review of `PRIVACY-COOKIE-DISCLOSURE-DRAFT.md`; GA4 admin settings; publish the GTM container (steps in `COOKIE-CONSENT.md`) | Developer sets `LIVE_HOSTS`, publishes the approved policy text, deploys and verifies (network log + GA4 Realtime). Advertising (Ads, conversions, Clarity) stays off: separate IDs and authorisation needed. |
 
 ## Deferred by the owner (not blockers)
 | Item | Note |

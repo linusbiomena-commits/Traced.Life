@@ -68,7 +68,7 @@ In GTM (GTM-PGWWG4K9):
 
 ## When to publish the GTM container
 Publish only after all of these:
-1. The owner approves the banner wording (EN/AR) and the screenshots.
+1. DONE 13 Dec 2026: the owner approved the banner ("Approve the banner"): wording EN/AR, layout and screenshots of `e910230`.
 2. The legal / privacy reviewer approves the Privacy Policy cookie section (`PRIVACY-COOKIE-DISCLOSURE-DRAFT.md`).
 3. The GA4 admin settings above are done, and Tag Assistant preview on the Vercel preview shows the expected behaviour.
 
