@@ -56,3 +56,30 @@ after "Accept All" or a saved yes, and stays off on www.tracedmena.life until th
 GA4 property settings (Admin) to finish first, as recorded in COOKIE-CONSENT.md: Enhanced measurement off; Google
 signals off; user-provided data off; granular location and device data off; data retention 2 months; no Google Ads or
 BigQuery link; ads personalisation off for all regions.
+
+## Status 2026-12-13 (done in the GTM UI, signed in as the TRACED MENA account)
+
+Container GTM-PGWWG4K9 (account 6437397125, container 327523409):
+
+- Template "TRACED MENA – Consent Mode" imported; permissions checked (consent: write only, 4 signals; local storage: `traced-consent`, read only).
+- Tag "Consent Mode – TRACED MENA": trigger Consent Initialization - All Pages, once per page, no additional consent.
+- Data Layer Variables: DLV – mena_page_location / mena_page_referrer / mena_page_title (v2).
+- Tag "GA4 – TRACED MENA" (Google tag G-WX8FDHWF1B): page_location, page_referrer, page_title from the DLVs; allow_google_signals=false; allow_ad_personalization_signals=false; once per page; additional consent analytics_storage; trigger "TRACED MENA – Analytics Consent" (custom event `mena_analytics_consent_granted`) unchanged.
+- Container Settings: consent overview enabled. Submit dialog shows "All tags have been configured for consent".
+- No other tags, triggers or templates in the container.
+- Version 2 "TRACED MENA consent + GA4 v1" CREATED, NOT PUBLISHED. Live is still version 1 (empty container).
+
+GTM-WMTHWXZ9 (shown next to G-WX8FDHWF1B in the "Google tags" card): this is the Google tag ID Google created for the GA4 web stream itself. It appears in the stream's own gtag/js config ("GTM-WMTHWXZ9|G-WX8FDHWF1B") and has no other destination. It is not a US or third-party ID and nothing loads it on the site (the site loads only gtm.js?id=GTM-PGWWG4K9).
+
+Container diagnostics (2 items, neither a defect):
+1. "0% consent rate detected" – expected: no visitor has consented yet and advertising signals are denied by design.
+2. "Add another administrator" – owner decision.
+
+GA4 property "Traced MENA" (a420312036 / p569433739, stream 16539139888), checked in Admin:
+- Enhanced measurement: OFF (page views only). Redact data: email active.
+- Google signals: OFF ("Turn on" offered).
+- User-ID / user-provided data: user-provided data collection is not available for this industry category.
+- Granular location and device data: OFF.
+- Ads personalization: allowed in 0 of 307 regions.
+- Data retention: event 2 months, user 2 months, reset on new activity OFF.
+- Google Ads links: none.
