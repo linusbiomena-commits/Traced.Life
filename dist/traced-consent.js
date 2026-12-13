@@ -97,9 +97,9 @@
   var eventSent = false;
   function startAnalytics() {
     if (eventSent) return; // one Google tag initialisation and one page view per page
-    gtag('consent', 'update', { analytics_storage: 'granted', ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' });
     var page = { page_location: sanitizedLocation(), page_referrer: sanitizedReferrer(), page_title: document.title };
-    gtag('set', { page_location: page.page_location, page_referrer: page.page_referrer, allow_google_signals: false, allow_ad_personalization_signals: false, cookie_expires: 15552000 });
+    // Google's documented order: consent default (queued at script start, all denied) -> container snippet (gtm.js)
+    // -> consent update -> the event that fires the GA4 tag. GTM is still only requested after the visitor's choice.
     if (!gtmLoaded) {
       gtmLoaded = true;
       window.dataLayer.push({ 'gtm.start': Date.now(), event: 'gtm.js' });
@@ -108,6 +108,8 @@
       s.src = 'https://www.googletagmanager.com/gtm.js?id=' + GTM_ID;
       document.head.appendChild(s);
     }
+    gtag('consent', 'update', { analytics_storage: 'granted', ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' });
+    gtag('set', { page_location: page.page_location, page_referrer: page.page_referrer, allow_google_signals: false, allow_ad_personalization_signals: false, cookie_expires: 15552000 });
     window.dataLayer.push({ event: CONSENT_EVENT, mena_page_location: page.page_location, mena_page_referrer: page.page_referrer, mena_page_title: page.page_title });
     eventSent = true;
   }
@@ -155,7 +157,7 @@
     b.innerHTML = X_ICON;
     return b;
   }
-  function privacyLink() { return el('a', { class: 'tc-link', href: PRIVACY_URL, text: T.privacy }); }
+  function privacyLink() { return el('a', { class: 'tc-link', href: PRIVACY_URL, target: '_blank', rel: 'noopener', text: T.privacy }); }
 
   function mount(view) {
     hide(true);
@@ -184,7 +186,7 @@
       el('div', { class: 'tc-actions' }, [
         // Manage Preferences opens the cookie section of the Privacy Policy (owner, 13 Dec 2026); the choice itself is
         // Accept All or Reject Non-Essential, and the footer "Cookie Settings" reopens this banner to change it.
-        el('a', { class: 'tc-btn', 'data-tc': 'manage', href: PRIVACY_URL + '#cookies', text: T.manage }),
+        el('a', { class: 'tc-btn', 'data-tc': 'manage', href: PRIVACY_URL + '#cookies', target: '_blank', rel: 'noopener', text: T.manage }),
         el('button', { type: 'button', class: 'tc-btn', 'data-tc': 'accept', text: T.accept, on: { click: function () { choose(true, 'accept_all'); } } }),
         el('button', { type: 'button', class: 'tc-btn', 'data-tc': 'reject', text: T.reject, on: { click: function () { choose(false, 'reject'); } } })
       ])

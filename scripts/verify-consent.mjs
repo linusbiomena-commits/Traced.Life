@@ -114,7 +114,12 @@ const dl = (page) => page.evaluate(() => (window.dataLayer || []).map((x) => (x 
   const iUpd = d.findIndex((x) => Array.isArray(x) && x[0] === 'consent' && x[1] === 'update' && x[2].analytics_storage === 'granted');
   const iGtm = d.findIndex((x) => x && x.event === 'gtm.js');
   const iEvt = d.findIndex((x) => x && x.event === 'mena_analytics_consent_granted');
-  ok('Accept: order consent update → GTM start → custom event', iUpd >= 0 && iUpd < iGtm && iGtm < iEvt, `${iUpd} ${iGtm} ${iEvt}`);
+  const iDef = d.findIndex((x) => Array.isArray(x) && x[0] === 'consent' && x[1] === 'default');
+  ok('Accept: order consent default → GTM start → consent update → custom event', iDef >= 0 && iDef < iGtm && iGtm < iUpd && iUpd < iEvt, `${iDef} ${iGtm} ${iUpd} ${iEvt}`);
+  // What Google Tag Manager itself recorded (its consent state store).
+  const ics = await page.evaluate(() => { const i = window.google_tag_data && window.google_tag_data.ics; return i && { usedDefault: i.usedDefault, usedUpdate: i.usedUpdate, wasSetLate: i.wasSetLate, e: JSON.parse(JSON.stringify(i.entries)) }; });
+  ok('Accept: GTM applied the default (all denied) in time and then the update', ics && ics.usedDefault && ics.usedUpdate && !ics.wasSetLate && ['analytics_storage', 'ad_storage', 'ad_user_data', 'ad_personalization'].every((k) => ics.e[k] && ics.e[k].default === false), JSON.stringify(ics));
+  ok('Accept: GTM state analytics granted, advertising denied', ics && ics.e.analytics_storage.update === true && ['ad_storage', 'ad_user_data', 'ad_personalization'].every((k) => ics.e[k].update === false));
   ok('Accept: advertising stays denied', d.filter((x) => Array.isArray(x) && x[0] === 'consent').every((x) => x[2].ad_storage === 'denied' && x[2].ad_user_data === 'denied' && x[2].ad_personalization === 'denied'));
   ok('Accept: one custom event on the page', d.filter((x) => x && x.event === 'mena_analytics_consent_granted').length === 1);
   const evt = d[iEvt] || {};
@@ -150,18 +155,36 @@ const dl = (page) => page.evaluate(() => (window.dataLayer || []).map((x) => (x 
   ok('Withdraw: analytics cookies cleared', !(await ctx.cookies()).some((x) => /^_ga|^_gid/.test(x.name)), (await ctx.cookies()).map((x) => x.name).join(','));
   await ctx.close();
 }
-// 6. Manage Preferences opens the Privacy Policy cookie section; nothing is loaded and no choice is stored.
+// 6. Privacy Policy link and Manage Preferences open the official policy in a new tab; nothing is granted or stored.
 for (const lang of ['en', 'ar']) {
+  for (const [label, sel, href] of [['Privacy Policy link', '#traced-consent .tc-link', `/sa/${lang}/policies/privacy-policy/`], ['Manage Preferences', '#traced-consent [data-tc="manage"]', `/sa/${lang}/policies/privacy-policy/#cookies`]]) {
+    const { ctx, page, external } = await fresh();
+    await page.goto(`${BASE}/sa/${lang}/`); await settle(page, 800);
+    const a = page.locator(sel);
+    const attrs = await a.evaluate((n) => ({ href: n.getAttribute('href'), target: n.target, rel: n.rel, underline: getComputedStyle(n).textDecorationLine, visible: n.getBoundingClientRect().width > 0 }));
+    ok(`${lang.toUpperCase()} ${label}: official policy URL, new tab, noopener`, attrs.href === href && attrs.target === '_blank' && attrs.rel === 'noopener', JSON.stringify(attrs));
+    if (label === 'Privacy Policy link') ok(`${lang.toUpperCase()} ${label}: visible and underlined`, attrs.visible && attrs.underline.includes('underline'));
+    const [tab] = await Promise.all([ctx.waitForEvent('page'), a.click()]);
+    await tab.waitForLoadState('load'); await settle(tab, 1200);
+    ok(`${lang.toUpperCase()} ${label}: new tab shows the full policy`, new URL(tab.url()).pathname === `/sa/${lang}/policies/privacy-policy/` && (await tab.locator('h2').count()) >= 14, tab.url());
+    ok(`${lang.toUpperCase()} ${label}: original tab keeps the card, no choice stored, nothing granted`, (await banner(page).count()) === 1 && (await page.evaluate(() => localStorage.getItem('traced-consent'))) === null && !(await page.evaluate(() => window.__tracedConsent.gtmLoaded())) && google(external).length === 0);
+    await ctx.close();
+  }
+}
+// 6b. Preferences are preserved when the policy is opened by a visitor who already chose.
+{
   const { ctx, page, external } = await fresh();
-  await page.goto(`${BASE}/sa/${lang}/`); await settle(page, 800);
-  ok(`${lang.toUpperCase()}: Manage Preferences links to the Privacy Policy cookie section`, (await page.locator('#traced-consent [data-tc="manage"]').getAttribute('href')) === `/sa/${lang}/policies/privacy-policy/#cookies`);
-  await page.locator('#traced-consent [data-tc="manage"]').click(); await settle(page, 1500);
-  ok(`${lang.toUpperCase()}: policy page opens with the banner still asking`, page.url().includes(`/sa/${lang}/policies/privacy-policy/`) && (await banner(page).count()) === 1);
-  ok(`${lang.toUpperCase()}: no choice stored, no Google request`, (await page.evaluate(() => localStorage.getItem('traced-consent'))) === null && google(external).length === 0);
+  await page.goto(`${BASE}/sa/en/`); await settle(page, 800);
+  await page.locator('#traced-consent [data-tc="reject"]').click(); await settle(page, 500);
+  await page.locator('[data-traced-cookie-settings]').click(); await settle(page, 500);
+  const [tab] = await Promise.all([ctx.waitForEvent('page'), page.locator('#traced-consent .tc-link').click()]);
+  await tab.waitForLoadState('load'); await settle(tab, 1200);
+  const c = await tab.evaluate(() => JSON.parse(localStorage.getItem('traced-consent')));
+  ok('Existing preference kept after opening the policy (reject stays reject)', c && c.analytics === false && c.method === 'reject' && google(external).length === 0);
   await ctx.close();
 }
 // 8. Mobile and tablet.
-for (const [name, vp, mobile] of [['en-mobile', MOBILE, true], ['ar-mobile', MOBILE, true], ['en-tablet', TABLET, true]]) {
+for (const [name, vp, mobile] of [['en-mobile', MOBILE, true], ['ar-mobile', MOBILE, true], ['en-tablet', TABLET, true], ['ar-tablet', TABLET, true]]) {
   const { ctx, page, external } = await fresh(vp, mobile);
   const lang = name.slice(0, 2);
   await page.goto(`${BASE}/sa/${lang}/`); await settle(page);
@@ -170,7 +193,9 @@ for (const [name, vp, mobile] of [['en-mobile', MOBILE, true], ['ar-mobile', MOB
   ok(`${name}: covers less than 60% of the screen height`, g && g.height < vp.height * 0.6, g && `${Math.round(g.height)} of ${vp.height}`);
   ok(`${name}: buttons at least 44 px tall`, g && g.btns.every((b) => b[1] >= 44));
   ok(`${name}: nothing sent before consent`, external.length === 0);
-  if (name !== 'en-tablet') await shot(page, `${name === 'en-mobile' ? '3' : '4'}-${name}-banner`);
+  const links = await page.evaluate(() => [...document.querySelectorAll('#traced-consent .tc-link, #traced-consent [data-tc="manage"]')].map((n) => { const r = n.getBoundingClientRect(); return n.target === '_blank' && r.width > 0 && r.right <= innerWidth && r.left >= 0; }));
+  ok(`${name}: Privacy Policy link and Manage Preferences visible, open in a new tab`, links.length === 2 && links.every(Boolean));
+  if (!name.endsWith('tablet')) await shot(page, `${name === 'en-mobile' ? '3' : '4'}-${name}-banner`);
   await ctx.close();
 }
 

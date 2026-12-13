@@ -495,10 +495,19 @@ describe('cookie consent and LinusBio MENA analytics (owner, 13 Dec 2026)', () =
     expect(js.indexOf('googletagmanager.com')).toBeLessThan(end);
     expect(js.split('googletagmanager.com').length - 1).toBe(1);
     expect(js.match(/startAnalytics\(\)/g)!.length).toBe(3); // definition + "accept/save with analytics" + saved consent
-    // Ordering: consent update, then Tag Manager, then the custom event.
+    // Google's documented order: consent default (top of the script), then the container snippet, then the consent
+    // update, then the custom event that fires the GA4 tag.
     const body = js.slice(start, end);
-    expect(body.indexOf("gtag('consent', 'update'")).toBeLessThan(body.indexOf('gtm.js?id='));
-    expect(body.indexOf('gtm.js?id=')).toBeLessThan(body.indexOf('event: CONSENT_EVENT'));
+    expect(js.indexOf("gtag('consent', 'default'")).toBeLessThan(start);
+    expect(body.indexOf("event: 'gtm.js'")).toBeLessThan(body.indexOf("gtag('consent', 'update'"));
+    expect(body.indexOf('gtm.js?id=')).toBeLessThan(body.indexOf("gtag('consent', 'update'"));
+    expect(body.indexOf("gtag('consent', 'update'")).toBeLessThan(body.indexOf('event: CONSENT_EVENT'));
+    // No cookieless pings: no Google tag command or url_passthrough/redaction that would send while denied.
+    expect(js).not.toMatch(/gtag\('config'|gtag\('event'|gtag\('js'/);
+    // Privacy Policy link and Manage Preferences open the official policy page in a new tab.
+    expect(js).toContain("href: PRIVACY_URL, target: '_blank', rel: 'noopener'");
+    expect(js).toContain("href: PRIVACY_URL + '#cookies', target: '_blank', rel: 'noopener'");
+    expect(js).toContain("var PRIVACY_URL = '/sa/' + lang + '/policies/privacy-policy/';");
   });
 
   it('runs only on public marketing paths and stays off in production until the owner approves', () => {
