@@ -167,6 +167,19 @@ function noStorePrice(html) {
   return html;
 }
 
+// 10. Review origin (owner, 13 Dec 2026): the product page keeps the US customer reviews (static snapshot, no Okendo
+//     connection), with a visible note so they are not read as reviews from customers in Saudi Arabia.
+const REVIEWS_NOTE = {
+  en: 'These reviews were written by Traced customers in the United States on traced.life. They are not reviews from customers in Saudi Arabia.',
+  ar: 'كتب هذه المراجعات عملاء Traced في الولايات المتحدة على موقع traced.life، وليست مراجعات من عملاء في المملكة العربية السعودية.',
+};
+const REVIEWS_STYLE = 'margin:0 auto 16px;max-width:960px;padding:0 16px;font-size:14px;line-height:1.5;color:#615e50;text-align:center';
+function reviewsOrigin(html, lang) {
+  if (!currentFile.split(path.sep).join('/').includes('/products/test/')) return html;
+  html = html.replace(/<p data-traced-reviews-origin[^>]*>[^<]*<\/p>\n?/g, '');
+  return html.replace(/<div\s+data-oke-widget\b/, (m) => `<p data-traced-reviews-origin lang="${lang === 'ar' ? 'ar-SA' : 'en'}" style="${REVIEWS_STYLE}">${REVIEWS_NOTE[lang]}</p>\n${m}`);
+}
+
 function walk(dir, out = []) {
   for (const n of readdirSync(dir)) {
     const p = path.join(dir, n);
@@ -193,6 +206,7 @@ for (const f of files) {
   currentFile = rel;
   s = scienceSlide(s);
   s = packages(s, lang);
+  s = reviewsOrigin(s, lang);
   s = noStorePrice(s);
   s = storeNav(s, lang);
   s = homeLogo(s, lang);

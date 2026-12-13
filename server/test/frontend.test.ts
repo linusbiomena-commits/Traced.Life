@@ -444,3 +444,17 @@ describe('site identity in search results; no public prices (owner, 13 Dec 2026)
     }
   });
 });
+
+describe('US customer reviews are labelled as US reviews (owner, 13 Dec 2026)', () => {
+  it('the product page says the reviews come from US customers on traced.life, in EN and AR, and keeps the reviews', () => {
+    const en = readFileSync(path.join(ROOT, 'dist/sa/en/products/test/index.html'), 'utf8');
+    const ar = readFileSync(path.join(ROOT, 'dist/sa/ar/products/test/index.html'), 'utf8');
+    expect(en).toContain('These reviews were written by Traced customers in the United States on traced.life. They are not reviews from customers in Saudi Arabia.');
+    expect(ar).toContain('كتب هذه المراجعات عملاء Traced في الولايات المتحدة');
+    for (const html of [en, ar]) {
+      expect(html.indexOf('data-traced-reviews-origin')).toBeLessThan(html.search(/<div\s+data-oke-widget/));
+      expect(html.split('data-traced-reviews-origin').length - 1).toBe(1);
+      expect(html).toContain('oke-w-reviews-list');
+    }
+  });
+});

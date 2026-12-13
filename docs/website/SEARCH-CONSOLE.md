@@ -4,7 +4,8 @@
   `google-site-verification=…` on tracedmena.life (DNS hosted at Squarespace). Keep the record; removing it unverifies
   the property. The old US verification meta tag was removed from the site.
 - **Sitemap:** `https://www.tracedmena.life/sitemap.xml` (57 URLs: the selector `/` + 28 Arabic + 28 English public
-  pages, each with ar-SA / en-SA / x-default alternates). Submit it under Indexing → Sitemaps.
+  pages, each with ar-SA / en-SA / x-default alternates). **Submitted by the owner; Search Console status "Success"
+  (13 Dec 2026).**
 - **robots.txt:** allows everything and points to the sitemap. Private portals are kept out with
   `X-Robots-Tag: noindex, nofollow` (vercel.json) on `/sa/*/account|staff|admin|lab|c|s|k/…` and `/portal/…`, plus
   `<meta name="robots" content="noindex, nofollow">` in every portal page; they are not in the sitemap.
