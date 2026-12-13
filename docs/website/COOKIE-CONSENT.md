@@ -5,8 +5,8 @@ The code is in the repository and runs on local and Vercel preview hosts for tes
 does nothing (no banner, no footer link, no Google request) until `LIVE_HOSTS` in `dist/traced-consent.js` is set
 after the owner's approvals. This also protects against another session deploying the website before approval.
 
-Protected preview (Vercel Authentication; open while signed in to Vercel; includes the approved Privacy Policy section 15): https://tracedlife-rk6jqf88z-linus-bio-mena.vercel.app
-(deployment `dpl_CZbM9kWRRQJM7VjonUvfEpzML2Ti`, commit `9ac1910` built with `--preview`). Production is unchanged (`tracedlife-k0krt6p9m`).
+Protected preview (Vercel Authentication; open while signed in to Vercel; includes the approved Privacy Policy section 15): https://tracedlife-hkhvzn5hj-linus-bio-mena.vercel.app
+(deployment `dpl_2xDWAco6QfQ3qTPyvC1wVNmjybNe`, commit `2397374` built with `--preview`; Consent Mode order corrected, policy links open in a new tab). Production is unchanged (`tracedlife-k0krt6p9m`).
 
 Design (owner, 13 Dec 2026, from the reference image): no heading; the consent text with the Privacy Policy link at its
 end on the left; three outlined buttons of equal size on the right (Manage Preferences, Accept All, Reject
@@ -61,8 +61,10 @@ In GTM (GTM-PGWWG4K9):
 2. Recommended configuration parameters on that tag (in addition to the website's `gtag('set')`):
    `page_location` = Data Layer Variable `mena_page_location`; `page_referrer` = DLV `mena_page_referrer`;
    `allow_google_signals` = false; `allow_ad_personalization_signals` = false.
-3. No other tags (no Ads, Conversion Linker, Clarity, Meta, custom HTML) and no "All Pages" or "Initialization"
-   trigger on the GA4 tag.
+3. No other tags (no Ads, Conversion Linker, Clarity, Meta, custom HTML) and no Consent Initialization, Initialization,
+   All Pages, DOM Ready or Window Loaded trigger on any tag: the container boots with consent denied and the update
+   follows it, so only the custom event may fire the GA4 tag. Keep "require additional consent analytics_storage":
+   with it the tag is blocked (no cookieless ping) whenever analytics is denied.
 4. Check with Preview (Tag Assistant) on the Vercel preview URL: the tag fires only after Accept or analytics on,
    once per page.
 
@@ -80,6 +82,24 @@ and the policy are not switched on together), (c) deploys, and
 (d) verifies on www.tracedmena.life with the network log (reject: no Google request; accept: one `gtm.js` and one GA4
 `collect` with sanitised URLs) and GA4 Realtime (only public pages, no query strings).
 Publishing the container before step (a) is harmless: the production site never loads it until then.
+
+## Tag Assistant "Consent not configured" (investigated 14 Dec 2026)
+Reported by the owner on `tracedlife-rk6jqf88z`: API calls correct (default all denied; update analytics granted, ads
+denied), GA4 tag fired once, but the Consent tab said "Consent not configured. Default consent state has not been set yet".
+- Cause: in `startAnalytics` the consent update was queued before the container snippet (`gtm.js`). Because GTM is only
+  requested after the click, GTM found default and update already waiting and processed them together before its own
+  Consent Initialization event. Google's documented order is default, then the container snippet, then the update after
+  the visitor's choice. GTM's own consent store showed the default was applied and not late (`usedDefault` true,
+  `wasSetLate` false), so tags were never at risk; the problem was in what Tag Assistant reported, not in enforcement.
+- Fix (`2397374`): queue order is now consent default (script start) -> `gtm.js` -> consent update -> custom event.
+  GTM still loads only after Accept All or a saved yes; no `config`/`event` commands, `url_passthrough` false,
+  `ads_data_redaction` true, so nothing is sent while denied.
+- Re-check by the owner in Tag Assistant on the new preview: select the first "Consent" message (On-page Default all
+  denied), then the Consent Initialization event (default shown, no "not configured"), then the later Consent message
+  (On-page Update analytics granted, ads denied), then the custom event (GA4 tag fired once, its consent check met).
+  If the Consent tab still says "not configured" on those events, do not publish; send a screenshot of the selected event.
+- Delayed loading itself is intended (strict basic consent) and remains: Tag Assistant cannot see the page before the
+  click because nothing from Google is on the page before the click.
 
 ## Verification (13 Dec 2026, local static build, Edge)
 `node scripts/verify-consent.mjs http://localhost:8768`: 57/57 checks passed. Covered: first visit (no other-host

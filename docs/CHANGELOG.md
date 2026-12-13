@@ -1,5 +1,11 @@
 # TRACED: Changelog
 
+## 2026-12-14: Consent Mode order corrected; policy links open in a new tab (preview only)
+- Tag Assistant "Consent not configured": the consent update was queued before `gtm.js`, so GTM processed default and update together before Consent Initialization. Now default -> `gtm.js` -> update -> `mena_analytics_consent_granted` (Google's documented order). GTM still loads only after consent; no cookieless requests.
+- Cookie card Privacy Policy link and Manage Preferences open the official `/sa/{en,ar}/policies/privacy-policy/` in a new tab; card design, choice storage and approved policy text unchanged.
+- verify-consent: 76/76 (no consent, reject, close, accept, returning, withdraw, portals, GTM's own consent state, links EN/AR desktop/tablet/mobile). npm test 644/644.
+- Commit `2397374`; protected preview `tracedlife-hkhvzn5hj` (`dpl_2xDWAco6QfQ3qTPyvC1wVNmjybNe`). Production unchanged; analytics off (`LIVE_HOSTS = []`).
+
 ## 2026-12-13 (late): Privacy disclosures approved by Legal; approved policy section prepared, NOT published
 - Approval register A20 (banner, owner) and A21 (Privacy Policy section 15, Legal via the owner). Approved version: `docs/website/PRIVACY-COOKIE-DISCLOSURE-DRAFT.md` at `e910230` (blob `288d6a0`), including the GA4 / GTM and cookie disclosures.
 - `scripts/patch-privacy-cookies-2026-12.mjs`: approved EN/AR section 15 (`id="cookies"`) and version 1.1 wording for section 14; `PUBLISH = false`; `--check` in `check:portal` keeps it off the live pages until analytics go-live; a test requires the policy and analytics to be switched on together.
