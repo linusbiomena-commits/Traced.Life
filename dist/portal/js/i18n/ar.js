@@ -100,6 +100,7 @@ export default {
 
   'signUp.title': 'أنشئ حسابك',
   'signUp.lead': 'ستستخدم هذا الحساب لتسجيل نفسك أو أحد أفراد عائلتك في TRACED.',
+  'signUp.operatorNotice': 'أنت تنشئ حسابًا لدى Traced السعودية، التي تديرها LinusBio MENA. هذا الحساب منفصل عن حسابات traced.life في الولايات المتحدة.',
   'signUp.submit': 'إنشاء الحساب',
   'signUp.haveAccount': 'لديك حساب بالفعل؟',
   'signUp.signIn': 'سجّل الدخول',

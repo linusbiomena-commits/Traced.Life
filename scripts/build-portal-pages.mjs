@@ -11,7 +11,7 @@ import { ATTRIBUTION_PLAIN as ATTRIBUTION } from './attribution.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
-const VERSION = '20261208-sa'; // bump to bust browser caches of portal CSS/JS
+const VERSION = '20261213-sa'; // bump to bust browser caches of portal CSS/JS
 const COUNTRY = 'sa'; // site URLs are /<country>/<language>/ (owner decision 8 Dec 2026)
 
 export const PAGES = [
@@ -83,8 +83,8 @@ export const PAGES = [
 ];
 
 const TEXT = {
-  en: { skip: 'Skip to content', home: 'TRACED home', loading: 'Loading…', noscript: 'Please enable JavaScript to use your TRACED account.', nav: 'Account navigation', help: 'Need help?', privacy: 'Privacy policy', faqs: 'FAQs', attribution: ATTRIBUTION.en, switchTo: 'العربية', switchLabel: 'التبديل إلى العربية' },
-  ar: { skip: 'انتقل إلى المحتوى', home: 'الصفحة الرئيسية لـ TRACED', loading: 'جارٍ التحميل…', noscript: 'يرجى تفعيل JavaScript لاستخدام حسابك في TRACED.', nav: 'التنقل في الحساب', help: 'هل تحتاج إلى مساعدة؟', privacy: 'سياسة الخصوصية', faqs: 'الأسئلة الشائعة', attribution: ATTRIBUTION.ar, switchTo: 'English', switchLabel: 'Switch to English' },
+  en: { skip: 'Skip to content', home: 'TRACED home', loading: 'Loading…', noscript: 'Please enable JavaScript to use your TRACED account.', nav: 'Account navigation', help: 'Need help?', privacy: 'Privacy policy', faqs: 'FAQs', attribution: ATTRIBUTION.en, disclaimer: 'Traced Saudi Arabia is operated by LinusBio MENA. Accounts are separate from traced.life (United States).', switchTo: 'العربية', switchLabel: 'التبديل إلى العربية' },
+  ar: { skip: 'انتقل إلى المحتوى', home: 'الصفحة الرئيسية لـ TRACED', loading: 'جارٍ التحميل…', noscript: 'يرجى تفعيل JavaScript لاستخدام حسابك في TRACED.', nav: 'التنقل في الحساب', help: 'هل تحتاج إلى مساعدة؟', privacy: 'سياسة الخصوصية', faqs: 'الأسئلة الشائعة', attribution: ATTRIBUTION.ar, disclaimer: 'يتولى تشغيل Traced السعودية شركة LinusBio MENA. الحسابات منفصلة عن traced.life (الولايات المتحدة).', switchTo: 'English', switchLabel: 'Switch to English' },
 };
 
 // No third-party scripts, no inline script/style: everything is served from this origin.
@@ -135,6 +135,7 @@ function page(p, lang, logo) {
       <a href="${pre}/policies/privacy-policy/">${x.privacy}</a>
     </div>
     <p class="p-footer__attribution">${x.attribution.map((l) => `<span>${l}</span>`).join('')}</p>
+    <p class="p-footer__disclaimer">${x.disclaimer}</p>
   </div>
 </footer>
 </body>

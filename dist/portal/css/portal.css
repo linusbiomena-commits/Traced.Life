@@ -73,6 +73,8 @@ a:hover { color: var(--color-dark-secondary); }
 .p-birth-month { display: grid; grid-template-columns: 1.4fr 1fr; gap: .5rem; }
 fieldset.p-field { border: 0; padding: 0; margin: 0 0 1rem; min-width: 0; }
 .p-footer__attribution { flex-basis: 100%; margin: 0; display: flex; flex-wrap: wrap; gap: .25rem 1rem; font-size: .8125rem; }
+.p-footer__disclaimer { flex-basis: 100%; margin: 0; font-size: .8125rem; }
+.p-signup-notice { margin: 0 0 1rem; }
 .p-nav { display: flex; align-items: center; gap: .25rem; flex-wrap: wrap; justify-content: flex-end; }
 .p-nav a, .p-nav button.p-link {
   font: inherit; font-size: .875rem; color: var(--color-dark-secondary); text-decoration: none; background: none; border: 0;

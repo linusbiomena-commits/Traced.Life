@@ -98,6 +98,7 @@ export default {
 
   'signUp.title': 'Create your account',
   'signUp.lead': 'You’ll use this account to register yourself or a family member for TRACED.',
+  'signUp.operatorNotice': 'You are creating an account with Traced Saudi Arabia, operated by LinusBio MENA. This account is separate from traced.life accounts in the United States.',
   'signUp.submit': 'Create account',
   'signUp.haveAccount': 'Already have an account?',
   'signUp.signIn': 'Sign in',

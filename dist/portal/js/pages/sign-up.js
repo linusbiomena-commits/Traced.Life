@@ -41,6 +41,7 @@ export default function render({ app }) {
 
   mount(app, h('div', { class: 'p-narrow' },
     pageHeading(t('signUp.title'), t('signUp.lead')),
+    h('p', { class: 'p-alert p-alert--info p-small p-signup-notice', role: 'note' }, t('signUp.operatorNotice')),
     h('div', { class: 'p-card' }, status, form),
     h('p', { class: 'p-center p-small p-mt-m' }, `${t('signUp.haveAccount')} `, h('a', { href: pageUrl('sign-in') }, t('signUp.signIn')))));
 }
