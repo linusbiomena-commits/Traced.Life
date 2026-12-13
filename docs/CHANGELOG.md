@@ -1,5 +1,10 @@
 # TRACED: Changelog
 
+## 2026-12-13 (late): Privacy disclosures approved by Legal; approved policy section prepared, NOT published
+- Approval register A20 (banner, owner) and A21 (Privacy Policy section 15, Legal via the owner). Approved version: `docs/website/PRIVACY-COOKIE-DISCLOSURE-DRAFT.md` at `e910230` (blob `288d6a0`), including the GA4 / GTM and cookie disclosures.
+- `scripts/patch-privacy-cookies-2026-12.mjs`: approved EN/AR section 15 (`id="cookies"`) and version 1.1 wording for section 14; `PUBLISH = false`; `--check` in `check:portal` keeps it off the live pages until analytics go-live; a test requires the policy and analytics to be switched on together.
+- Analytics still off (`LIVE_HOSTS = []`); waiting for the owner's GA4 settings, Tag Assistant check and GTM publication.
+
 ## 2026-12-13 (night): Cookie banner restyled to the owner's reference, still NOT live
 - Commit `e910230`; protected preview `tracedlife-co4adwwpp` (`dpl_9xZochdEna2BW4Fef5c2SSsdYN3y`). No heading, text with inline Privacy Policy link, three equal outlined buttons, round close button, no bold. Category panel removed: Manage Preferences opens the Privacy Policy cookie section (`#cookies`); footer Cookie Settings reopens the banner. Production unchanged. Tests 643/643; browser checks 57/57.
 

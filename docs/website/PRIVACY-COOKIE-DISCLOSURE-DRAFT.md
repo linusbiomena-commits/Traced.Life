@@ -1,8 +1,10 @@
 # DRAFT: Privacy Policy cookie and analytics section (EN/AR)
 
-Status: PROPOSED wording, 13 Dec 2026. Not published. Requires the owner's approval and the applicable legal and
-privacy (PDPL) review. No legal, DPO or regulatory approval has been given or is implied. Bracketed items must be
-confirmed by the reviewer before publication.
+Status: APPROVED by LinusBio MENA Legal (relayed by the owner, 13 Dec 2026; approval register A21; approved version =
+this file at commit `e910230`, git blob `288d6a0`). It includes the Google Analytics 4 / Google Tag Manager and cookie
+disclosures (15.3 to 15.7). Not yet published: it goes live together with analytics through
+`scripts/patch-privacy-cookies-2026-12.mjs`, which uses this text with the reviewer notes removed and the bracketed
+values as written. The written approval itself is kept by LinusBio MENA.
 
 Placement: a new section "15. Cookies and website analytics" (heading with `id="cookies"`: the banner's Manage Preferences button opens `privacy-policy/#cookies`) in Part A of the Privacy Policy
 (`/sa/en/policies/privacy-policy/` and `/sa/ar/policies/privacy-policy/`), plus one line in section 14 (Changes)

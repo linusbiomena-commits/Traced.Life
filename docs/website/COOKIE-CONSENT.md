@@ -69,11 +69,14 @@ In GTM (GTM-PGWWG4K9):
 ## When to publish the GTM container
 Publish only after all of these:
 1. DONE 13 Dec 2026: the owner approved the banner ("Approve the banner"): wording EN/AR, layout and screenshots of `e910230`.
-2. The legal / privacy reviewer approves the Privacy Policy cookie section (`PRIVACY-COOKIE-DISCLOSURE-DRAFT.md`).
+2. DONE 13 Dec 2026: LinusBio MENA Legal approved the privacy disclosures (relayed by the owner; approval register A21).
+   The approved EN/AR section 15 is prepared in `scripts/patch-privacy-cookies-2026-12.mjs` (held back: `PUBLISH = false`).
 3. The GA4 admin settings above are done, and Tag Assistant preview on the Vercel preview shows the expected behaviour.
 
 Then the owner publishes the container and tells the developer, who in one release (a) adds the production hosts to
-`LIVE_HOSTS` and raises the asset version, (b) publishes the approved Privacy Policy text, (c) deploys, and
+`LIVE_HOSTS` and raises `CONSENT_VERSION_TAG`, (b) sets `PUBLISH = true` and `EFFECTIVE` (EN/AR date) in
+`scripts/patch-privacy-cookies-2026-12.mjs` and runs it (section 15 + version 1.1 in section 14; a test fails if analytics
+and the policy are not switched on together), (c) deploys, and
 (d) verifies on www.tracedmena.life with the network log (reject: no Google request; accept: one `gtm.js` and one GA4
 `collect` with sanitised URLs) and GA4 Realtime (only public pages, no query strings).
 Publishing the container before step (a) is harmless: the production site never loads it until then.

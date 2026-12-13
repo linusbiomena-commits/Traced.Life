@@ -518,3 +518,30 @@ describe('cookie consent and LinusBio MENA analytics (owner, 13 Dec 2026)', () =
     expect(js).not.toMatch(/FormData|querySelectorAll\('input|\.value\b/);
   });
 });
+
+describe('approved Privacy Policy section 15, cookies and analytics (Legal approval relayed 13 Dec 2026)', () => {
+  it('EN/AR text is the approved disclosure, with no reviewer notes, and is held back until analytics go-live', async () => {
+    const mod = await import(path.join(ROOT, 'scripts/patch-privacy-cookies-2026-12.mjs').replace(/\\/g, '/').replace(/^([A-Za-z]):/, 'file:///$1:') + '?test') as { PUBLISH: boolean; EFFECTIVE: unknown; SECTION: Record<'en' | 'ar', string> };
+    const draft = readFileSync(path.join(ROOT, 'docs/website/PRIVACY-COOKIE-DISCLOSURE-DRAFT.md'), 'utf8');
+    for (const lang of ['en', 'ar'] as const) {
+      const html = mod.SECTION[lang];
+      expect(html).toMatch(/^<h2 id="cookies"/);
+      expect(html).not.toMatch(/\[|\]|reviewer|المراجع/);
+      for (const phrase of lang === 'en'
+        ? ['Google Analytics 4, loaded through Google Tag Manager', 'Until you consent, these tools are not loaded at all', 'Kit ID', 'outside the Kingdom of Saudi Arabia', 'Personal Data Protection Law', '"Cookie Settings"', '_ga_WX8FDHWF1B', 'up to 6 months', '2 months']
+        : ['Google Analytics 4', 'Google Tag Manager', 'خارج المملكة العربية السعودية', 'نظام حماية البيانات الشخصية', '_ga_WX8FDHWF1B', 'حتى 6 أشهر', 'شهرين']) expect(html, `${lang}: ${phrase}`).toContain(phrase);
+      // Every numbered paragraph of the approved draft is present.
+      const n = (lang === 'en' ? draft.slice(0, draft.indexOf('## العربية')) : draft.slice(draft.indexOf('## العربية'))).match(/^15\.\d/gm)!.length;
+      expect(html.match(/<p>15\.\d/g)!.length).toBe(n);
+    }
+    if (!mod.PUBLISH) {
+      for (const lang of ['en', 'ar']) expect(readFileSync(path.join(ROOT, 'dist/sa', lang, 'policies/privacy-policy/index.html'), 'utf8')).not.toContain('id="cookies"');
+      // Published only together with analytics: the banner must also still be off.
+      expect(readFileSync(path.join(ROOT, 'dist/traced-consent.js'), 'utf8')).toContain('var LIVE_HOSTS = [];');
+    }
+    // Analytics may only go live with the approved policy published (and the policy only with analytics).
+    expect(mod.PUBLISH).toBe(!readFileSync(path.join(ROOT, 'dist/traced-consent.js'), 'utf8').includes('var LIVE_HOSTS = [];'));
+    execFileSync(process.execPath, [path.join(ROOT, 'scripts/patch-privacy-cookies-2026-12.mjs'), '--check'], { cwd: ROOT });
+  });
+});
+

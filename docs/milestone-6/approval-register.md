@@ -39,6 +39,8 @@ Status values:
 | A17 | Word source of LBM-TRC-CON-001 for exact Arabic text | Open | LBM | Arabic text fidelity |
 | A18 | Retention and disposal arrangements (10 years per Part A §7; report files; backups 35 days; audit checkpoints 400 days, unlocked) | Open | DPO + Legal | Retention rules and locks |
 | A19 | External processor agreements: Resend (US e-mail), Oracle (Riyadh hosting), Vercel (website and proxy), laboratory | Open (Resend privacy review in `docs/security/resend-privacy-review.md`) | Legal + DPO | Processor contracts |
+| A20 | Website cookie consent banner, EN/AR wording and layout (`dist/traced-consent.js` at `e910230`; screenshots `docs/website/consent-screenshots/`) | Approved: owner, 13 Dec 2026 ("Approve the banner") | LBM | Public website consent; not yet live |
+| A21 | Privacy Policy section 15 "Cookies and website analytics" EN/AR: essential cookies, optional Google Analytics 4 via Google Tag Manager, what is never collected, cookies and durations, Google as processor, transfer outside the Kingdom, consent and withdrawal, rights (`docs/website/PRIVACY-COOKIE-DISCLOSURE-DRAFT.md`, git blob `288d6a0`, commit `e910230`) | Approved: Legal, as relayed by the owner on 13 Dec 2026 ("Our legal team has approved the privacy disclosures"); the written approval itself is kept by LinusBio MENA | Legal (+ DPO) | Published only together with analytics go-live (`scripts/patch-privacy-cookies-2026-12.mjs`) |
 
 ## B. Clinical
 
