@@ -12,10 +12,10 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
 const check = process.argv.includes('--check');
-export const CONSENT_VERSION_TAG = '20261214a';
+export const CONSENT_VERSION_TAG = '20261214b';
 const PORTAL_TOP = new Set(['account', 'staff', 'admin', 'lab', 'c', 's', 'k']);
 
-const HEAD = `<!-- traced-consent --><link rel="stylesheet" href="/traced-consent.css?v=${CONSENT_VERSION_TAG}"><script src="/traced-consent.js?v=${CONSENT_VERSION_TAG}" defer></script><!-- /traced-consent -->`;
+const HEAD = `<!-- traced-consent --><meta name="referrer" content="strict-origin"><link rel="stylesheet" href="/traced-consent.css?v=${CONSENT_VERSION_TAG}"><script src="/traced-consent.js?v=${CONSENT_VERSION_TAG}" defer></script><!-- /traced-consent -->`;
 const LABEL = { en: 'Cookie Settings', ar: 'إعدادات ملفات تعريف الارتباط' };
 const FOOTER_OPEN = '<div class="order-3 flex items-center flex-wrap gap-10">';
 const LINK_CLASS = 'body3 tracking-[0.01em] text-[#737375] no-underline hover:underline hover:text-dark-primary underline-offset-2 py-4 transition-colors';

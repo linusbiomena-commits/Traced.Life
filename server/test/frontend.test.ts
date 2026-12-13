@@ -502,6 +502,10 @@ describe('cookie consent and LinusBio MENA analytics (owner, 13 Dec 2026)', () =
     expect(body.indexOf("event: 'gtm.js'")).toBeLessThan(body.indexOf("gtag('consent', 'update'"));
     expect(body.indexOf('gtm.js?id=')).toBeLessThan(body.indexOf("gtag('consent', 'update'"));
     expect(body.indexOf("gtag('consent', 'update'")).toBeLessThan(body.indexOf('event: CONSENT_EVENT'));
+    // Google's tag takes the page address from the browser for its first page_view, so the query string is removed
+    // from the address before Tag Manager loads.
+    expect(body.indexOf('history.replaceState(history.state, \'\', location.pathname + location.hash)')).toBeGreaterThan(-1);
+    expect(body.indexOf('history.replaceState')).toBeLessThan(body.indexOf('gtm.js?id='));
     // No cookieless pings: no Google tag command or url_passthrough/redaction that would send while denied.
     expect(js).not.toMatch(/gtag\('config'|gtag\('event'|gtag\('js'/);
     // Privacy Policy link and Manage Preferences open the official policy page in a new tab.
@@ -523,7 +527,10 @@ describe('cookie consent and LinusBio MENA analytics (owner, 13 Dec 2026)', () =
 
   it('page URLs and referrers are sanitised; no form fields or personal data are pushed', () => {
     expect(js).toContain('function sanitizedLocation() { return location.origin + location.pathname; }');
-    expect(js).not.toMatch(/location\.(search|hash|href)/);
+    // The only use of location.search / location.hash is the line that REMOVES the query string before Google loads.
+    const stripLine = "if (location.search) { try { history.replaceState(history.state, '', location.pathname + location.hash); } catch (e) { return; } }";
+    expect(js.split(stripLine).length - 1).toBe(1);
+    expect(js.replace(stripLine, '')).not.toMatch(/location\.(search|hash|href)/);
     expect(js).not.toMatch(/FormData|querySelectorAll\('input|\.value\b/);
   });
 });

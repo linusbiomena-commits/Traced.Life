@@ -199,6 +199,30 @@ for (const [name, vp, mobile] of [['en-mobile', MOBILE, true], ['ar-mobile', MOB
   await ctx.close();
 }
 
+// 9. The GA4 request itself. The published container is still empty, so the GTM tag "GA4 – TRACED MENA" is simulated:
+//    on mena_analytics_consent_granted it loads the Google tag G-WX8FDHWF1B, as the GTM Google tag does. Every request
+//    to Google Analytics is captured and ABORTED here, so nothing reaches the GA4 property.
+{
+  const { ctx, page, external } = await fresh();
+  const hits = [];
+  await ctx.route(/google-analytics\.com\/g\/collect|google\.com\/ccm\/collect|\/g\/collect/, (r) => { hits.push(r.request().url() + (r.request().postData() ? '\n' + r.request().postData() : '')); r.abort(); });
+  await page.goto(`${BASE}/sa/en/pages/faqs/`); await settle(page, 400);
+  await page.goto(`${BASE}/sa/en/pages/science/?utm_source=test&email=synthetic%40example.invalid#top`); await settle(page, 800);
+  await page.locator('#traced-consent [data-tc="accept"]').click(); await settle(page, 2500);
+  ok('GA4: query string removed from the address before Google loads, #fragment kept', await page.evaluate(() => location.search === '' && location.hash === '#top'));
+  await page.evaluate(() => { const s = document.createElement('script'); s.async = true; s.src = 'https://www.googletagmanager.com/gtag/js?id=G-WX8FDHWF1B'; document.head.appendChild(s); });
+  await settle(page, 8000);
+  const pv = hits.filter((h) => /en=page_view/.test(h));
+  const q = pv.length ? new URL(pv[0].split('\n')[0]).searchParams : new URLSearchParams();
+  ok('GA4: a page_view was produced (simulated tag)', pv.length >= 1, String(hits.length));
+  ok('GA4: consent in the request: gcs=G101 (analytics granted, ads denied)', q.get('gcs') === 'G101', q.get('gcs'));
+  ok('GA4: gcd = all four denied by default, only analytics updated to granted', /^13q3r3q3q5/.test(q.get('gcd') || ''), q.get('gcd'));
+  ok('GA4: non-personalised (npa=1)', q.get('npa') === '1');
+  ok('GA4: page address sent without parameters', q.get('dl') === `${origin.replace(/:\d+$/, '')}/sa/en/pages/science/` || q.get('dl') === `${origin}/sa/en/pages/science/`, q.get('dl'));
+  ok('GA4: referrer is the site origin only', !q.get('dr') || /^https?:\/\/[^/]+\/?$/.test(q.get('dr')), q.get('dr'));
+  ok('GA4: no synthetic personal value or campaign tag in any Google request', !hits.concat(external).some((u) => /example\.invalid|synthetic|utm_source|email/.test(u)));
+  await ctx.close();
+}
 await browser.close();
 console.log(results.join('\n'));
 console.log(failures.length ? `\n${failures.length} check(s) FAILED` : `\nAll ${results.length} checks passed.`);

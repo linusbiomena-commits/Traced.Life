@@ -102,6 +102,10 @@
     // -> consent update -> the event that fires the GA4 tag. GTM is still only requested after the visitor's choice.
     if (!gtmLoaded) {
       gtmLoaded = true;
+      // Google's tag reads the page address itself for its first page_view (it does not use page_location for it),
+      // so remove any query string (campaign tags, e-mail links) from the address before Google loads. The #fragment
+      // is kept (Google never sends it; the product page uses it).
+      if (location.search) { try { history.replaceState(history.state, '', location.pathname + location.hash); } catch (e) { return; } }
       window.dataLayer.push({ 'gtm.start': Date.now(), event: 'gtm.js' });
       var s = document.createElement('script');
       s.async = true;
