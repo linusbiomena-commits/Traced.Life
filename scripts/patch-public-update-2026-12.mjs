@@ -3,12 +3,13 @@
 //      wording; the English counterpart gets a DRAFT translation for review. Legal documents (Terms of Service) are
 //      not edited piecemeal: they are replaced only by the owner's approved document.
 //   2. Social links: Instagram, TikTok, Facebook and X with the owner's exact URLs. LinkedIn was removed on 1 Dec and
-//      restored on 5 Dec 2026 (owner) pointing to the LinusBio (US) company page, the site's original LinkedIn link.
+//      restored on 5 Dec 2026 (owner) pointing to the LinusBio (US) company page; since 13 Dec 2026 the LinusBio MENA page.
 // Idempotent.   node scripts/patch-public-update-2026-12.mjs [--check]
 import { readdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { packagesSection } from './packages-content.mjs';
+import { SOCIAL } from './social-links.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const check = process.argv.includes('--check');
@@ -23,16 +24,11 @@ const REG = [
 ];
 const LEGAL_DOCS = /policies[\\/](terms-of-service|privacy-policy|refund-policy)/;
 
-const SOCIAL = {
-  instagram: 'https://www.instagram.com/tracedmena.life?jplx=anJ5aWY0eXJwdTd0',
-  tiktok: 'https://www.tiktok.com/@tracedmena.life?is_from_webapp=1&sender_device=pc',
-  facebook: 'https://www.facebook.com/share/1A8BwT27Md/?mibextid=wwXIfr',
-  x: 'https://x.com/tracedmenalife?s=11',
-  linkedin: 'https://www.linkedin.com/company/linusbio/',
-};
+// Social URLs live in scripts/social-links.mjs (13 Dec 2026).
+
 const LABEL = {
-  ar: { instagram: 'قم بزيارة صفحتنا على إنستغرام', tiktok: 'قم بزيارة صفحتنا على تيك توك', facebook: 'قم بزيارة صفحتنا على فيسبوك', x: 'قم بزيارة صفحتنا على منصة X', linkedin: 'قم بزيارة صفحة LinusBio على LinkedIn' },
-  en: { instagram: 'Visit our Instagram page', tiktok: 'Visit our TikTok page', facebook: 'Visit our Facebook page', x: 'Visit our X page', linkedin: 'Visit LinusBio on LinkedIn' },
+  ar: { instagram: 'قم بزيارة صفحتنا على إنستغرام', tiktok: 'قم بزيارة صفحتنا على تيك توك', facebook: 'قم بزيارة صفحتنا على فيسبوك', x: 'قم بزيارة صفحتنا على منصة X', linkedin: 'قم بزيارة صفحة LinusBio MENA على LinkedIn' },
+  en: { instagram: 'Visit our Instagram page', tiktok: 'Visit our TikTok page', facebook: 'Visit our Facebook page', x: 'Visit our X page', linkedin: 'Visit LinusBio MENA on LinkedIn' },
 };
 const ICON_CLASS = 'size-24 text-dark-primary-70 group-hover:text-dark-primary transition-colors ease-in-out duration-250';
 const PATHS = {

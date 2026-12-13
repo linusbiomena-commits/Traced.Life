@@ -206,7 +206,9 @@ describe('public website navigation', () => {
         expect(html, rel).toContain('href="https://karamavs.com/"');
         expect(html, rel).toContain('675 US-1, North Brunswick Township, NJ 08902</a>');
       }
-      if (html.includes('<!-- traced-social-2026-12 -->')) expect(html.split('href="https://www.linkedin.com/company/linusbio/"').length - 1, rel).toBe(1);
+      // LinkedIn: LinusBio MENA company page (owner, 13 Dec 2026), never the LinusBio US page.
+      if (html.includes('<!-- traced-social-2026-12 -->')) expect(html.split('href="https://www.linkedin.com/company/linusbio-mena/"').length - 1, rel).toBe(1);
+      expect(html, rel).not.toContain('linkedin.com/company/linusbio/"');
     }
     expect(readFileSync(path.join(ROOT, 'dist/traced-enquiry.js'), 'utf8')).toContain("var TO = 'info@tracedmena.life';");
     // Owner, 6 Dec 2026: the home and Store pages and the Terms refer to partners, not Wareed.
@@ -411,5 +413,34 @@ describe('no US store or tracking traces (LinusBio US, 13 Dec 2026)', () => {
       for (const re of US) if (re.test(s)) hits.push(`${f}: ${re}`);
     }
     expect(hits).toEqual([]);
+  });
+});
+
+describe('site identity in search results; no public prices (owner, 13 Dec 2026)', () => {
+  const pub = (lang: string) => files(path.join(ROOT, 'dist', 'sa', lang), '.html')
+    .filter((f) => !/[\\/](account|staff|admin|lab|c|s|k)[\\/]/.test(path.relative(path.join(ROOT, 'dist', 'sa', lang), f)));
+  it('every page links the Traced mark as square PNG/ICO icons (multiples of 48 px) that exist', () => {
+    for (const f of ['favicon.ico', 'favicon-48.png', 'favicon-96.png', 'favicon-192.png']) expect(statSync(path.join(ROOT, 'dist', f)).size).toBeGreaterThan(500);
+    for (const f of [path.join(ROOT, 'dist', 'index.html'), ...pub('ar'), ...pub('en'), path.join(ROOT, 'dist/sa/en/account/sign-in/index.html')]) {
+      const html = readFileSync(f, 'utf8');
+      expect(html, f).toContain('<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png">');
+      expect(html, f).toContain('<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">');
+    }
+  });
+  it('the root page names the site TRACED MENA (WebSite structured data)', () => {
+    const m = readFileSync(path.join(ROOT, 'dist', 'index.html'), 'utf8').match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+    expect(m).not.toBeNull();
+    const d = JSON.parse(m![1]!);
+    expect(d['@type']).toBe('WebSite');
+    expect(d.name).toBe('TRACED MENA');
+    expect(d.url).toBe('https://www.tracedmena.life/');
+  });
+  it('package prices stay hidden until the owner approves Saudi prices (no SAR, riyal or dollar amounts)', () => {
+    for (const lang of ['ar', 'en']) {
+      const html = readFileSync(path.join(ROOT, 'dist', 'sa', lang, 'products', 'test', 'index.html'), 'utf8');
+      const visible = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ');
+      expect(visible, lang).not.toMatch(/\d[\d,.]*\s*(?:SAR|ر\.س|ريال)|(?:SAR|ر\.س)\s*\d|\$\s?\d/);
+      expect(html, lang).not.toMatch(/"priceCurrency"|"price"\s*:/);
+    }
   });
 });

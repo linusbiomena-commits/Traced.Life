@@ -12,6 +12,7 @@
 import { readdirSync, readFileSync, writeFileSync, existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SOCIAL_PROFILES } from './social-links.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
@@ -23,15 +24,11 @@ const LANGS = ['ar', 'en'];
 const HREFLANG = { ar: 'ar-SA', en: 'en-SA' };
 const SITE_NAME = { ar: 'Traced السعودية', en: 'Traced Saudi Arabia' };
 const OG_LOCALE = { ar: 'ar_SA', en: 'en_SA' };
+export const ICON_LINKS = [`<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">`, `<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png">`, `<link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png">`, `<link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png">`];
 const PORTAL_TOP = new Set(['account', 'staff', 'admin', 'lab', 'c', 's', 'k']);
 // Owner to confirm the Saudi retail price (SAR, VAT included). null = no Offer in structured data yet.
 export const PRICE_SAR = null;
-const SOCIAL = [
-  'https://www.instagram.com/tracedmena.life',
-  'https://www.tiktok.com/@tracedmena.life',
-  'https://x.com/tracedmenalife',
-  'https://www.facebook.com/share/1A8BwT27Md/',
-];
+const SOCIAL = SOCIAL_PROFILES; // scripts/social-links.mjs
 const ORG_ID = `${ORIGIN}/#organization`;
 const SITE_ID = `${ORIGIN}/#website`;
 
@@ -142,6 +139,8 @@ function patchPage(html, lang, rel) {
     `<link rel="alternate" hreflang="${HREFLANG.ar}" href="${url('ar', rel)}">`,
     `<link rel="alternate" hreflang="${HREFLANG.en}" href="${url('en', rel)}">`,
     `<link rel="alternate" hreflang="x-default" href="${ORIGIN}/">`,
+    // Traced mark as a crawlable square icon (Google results show it in a circle; sizes are multiples of 48 px).
+    ...ICON_LINKS,
   ];
   if (!pagesBy[other].has(rel)) throw new Error(`no ${other} equivalent for /${COUNTRY}/${lang}/${rel}`);
   html = html.replace(/<head>\n?/, (m) => `${m}<!-- traced-seo -->\n${tags.join('\n')}\n<!-- /traced-seo -->\n`);
