@@ -1,5 +1,13 @@
 # TRACED: Changelog
 
+## 2026-12-13 (later): Site icon for Google, LinusBio MENA LinkedIn, analytics and Search Console plans (LIVE)
+- **Live:** website `tracedlife-n2iny7qmu` (`dpl_5ywVLcwYim3KZyh9WorjEkjkyJ3s`) from `1feb62e`. Website only; API `52b807e`, database and portals unchanged.
+- **Site icon:** the Traced mark as `/favicon.ico` (16/32/48) and `/favicon-48|96|192|512.png`, linked on every public, portal and root page (Google search results show a crawlable square icon in a circle; `/favicon.ico` used to 404). Root page declares the site name "TRACED MENA" (WebSite structured data). Google updates the icon after recrawling `/`.
+- **Social:** `scripts/social-links.mjs` is the only place to change social URLs (footer icons and structured data). LinkedIn → LinusBio MENA company page; Facebook stays the current share link until the page URL is provided.
+- **Prices:** package prices stay hidden; a test now fails on any SAR / riyal / dollar amount or structured-data price on the Store page.
+- **Docs:** `docs/website/INDEPENDENT-ANALYTICS-PREP.md` (GA4, GTM, Ads, EN/AR consent, privacy-friendly analytics; not active), `docs/website/SEARCH-CONSOLE.md` (DNS verification, sitemap, priority URLs for indexing).
+- **Checks:** `npm test` 637/637, typecheck clean, `check:portal` pass; live 57/57 sitemap pages clean, icons 200, portals noindex, API health ok.
+
 ## 2026-12-13: Website independence from traced.life: SEO metadata, US store remnants, separation audit (LIVE, owner approved)
 - **Live:** website `tracedlife-9ok4oy8xm` (`dpl_DSn9PVWRsPnpKCdxgFWkVgATbkd5`) from `8e9c830`; earlier today `tracedlife-6mors4771` (`dpl_GZ67UaCWhJGGjz2PwMYfPF5Gyqhn`, `8d5ceec`), `tracedlife-no70symew` (`704c18f`), `tracedlife-j13i7ss9r` (`0963e6b`). Website only: API `traced-api:52b807e`, database `traced` and all portals unchanged.
 - **Account separation notice** (`37d6238`): portal footer "Traced Saudi Arabia is operated by LinusBio MENA. Accounts are separate from traced.life (United States)." and a sign-up notice, EN/AR.
