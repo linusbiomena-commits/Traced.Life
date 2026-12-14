@@ -1,5 +1,11 @@
 # TRACED: Changelog
 
+## 2026-12-14: Google Ads account created (no campaign, no billing); Business Profile eligibility reviewed; Clarity excluded
+- Google Ads 758-007-3615 "TRACED MENA" (info@tracedmena.life; Saudi Arabia, GMT+3, SAR). "Set up an account only"; GA4 import switched off and skipped; stopped at the required payments profile. 0 campaigns, SAR 0.
+- Google Business Profile: no existing profile; not created (no eligible staffed customer-facing location on record; Wareed branches are partners).
+- Findings: 2-Step Verification off on info@tracedmena.life; SFDA prior advertising approval may apply if the kit is a medical device/IVD (classification not established); contact page US remnants (ET hours, US SMS number).
+- Microsoft Clarity excluded by management decision. Docs: `docs/website/GOOGLE-ADS-SETUP.md`, `docs/website/GOOGLE-BUSINESS-PROFILE.md`.
+
 ## 2026-12-14 (after go-live): Search Console linked to GA4
 - GA4 "Traced MENA" ↔ Search Console `tracedmena.life` (Domain), web stream 16539139888 / G-WX8FDHWF1B; first link (none existed). Search Console association confirmed.
 - Search Console report collection "Published to all"; Queries and Google organic search traffic reports open with data.
