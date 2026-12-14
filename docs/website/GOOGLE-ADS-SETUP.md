@@ -4,6 +4,10 @@ Status: account CREATED, setup INCOMPLETE at the billing step (by design). No ca
 Owner instruction: "Independent Google Ads and Google Business Profile Setup" (14 Dec 2026). No paid advertising without
 separate approval.
 
+> Update 14 Dec 2026: management chose a full MENA advertising strategy (supersedes Saudi-only). Targeting rules,
+> market assessment and blocked countries: `MENA-ADVERTISING-STRATEGY.md`. Billing and advertiser verification stay
+> pending until management supplies company documents. Account security: 2-Step Verification is now ON (see below).
+
 ## Account
 
 | Item | Value |
@@ -40,8 +44,8 @@ To finish (owner, when advertising is approved), in Google Ads 758-007-3615:
 
 ## Security finding
 
-info@tracedmena.life has **2-Step Verification OFF** and no recovery phone or recovery email (Google Account → Security,
-14 Dec 2026). This one account is the sole owner of GA4, GTM, Search Console and Google Ads. Recommended (owner, needs
+Resolved 14 Dec 2026 ~10:28: the owner turned on 2-Step Verification (phone 055 141 5599 + Google prompt) and added a
+verified recovery email. Still open: recovery phone, backup codes. Earlier the same day it was OFF with no recovery options. This one account is the sole owner of GA4, GTM, Search Console and Google Ads. Recommended (owner, needs
 the owner's phone): turn on 2-Step Verification, add recovery phone and email, add a second admin to each product.
 
 ## Healthcare advertising findings (to be confirmed by Legal / Regulatory)
