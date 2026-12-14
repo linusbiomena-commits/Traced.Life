@@ -1,6 +1,6 @@
 # TRACED MENA website: digital infrastructure and SEO requirements register
 
-Last updated: 13 Dec 2026 (owner decisions of 13 Dec 2026). Scope: the public website www.tracedmena.life and its
+Last updated: 14 Dec 2026 (footer operator statement live; earlier owner decisions of 13 Dec 2026).
 search / social / analytics setup. ERP and portal launch items are tracked in `docs/deploy/production-release-readiness.md`
 and `docs/HANDOVER.md`, not here.
 
@@ -40,7 +40,7 @@ input that does not block the website.
 | Instagram, TikTok, X | Own TRACED MENA accounts, unchanged. All social URLs live in `scripts/social-links.mjs`. |
 | US customer reviews | Kept on the product page (owner, 13 Dec 2026) as a static copy: no Okendo account, script or request. A note above the reviews (EN/AR) says they were written by Traced customers in the United States on traced.life and are not reviews from customers in Saudi Arabia; each review keeps its US flag. Test-guarded. |
 | Package prices hidden | Owner decision 7 Dec 2026; still in force. |
-| Footer operator statement | Owner, 14 Dec 2026: footer credit (EN/AR) says LinusBio MENA sells and operates Traced in Saudi Arabia and LinusBio, Inc. (New Jersey, USA) develops it; traced.life link (new tab) for US customers; US lab address and map link removed from the footer. |
+| Footer operator statement | Owner, 14 Dec 2026: footer credit (EN/AR) says LinusBio MENA sells and operates Traced in Saudi Arabia and LinusBio, Inc. (New Jersey, USA) develops it; traced.life link (new tab) for US customers; US lab address and map link removed from the footer. LIVE `dpl_HJ9XLcyA6FL6DJpDUWFJLVxf3xFr` (`ad80081`); screenshots `footer-screenshots/`. |
 
 ## Always keep
 - Authorised US laboratory references in page content (e.g. FAQs: LinusBio, North Brunswick NJ lab). The footer credit no longer carries the US address (owner, 14 Dec 2026): it states that LinusBio MENA sells and operates Traced in Saudi Arabia, that LinusBio, Inc. (New Jersey, USA) develops it, and links traced.life for US customers (the only allowed traced.life link, `data-traced-us-site`).
