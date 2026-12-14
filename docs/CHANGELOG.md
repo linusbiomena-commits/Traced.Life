@@ -1,5 +1,12 @@
 # TRACED: Changelog
 
+## 2026-12-14: Data Studio dashboard completed: 9 pages, GA4 + Search Console (dashboard only)
+- Report `bd514969-2c41-4f1c-9b9d-6fb821dede6a` (private, owner info@tracedmena.life, link Restricted). Pages in order: Executive Summary; Full MENA Performance Overview; GCC; North Africa; Middle East; Organic Search and SEO Performance; Website Content and Language Performance; Non-MENA Traffic Monitoring; Advertising Performance — Not Active.
+- Executive Summary: separate labelled GA4 and Search Console sections (never added), MENA vs Non-MENA, advertising status text. Regional pages: fixed page filters on GA4 Country lists. Content page: EN /sa/en/, AR /sa/ar/, Other by real URL path; Search Console landing pages by Page language.
+- Fixes: North Africa / Middle East Google Maps "can't get latitude-longitude" warnings (empty region) replaced by Geo charts; unused filter removed. Theme #201F1A / #413F32 / #C7D2AC, sage header bands on every page.
+- All 9 pages checked in view mode; screenshots `docs/website/dashboard-screenshots/01-…09-…` (old 01-04 replaced). Spec `docs/website/DASHBOARD.md` rewritten.
+- No change to the website, GA4, GTM, Search Console, Google Ads, consent or Privacy Policy. No advertising, no spend, no sharing.
+
 ## 2026-12-14: Footer: operator statement replaces the US test-platform credit and lab address (EN/AR, website only)
 - Owner's request (explicitly authorised website change). In the footer credit of every public page (`scripts/attribution.mjs`), "Test platform, developed & analyzed by LinusBio" and "Lab: 675 US-1, North Brunswick Township, NJ 08902" (with its Google Maps link) are replaced by the owner's exact text: "Traced in Saudi Arabia is sold and operated by LinusBio MENA, the authorized operator of Traced in the Kingdom of Saudi Arabia." / "Traced is developed by LinusBio, Inc., New Jersey, USA. Customers in the United States can visit traced.life." and the owner's Arabic equivalent. traced.life links to https://traced.life/ in a new tab (`rel="noopener noreferrer"`); portal footers show the same text without links (strict CSP).
 - That link is the only link to the US site: it carries `data-traced-us-site`, which `scripts/patch-seo-2026-12.mjs` leaves in place (every other traced.life link is still mapped to the local page or removed) and the SEO test allows. Credit lines are capped at 30rem so the longer text wraps before the centred LinusBio MENA logo (≥ 1280 px). "LinusBio, Inc." is isolated with `<bdi>` in Arabic.
