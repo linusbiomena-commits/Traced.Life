@@ -1,5 +1,13 @@
 # TRACED: Changelog
 
+## 2026-12-14 (go-live): Cookie consent + LinusBio MENA GA4 live; Privacy Policy v1.1 published
+- Legal confirmed (via the owner) the final values as written: 2-month retention, Google service provider designation, transfer basis.
+- GTM-PGWWG4K9 version 2 published: consent template tag (Consent Initialization), GA4 – TRACED MENA (G-WX8FDHWF1B) on `mena_analytics_consent_granted` with analytics_storage required, once per page, page_location/referrer/title from data layer, allow_google_signals and allow_ad_personalization_signals false. Consent overview enabled. GTM-WMTHWXZ9 is the GA4 stream's own Google tag ID, not loaded by the site.
+- Website: `LIVE_HOSTS` = www.tracedmena.life, tracedmena.life; consent assets `20261214c`; Privacy Policy section 15 (EN/AR) effective 14 December 2026, section 14 version 1.1. `publish-privacy-notice --check` now compares the notice without the approved section 15.
+- Tag Assistant: default denied x4, update analytics only; GA4 hit gcs=G101, gcd=13q3r3q3q5l1, npa=1, no query in dl, origin-only dr. Screenshots `docs/website/consent-screenshots/8-*, 9-*, live-*`.
+- Live: new `scripts/verify-consent-live.cjs` 39/39 on www.tracedmena.life; GA4 Realtime receives the live page view. Note: on later pages of a session GA4 sends its hit ~5 s after load (batching).
+- Commit `78a6d2d`; production `tracedlife-r5humn36h` (`dpl_EpxdTqqJwddhhLDve22tUCvXXZ1k`). npm test 644/644, check:portal clean. No advertising integrations.
+
 ## 2026-12-14 (later): GA4 request checked; query strings removed before Google loads; GTM consent template (preview only)
 - Actual GA4 request (simulated GTM tag, aborted): gcs=G101, gcd=13q3r3q3q5 (default denied x4, only analytics updated to granted), npa=1. Consent enforced; Tag Assistant "Consent not configured" is a reporting limitation of late-loaded GTM (its consent record only fills from container-set or in-sequence consent).
 - Fixed a real leak path: Google's tag uses the browser address for its first page_view and ignores page_location. The query string is now removed from the address before GTM loads (fragment kept); public pages send origin-only referrers (meta referrer strict-origin).

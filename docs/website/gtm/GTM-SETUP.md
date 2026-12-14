@@ -83,3 +83,9 @@ GA4 property "Traced MENA" (a420312036 / p569433739, stream 16539139888), checke
 - Ads personalization: allowed in 0 of 307 regions.
 - Data retention: event 2 months, user 2 months, reset on new activity OFF.
 - Google Ads links: none.
+
+## Published 2026-12-14
+- Tag Assistant on the preview (GTM Preview of version 2): consent default denied x4, update analytics only, both tags fired once, GA4 hit gcs=G101 / npa=1 / no query.
+- Version 2 "TRACED MENA consent + GA4 v1" PUBLISHED by info@tracedmena.life (version 1 = empty container, kept for rollback).
+- Live gtm.js reports version 2 and contains only GTM-PGWWG4K9, G-WX8FDHWF1B and the consent template.
+- Website go-live in the same release window: `dpl_EpxdTqqJwddhhLDve22tUCvXXZ1k` (`78a6d2d`).

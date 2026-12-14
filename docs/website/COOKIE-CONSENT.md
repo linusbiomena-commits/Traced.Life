@@ -1,6 +1,10 @@
 # TRACED MENA: cookie consent and LinusBio MENA analytics (implementation record)
 
-Status (13 Dec 2026): built and verified; NOT live on www.tracedmena.life.
+Status (14 Dec 2026): LIVE on www.tracedmena.life (`dpl_EpxdTqqJwddhhLDve22tUCvXXZ1k`, commit `78a6d2d`), GTM-PGWWG4K9 version 2 published,
+Privacy Policy v1.1 section 15 published (effective 14 December 2026). Live check: `node scripts/verify-consent-live.cjs https://www.tracedmena.life` (39 checks,
+sends real GA4 page views). Rollback: redeploy `tracedlife-k0krt6p9m` and publish GTM version 1. History below.
+
+Earlier status (13 Dec 2026): built and verified; NOT live on www.tracedmena.life.
 The code is in the repository and runs on local and Vercel preview hosts for testing. On the production hostnames it
 does nothing (no banner, no footer link, no Google request) until `LIVE_HOSTS` in `dist/traced-consent.js` is set
 after the owner's approvals. This also protects against another session deploying the website before approval.
