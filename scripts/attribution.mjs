@@ -1,26 +1,27 @@
-// Owner, 7 Dec 2026: the US address is the LinusBio US laboratory, labelled "Lab" / "المختبر" (was "Office").
-// Owner, 6 Dec 2026: copyright, site credit (karama.tech) and the test platform credit (LinusBio, linusbio.com, with its
-// New Jersey address linking to the owner-supplied Google Maps location). Lines are HTML.
-const MAP_URL = 'https://www.google.com/maps/place/675+1st+Ave,+North+Brunswick+Township,+NJ+08902,+USA/@40.4678513,-74.4485796,17z/data=!3m1!4b1!4m6!3m5!1s0x89c3c7ed5ac3b8bd:0xbe8d8641b330ed21!8m2!3d40.4678472!4d-74.4459993!16s%2Fg%2F11w8kqllr2';
-const ext = (href, text) => `<a href="${href.replace(/&/g, '&amp;')}" target="_blank" rel="noopener noreferrer" dir="ltr" class="underline underline-offset-2 hover:text-dark-primary">${text}</a>`;
-const ADDRESS = '675 US-1, North Brunswick Township, NJ 08902';
+// Owner, 14 Dec 2026: the US test-platform credit and the New Jersey laboratory address (with its Google Maps link)
+// are replaced by the operator statement below (owner's exact EN/AR wording). traced.life is the only link to the US
+// site on the public pages: it carries data-traced-us-site, which scripts/patch-seo-2026-12.mjs leaves in place and
+// server/test/frontend.test.ts allows (any other traced.life link is still mapped or removed).
+// Owner, 6 Dec 2026: copyright, site credit (karama.tech) and incubator credit (karamavs.com). Lines are HTML.
+const ext = (href, text, attrs = '') => `<a href="${href.replace(/&/g, '&amp;')}" target="_blank" rel="noopener noreferrer"${attrs} dir="ltr" class="underline underline-offset-2 hover:text-dark-primary">${text}</a>`;
+export const US_SITE_LINK = ext('https://traced.life/', 'traced.life', ' data-traced-us-site');
 export const ATTRIBUTION = {
   en: [
     '© 2026 LinusBio MENA. All rights reserved.',
     `Site by ${ext('https://www.karama.tech/', 'KaRama IT')}`,
     `Incubated by ${ext('https://karamavs.com/', 'KaRama VS')}`,
-    `Test platform, developed &amp; analyzed by ${ext('https://linusbio.com/', 'LinusBio')}`,
-    `Lab: ${ext(MAP_URL, ADDRESS)}`,
+    'Traced in Saudi Arabia is sold and operated by LinusBio MENA, the authorized operator of Traced in the Kingdom of Saudi Arabia.',
+    `Traced is developed by LinusBio, Inc., New Jersey, USA. Customers in the United States can visit ${US_SITE_LINK}.`,
   ],
   ar: [
     '© 2026 لينوس بيو مينا. جميع الحقوق محفوظة.',
     `تصميم الموقع وتطويره: ${ext('https://www.karama.tech/', 'KaRama IT')}`,
     `حاضنة المشروع: ${ext('https://karamavs.com/', 'KaRama VS')}`,
-    `منصة الفحص من تطوير وتحليل ${ext('https://linusbio.com/', 'LinusBio')}`,
-    `المختبر: ${ext(MAP_URL, ADDRESS)}`,
+    'يتم بيع وتشغيل Traced في المملكة العربية السعودية بواسطة لينوس بيو مينا (LinusBio MENA)، المشغّل المعتمد لـ Traced في المملكة العربية السعودية.',
+    `تم تطوير Traced بواسطة شركة <bdi>LinusBio, Inc.</bdi> في ولاية نيوجيرسي، الولايات المتحدة الأمريكية. ويمكن للعملاء في الولايات المتحدة زيارة الموقع الإلكتروني ${US_SITE_LINK}.`,
   ],
 };
 // Portal pages (account, staff, admin, lab) carry no external addresses (strict CSP / no third-party test), so they
 // show the same credit as plain text.
 export const ATTRIBUTION_PLAIN = Object.fromEntries(Object.entries(ATTRIBUTION).map(([lang, lines]) => [lang,
-  lines.map((l) => l.replace(/<a\b[^>]*>([^<]*)<\/a>/g, '$1'))]));
+  lines.map((l) => l.replace(/<a\b[^>]*>([^<]*)<\/a>/g, '$1').replace(/<\/?bdi>/g, ''))]));

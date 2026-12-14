@@ -1,5 +1,11 @@
 # TRACED: Changelog
 
+## 2026-12-14: Footer: operator statement replaces the US test-platform credit and lab address (EN/AR, website only)
+- Owner's request (explicitly authorised website change). In the footer credit of every public page (`scripts/attribution.mjs`), "Test platform, developed & analyzed by LinusBio" and "Lab: 675 US-1, North Brunswick Township, NJ 08902" (with its Google Maps link) are replaced by the owner's exact text: "Traced in Saudi Arabia is sold and operated by LinusBio MENA, the authorized operator of Traced in the Kingdom of Saudi Arabia." / "Traced is developed by LinusBio, Inc., New Jersey, USA. Customers in the United States can visit traced.life." and the owner's Arabic equivalent. traced.life links to https://traced.life/ in a new tab (`rel="noopener noreferrer"`); portal footers show the same text without links (strict CSP).
+- That link is the only link to the US site: it carries `data-traced-us-site`, which `scripts/patch-seo-2026-12.mjs` leaves in place (every other traced.life link is still mapped to the local page or removed) and the SEO test allows. Credit lines are capped at 30rem so the longer text wraps before the centred LinusBio MENA logo (≥ 1280 px). "LinusBio, Inc." is isolated with `<bdi>` in Arabic.
+- Unchanged: the rest of the footer (copyright, KaRama IT / KaRama VS credits, contact details, social links, Terms, Privacy Policy, Cookie Settings), US laboratory references elsewhere on the site (e.g. FAQs), GA4 / GTM / consent / Privacy Policy, no new scripts.
+- Tests: `server/test/frontend.test.ts` (owner wording EN/AR in the footer credit, exactly one traced.life link opening in a new tab, no US address or map link in the credit block; SEO test allows only that link). `check:portal`, frontend 39/39, typecheck.
+
 ## 2026-12-14: 2SV on, US contact audit, full MENA advertising strategy, dashboard started
 - info@tracedmena.life: 2-Step Verification ON (owner), recovery email added.
 - US contact audit (EN/AR): ET hours, US SMS STOP/HELP number, wrong lab entity in FAQ/Report, footer lab address, DPO phone, US press-release price. Proposals in `docs/website/US-CONTACT-AUDIT.md`; nothing changed on the site.

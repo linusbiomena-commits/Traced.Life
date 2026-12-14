@@ -164,6 +164,7 @@ function patchPage(html, lang, rel) {
   html = html.replace(/<\/head>/, `${ld}\n</head>`);
   // 4. body links to traced.life
   html = html.replace(/<a\b([^>]*?)\bhref="(https?:\/\/(?:www\.)?traced\.life[^"]*)"([^>]*)>([\s\S]*?)<\/a>/gi, (m, a, href, b, text) => {
+    if (/\sdata-traced-us-site(?=[\s>])/.test(b)) return m; // owner-approved footer link to the US site (14 Dec 2026)
     const to = mapTracedLife(href.replace(/&amp;/g, '&'), lang);
     if (/traced\.life/i.test(text.replace(/<[^>]*>/g, ''))) return text; // quoted press text naming the US site: no link
     if (to) return `<a${a}href="${to.slice(ORIGIN.length)}"${b.replace(/\s*target="_blank"/, '').replace(/\s*rel="[^"]*"/, '')}>${text}</a>`;

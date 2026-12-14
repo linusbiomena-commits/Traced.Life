@@ -40,9 +40,10 @@ input that does not block the website.
 | Instagram, TikTok, X | Own TRACED MENA accounts, unchanged. All social URLs live in `scripts/social-links.mjs`. |
 | US customer reviews | Kept on the product page (owner, 13 Dec 2026) as a static copy: no Okendo account, script or request. A note above the reviews (EN/AR) says they were written by Traced customers in the United States on traced.life and are not reviews from customers in Saudi Arabia; each review keeps its US flag. Test-guarded. |
 | Package prices hidden | Owner decision 7 Dec 2026; still in force. |
+| Footer operator statement | Owner, 14 Dec 2026: footer credit (EN/AR) says LinusBio MENA sells and operates Traced in Saudi Arabia and LinusBio, Inc. (New Jersey, USA) develops it; traced.life link (new tab) for US customers; US lab address and map link removed from the footer. |
 
 ## Always keep
-- Authorised US laboratory references (LinusBio, North Brunswick NJ lab address) and the legal attribution in the footer.
+- Authorised US laboratory references in page content (e.g. FAQs: LinusBio, North Brunswick NJ lab). The footer credit no longer carries the US address (owner, 14 Dec 2026): it states that LinusBio MENA sells and operates Traced in Saudi Arabia, that LinusBio, Inc. (New Jersey, USA) develops it, and links traced.life for US customers (the only allowed traced.life link, `data-traced-us-site`).
 - Approved scientific and government references in articles.
 - No customer, patient, Kit ID, registration, report or portal data is ever sent to a marketing or analytics platform.
 - After editing any public page: run `node scripts/patch-public-update-2026-12.mjs`, `node scripts/patch-seo-2026-12.mjs`,

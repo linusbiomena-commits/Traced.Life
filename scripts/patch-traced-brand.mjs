@@ -83,7 +83,8 @@ async function* htmlFiles(dir) {
 
 export function patchPage(html, arabic) {
   let out = html.replace(LOGO_SVG, (_m, cls) => logoImg(cls.includes('md:w-168'))).replace(LOGO_IMG, (_m, lazy) => logoImg(Boolean(lazy)));
-  const lines = ATTRIBUTION[arabic ? 'ar' : 'en'].map((l) => `<span class="block tracking-[0.01em]">${l}</span>`).join('\n');
+  // max-width (owner, 14 Dec 2026): the longer operator statement must wrap before the centred LinusBio MENA logo (xl).
+  const lines = ATTRIBUTION[arabic ? 'ar' : 'en'].map((l) => `<span class="block tracking-[0.01em]" style="max-width:30rem">${l}</span>`).join('\n');
   const marked = out.indexOf(`${ATTR_MARKER}>`);
   if (marked >= 0) {
     // Re-render the attribution lines so wording changes flow through (idempotent).

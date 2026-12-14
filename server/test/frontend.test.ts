@@ -199,12 +199,22 @@ describe('public website navigation', () => {
     for (const rel of publicPages) {
       const html = readFileSync(path.join(ROOT, rel), 'utf8');
       expect(html, rel).not.toMatch(/LinusBio@karama\.tech/i);
-      // Footer credit (owner, 6 Dec 2026): site by KaRama IT, test platform by LinusBio with its office on Google Maps.
+      // Footer credit: site by KaRama IT, incubated by KaRama VS (6 Dec 2026); operator statement with the only link to
+      // traced.life, opening in a new tab (owner, 14 Dec 2026). The US lab address and its map link are gone.
       if (html.includes('data-traced-attribution')) {
         expect(html, rel).toContain('href="https://www.karama.tech/"');
-        expect(html, rel).toContain('href="https://linusbio.com/"');
         expect(html, rel).toContain('href="https://karamavs.com/"');
-        expect(html, rel).toContain('675 US-1, North Brunswick Township, NJ 08902</a>');
+        const at = html.indexOf('data-traced-attribution');
+        const credit = html.slice(at, html.indexOf('</div>', at)); // the footer credit block only (other US lab mentions stay)
+        expect(credit, rel).not.toMatch(/675 US-1|North Brunswick|google\.com\/maps|Test platform, developed|منصة الفحص من تطوير|linusbio\.com/);
+        const ar = /\/sa\/ar\//.test(rel.split(path.sep).join('/'));
+        expect(html, rel).toContain(ar
+          ? 'يتم بيع وتشغيل Traced في المملكة العربية السعودية بواسطة لينوس بيو مينا (LinusBio MENA)، المشغّل المعتمد لـ Traced في المملكة العربية السعودية.'
+          : 'Traced in Saudi Arabia is sold and operated by LinusBio MENA, the authorized operator of Traced in the Kingdom of Saudi Arabia.');
+        expect(html, rel).toContain(ar
+          ? 'ويمكن للعملاء في الولايات المتحدة زيارة الموقع الإلكتروني <a href="https://traced.life/" target="_blank" rel="noopener noreferrer" data-traced-us-site dir="ltr"'
+          : 'Customers in the United States can visit <a href="https://traced.life/" target="_blank" rel="noopener noreferrer" data-traced-us-site dir="ltr"');
+        expect(html.split('data-traced-us-site').length - 1, rel).toBe(1);
       }
       // LinkedIn: LinusBio MENA company page (owner, 13 Dec 2026), never the LinusBio US page.
       if (html.includes('<!-- traced-social-2026-12 -->')) expect(html.split('href="https://www.linkedin.com/company/linusbio-mena/"').length - 1, rel).toBe(1);
@@ -251,8 +261,8 @@ describe('public website navigation', () => {
     for (const rel of publicPages) {
       const html = readFileSync(path.join(ROOT, rel), 'utf8');
       if (!html.includes('data-traced-attribution')) continue;
-      expect(html, rel).not.toMatch(/>Office: |>المكتب: /);
-      expect(html, rel).toMatch(/>Lab: <a |>المختبر: <a /);
+      // Footer no longer names a US office or lab address (owner, 14 Dec 2026).
+      expect(html, rel).not.toMatch(/>Office: |>المكتب: |>Lab: <a |>المختبر: <a /);
     }
   });
 });
@@ -379,7 +389,8 @@ describe('search and language metadata (owner, 13 Dec 2026)', () => {
         for (const m of html.matchAll(/<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)) {
           expect(m[1], where).not.toMatch(/\/\/(www\.)?traced\.life/);
         }
-        expect(html, where).not.toMatch(/<a\b[^>]*href="https?:\/\/(www\.)?traced\.life/);
+        // Only the owner-approved footer link (data-traced-us-site, 14 Dec 2026) may point to the US site.
+        expect(html.replace(/<a href="https:\/\/traced\.life\/" target="_blank" rel="noopener noreferrer" data-traced-us-site /, ''), where).not.toMatch(/<a\b[^>]*href="https?:\/\/(www\.)?traced\.life/);
         expect(html, where).toMatch(new RegExp(`<meta property="og:url" content="${ORIGIN}/sa/${lang}/${rel}">|^(?![\\s\\S]*og:url)`));
         expect(html, where).not.toMatch(/<meta property="og:site_name" content="Traced">|og:locale" content="en_US"|(?:og|product):availability/);
       }
