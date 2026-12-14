@@ -1,8 +1,47 @@
 # TRACED MENA digital marketing dashboard (Looker Studio / Data Studio)
 
-Status (14 Dec 2026): IN PROGRESS. Data Studio API and the Google Analytics connector are authorised for
-info@tracedmena.life; the GA4 property is selected. **Blocked:** Data Studio's first-use account setup requires
-accepting the Data Studio Terms of Service and the Google Ads Data Processing Terms, which only the owner may do.
+Status (14 Dec 2026): LIVE (GA4 part). Search Console part blocked on one authorisation.
+
+- Report: "TRACED MENA Digital Marketing Dashboard", ID `bd514969-2c41-4f1c-9b9d-6fb821dede6a`
+- Link (owner only): https://datastudio.google.com/u/4/reporting/bd514969-2c41-4f1c-9b9d-6fb821dede6a
+- Owner info@tracedmena.life; private, not shared with anyone yet; owner's data credentials.
+- Terms accepted by the owner on 14 Dec 2026 (Data Studio ToS; account setup).
+- Blocker: the Search Console connector needs the owner to click Authorize (Add data > Search Console) and
+  approve the Google pop-up as info@tracedmena.life. Until then pages 4-5 below are not built.
+- Screenshots: `dashboard-screenshots/` (01-04).
+
+## What is built (as of 14 Dec 2026)
+
+Data source: embedded GA4 source "Traced MENA" (property 569433739) with calculated fields Region, MENA flag,
+Site language. Responsive layout.
+
+Page 1, "1. MENA overview":
+- Header: title, date range control (all dates selectable; drill-down below gives day/week/month).
+- Filter controls (drop-downs): Region, Country, Site language, MENA flag (default = MENA).
+- Scorecards: Active users, New users, Sessions, Engagement rate, Average session duration.
+- Time series: Active users, New users, Sessions; date drill-down Year Month > ISO Year Week > Date.
+- Tables (each with Region as second dimension; metrics Active users, New users, Sessions, Engagement rate):
+  Visitors by country and region; Traffic sources (channel) by region; Source / medium by region;
+  New and returning visitors by region (GA4 "New / returning"); Top pages by region; Devices by region;
+  Arabic vs English site by region.
+
+Page 2, "2. Non-MENA traffic": copy of page 1 with MENA flag defaulting to Non-MENA, kept separate so it never
+mixes into MENA figures. Not an advertising target.
+
+Page 3, "3. Advertising (not active)": text only. No Google Ads data source until campaigns and billing are
+approved; then spend in SAR, clicks and impressions by MENA country.
+
+Not built yet: Search Console pages (organic clicks, impressions, CTR, position, queries, landing pages,
+by country and device), the per-region sections (GCC / North Africa / Middle East) and a geo map. The filters
+already give region and country views.
+
+Notes found while building:
+- GA4 connector field names: "Page path and screen class" (not "Page path"); "New / returning" exists;
+  "Average engagement time" does not (Average session duration is used).
+- Site language had to use STARTS_WITH; REGEXP_MATCH on "Page path and screen class" made the chart fail
+  ("Data Set Configuration Error"). Current formula below.
+- Current data is tiny (2 users, Saudi Arabia, /sa/en/). One source is "tagassistant.google.com / referral":
+  our own GTM preview testing. Consider excluding it in GA4 later (internal-traffic rule), only with approval.
 
 ## Access and privacy
 
@@ -37,7 +76,7 @@ END
 
 MENA flag: `CASE WHEN Region = "Non-MENA" THEN "Non-MENA" ELSE "MENA" END`
 
-Site language (on `Page path`): `CASE WHEN REGEXP_MATCH(Page path, "^/sa/ar/.*") THEN "Arabic" WHEN REGEXP_MATCH(Page path, "^/sa/en/.*") THEN "English" ELSE "Other" END`
+Site language (as built): `CASE WHEN STARTS_WITH(Page path and screen class, "/sa/ar") THEN "Arabic" WHEN STARTS_WITH(Page path and screen class, "/sa/en") THEN "English" ELSE "Other" END`
 
 Public page (exclude portal from page rankings): `NOT REGEXP_MATCH(Page path, "^/(portal|sa/(en|ar)/account)/.*")`
 

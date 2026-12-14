@@ -4,7 +4,7 @@
 - info@tracedmena.life: 2-Step Verification ON (owner), recovery email added.
 - US contact audit (EN/AR): ET hours, US SMS STOP/HELP number, wrong lab entity in FAQ/Report, footer lab address, DPO phone, US press-release price. Proposals in `docs/website/US-CONTACT-AUDIT.md`; nothing changed on the site.
 - Management decision: full MENA advertising (supersedes Saudi-only). `docs/website/MENA-ADVERTISING-STRATEGY.md`.
-- Looker Studio (Data Studio) dashboard: authorised, GA4 source chosen; blocked on owner accepting Data Studio terms. Spec: `docs/website/DASHBOARD.md`.
+- Data Studio dashboard built (report `bd514969-2c41-4f1c-9b9d-6fb821dede6a`, private, owner info@tracedmena.life): page 1 MENA overview (Region/Country/Site language/MENA filters, scorecards, time series day/week/month, tables by country, channel, source/medium, new vs returning, pages, devices, AR vs EN), page 2 Non-MENA traffic, page 3 Advertising (not active). Search Console pages wait for the owner to authorise the Search Console connector. `docs/website/DASHBOARD.md`, screenshots `docs/website/dashboard-screenshots/`.
 
 ## 2026-12-14: Google Ads account created (no campaign, no billing); Business Profile eligibility reviewed; Clarity excluded
 - Google Ads 758-007-3615 "TRACED MENA" (info@tracedmena.life; Saudi Arabia, GMT+3, SAR). "Set up an account only"; GA4 import switched off and skipped; stopped at the required payments profile. 0 campaigns, SAR 0.
