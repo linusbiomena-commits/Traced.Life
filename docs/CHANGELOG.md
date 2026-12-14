@@ -1,5 +1,10 @@
 # TRACED: Changelog
 
+## 2026-12-14 (after go-live): Search Console linked to GA4
+- GA4 "Traced MENA" ↔ Search Console `tracedmena.life` (Domain), web stream 16539139888 / G-WX8FDHWF1B; first link (none existed). Search Console association confirmed.
+- Search Console report collection "Published to all"; Queries and Google organic search traffic reports open with data.
+- Sitemap Success (57 pages), ownership verified. No website, GTM or GA4 privacy setting changes. Screenshots `docs/website/search-console-screenshots/`.
+
 ## 2026-12-14 (go-live): Cookie consent + LinusBio MENA GA4 live; Privacy Policy v1.1 published
 - Legal confirmed (via the owner) the final values as written: 2-month retention, Google service provider designation, transfer basis.
 - GTM-PGWWG4K9 version 2 published: consent template tag (Consent Initialization), GA4 – TRACED MENA (G-WX8FDHWF1B) on `mena_analytics_consent_granted` with analytics_storage required, once per page, page_location/referrer/title from data layer, allow_google_signals and allow_ad_personalization_signals false. Consent overview enabled. GTM-WMTHWXZ9 is the GA4 stream's own Google tag ID, not loaded by the site.

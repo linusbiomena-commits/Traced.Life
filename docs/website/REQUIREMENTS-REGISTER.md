@@ -25,7 +25,7 @@ input that does not block the website.
 |---|---|
 | Independent MENA website | US analytics, advertising, Shopify, review-account, affiliate and verification identifiers removed (8 and 13 Dec 2026); only same-origin requests on page load. Guarded by `scripts/remove-store-remnants-2026-12.mjs` (in `check:portal`) and `server/test/frontend.test.ts`. |
 | English and Arabic SEO | `/sa/ar/` and `/sa/en/` with matching slugs; absolute self canonicals; hreflang ar-SA / en-SA / x-default; language switcher without auto-redirect; own structured data (LinusBio MENA, brand Traced). Kept by `scripts/patch-seo-2026-12.mjs`. |
-| Google Search Console | Property verified by the DNS TXT record on tracedmena.life (Squarespace DNS; keep it). Sitemap `https://www.tracedmena.life/sitemap.xml` submitted by the owner, status Success (13 Dec 2026). Priority indexing URLs: `SEARCH-CONSOLE.md`. |
+| Google Search Console | Property verified by the DNS TXT record on tracedmena.life (Squarespace DNS; keep it). Sitemap `https://www.tracedmena.life/sitemap.xml` submitted by the owner, status Success (13 Dec 2026). Priority indexing URLs: `SEARCH-CONSOLE.md`. Linked to GA4 "Traced MENA" web stream on 14 Dec 2026; Search Console reports published in GA4. |
 | robots.txt and private portals | robots.txt allows public pages and points to the sitemap; all portal paths send `noindex, nofollow` and are not in the sitemap. |
 | Site icon | Traced mark as `/favicon.ico` and `/favicon-48|96|192|512.png` on every page; site name "TRACED MENA" (13 Dec 2026). Google shows it after recrawling the home page. |
 | LinkedIn | LinusBio MENA company page `https://www.linkedin.com/company/linusbio-mena/` (13 Dec 2026). |

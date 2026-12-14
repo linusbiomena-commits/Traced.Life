@@ -40,3 +40,17 @@ Do not request indexing of any `/account`, `/staff`, `/admin`, `/lab`, `/c`, `/s
   old behaviour) and that portal URLs, if discovered, show "Excluded by 'noindex' tag".
 - Removals: if any old URL of the copied US store (`/products/...`, `/collections/...`, `/cart`) appears, it 404s or
   redirects and drops out on its own.
+
+## Linked to Google Analytics (14 Dec 2026)
+- GA4 property "Traced MENA" (a420312036 / p569433739) → Admin → Product links → Search Console links: no previous link; created link
+  Search Console property `tracedmena.life` (Domain) → web stream "Traced MENA" (https://www.tracedmena.life/sa/en/, stream 16539139888,
+  measurement ID G-WX8FDHWF1B). Linked by info@tracedmena.life, status "LINK CREATED". Only TRACED MENA accounts were offered and used.
+- Search Console → Settings → Associations shows Google Analytics GA4 "Traced MENA / Data Stream: Traced MENA", no pending requests.
+- Reports → Library: collection "Search Console" is "Published to all" (GA4 published it when the link was created); left navigation
+  Reports → Search Console → Queries, Google organic search traffic. Both open; already show the first impression (query "traced life",
+  1 impression, position 3) and the landing pages.
+- Search Console still: verified owner (DNS TXT), sitemap https://www.tracedmena.life/sitemap.xml Success, 57 pages, last read 14 Dec 2026.
+- Data timing: Search Console data reaches GA4 with the usual ~48-hour delay and the reports show up to 16 months of history from
+  Search Console; the organic traffic report's GA4 columns (users, engagement) only count visitors who accepted analytics cookies.
+- Unchanged: GA4 privacy settings, GTM-PGWWG4K9 version 2, website code, consent safeguards. No Ads, Clarity or remarketing.
+- Screenshots: `docs/website/search-console-screenshots/`.
