@@ -23,7 +23,7 @@
   var STORE_KEY = 'traced-consent';
   var CONSENT_VERSION = 1;                // raise when the cookie policy changes materially: everyone is asked again
   var MAX_AGE_DAYS = 180;
-  var LIVE_HOSTS = [];                    // e.g. ['www.tracedmena.life', 'tracedmena.life'] after owner approval
+  var LIVE_HOSTS = ['www.tracedmena.life', 'tracedmena.life']; // switched on 2026-12-14 (owner + Legal approval, A20/A21)
   var PRODUCTION_HOSTS = ['www.tracedmena.life', 'tracedmena.life'];
 
   // Public marketing pages only. Everything else (portals, sign-in, sign-up, registration, account, staff,

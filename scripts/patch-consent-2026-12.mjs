@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
 const check = process.argv.includes('--check');
-export const CONSENT_VERSION_TAG = '20261214b';
+export const CONSENT_VERSION_TAG = '20261214c';
 const PORTAL_TOP = new Set(['account', 'staff', 'admin', 'lab', 'c', 's', 'k']);
 
 const HEAD = `<!-- traced-consent --><meta name="referrer" content="strict-origin"><link rel="stylesheet" href="/traced-consent.css?v=${CONSENT_VERSION_TAG}"><script src="/traced-consent.js?v=${CONSENT_VERSION_TAG}" defer></script><!-- /traced-consent -->`;

@@ -13,10 +13,10 @@
 //   --preview         apply regardless (Vercel PREVIEW worktrees only; effective date shown as "on publication")
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const PUBLISH = false;
-export const EFFECTIVE = null;
+export const PUBLISH = true;
+export const EFFECTIVE = { en: '14 December 2026', ar: '14 ديسمبر 2026م' };
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const check = process.argv.includes('--check');
@@ -36,7 +36,8 @@ const v11 = (lang, date) => lang === 'en'
 const START = '<!-- traced-privacy-cookies -->';
 const END = '<!-- /traced-privacy-cookies -->';
 
-function strip(html, lang) {
+// Exported for scripts/publish-privacy-notice.mts --check (the base notice without section 15).
+export function strip(html, lang) {
   const a = html.indexOf(START);
   if (a >= 0) html = html.slice(0, html[a - 1] === '\n' ? a - 1 : a) + html.slice(html.indexOf(END) + END.length + 1);
   return html.replace(/<p>(This is version 1\.1 of this notice|هذا هو الإصدار 1\.1 من هذا الإشعار)[^<]*<\/p>/, `<p>${V10[lang]} ${lang === 'en' ? 'If we change it in a way that affects you, we will tell you before the change applies. Previous versions are kept on file.' : 'وإذا عدّلناه بما يؤثر عليك، فسنُبلغك قبل سريان التعديل. ونحتفظ بالإصدارات السابقة.'}</p>`);
@@ -50,20 +51,23 @@ function apply(html, lang, date) {
   return `${html.slice(0, end)}\n${START}\n${SECTION[lang]}\n${END}\n${html.slice(end)}`;
 }
 
-if (PUBLISH && !EFFECTIVE) throw new Error('Set EFFECTIVE (EN and AR dates) before publishing.');
-let bad = 0; let changed = 0;
-for (const lang of ['en', 'ar']) {
-  const f = path.join(ROOT, PAGES[lang]);
-  const before = readFileSync(f, 'utf8');
-  if (check) {
-    const present = before.includes(START) && before.includes(SECTION[lang]);
-    if (PUBLISH ? !(present && before === apply(before, lang, EFFECTIVE[lang])) : before.includes(START) || before.includes('id="cookies"')) { bad++; console.error(`privacy policy cookies section ${PUBLISH ? 'missing or stale' : 'published before go-live'}: ${PAGES[lang]}`); }
-    continue;
+// Run only as a script, not when imported.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  if (PUBLISH && !EFFECTIVE) throw new Error('Set EFFECTIVE (EN and AR dates) before publishing.');
+  let bad = 0; let changed = 0;
+  for (const lang of ['en', 'ar']) {
+    const f = path.join(ROOT, PAGES[lang]);
+    const before = readFileSync(f, 'utf8');
+    if (check) {
+      const present = before.includes(START) && before.includes(SECTION[lang]);
+      if (PUBLISH ? !(present && before === apply(before, lang, EFFECTIVE[lang])) : before.includes(START) || before.includes('id="cookies"')) { bad++; console.error(`privacy policy cookies section ${PUBLISH ? 'missing or stale' : 'published before go-live'}: ${PAGES[lang]}`); }
+      continue;
+    }
+    if (!PUBLISH && !preview) continue;
+    const date = preview ? (lang === 'en' ? 'publication' : 'تاريخ النشر') : EFFECTIVE[lang];
+    const after = apply(before, lang, date);
+    if (after !== before) { writeFileSync(f, after); changed++; }
   }
-  if (!PUBLISH && !preview) continue;
-  const date = preview ? (lang === 'en' ? 'publication' : 'تاريخ النشر') : EFFECTIVE[lang];
-  const after = apply(before, lang, date);
-  if (after !== before) { writeFileSync(f, after); changed++; }
+  if (check) { if (bad) process.exit(1); console.log(PUBLISH ? 'Privacy Policy section 15 published and current.' : 'Privacy Policy section 15 approved and held back until analytics go-live.'); }
+  else console.log(!PUBLISH && !preview ? 'Privacy Policy section 15: not published (PUBLISH = false).' : `Privacy Policy section 15: ${changed} page(s) updated${preview ? ' (PREVIEW ONLY)' : ''}.`);
 }
-if (check) { if (bad) process.exit(1); console.log(PUBLISH ? 'Privacy Policy section 15 published and current.' : 'Privacy Policy section 15 approved and held back until analytics go-live.'); }
-else console.log(!PUBLISH && !preview ? 'Privacy Policy section 15: not published (PUBLISH = false).' : `Privacy Policy section 15: ${changed} page(s) updated${preview ? ' (PREVIEW ONLY)' : ''}.`);

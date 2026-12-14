@@ -514,8 +514,8 @@ describe('cookie consent and LinusBio MENA analytics (owner, 13 Dec 2026)', () =
     expect(js).toContain("var PRIVACY_URL = '/sa/' + lang + '/policies/privacy-policy/';");
   });
 
-  it('runs only on public marketing paths and stays off in production until the owner approves', () => {
-    expect(js).toContain('var LIVE_HOSTS = [];');
+  it('runs only on public marketing paths and is live only on the approved production hosts', () => {
+    expect(js).toContain("var LIVE_HOSTS = ['www.tracedmena.life', 'tracedmena.life'];");
     const m = js.match(/var ALLOW = (\/.*\/);/);
     expect(m).not.toBeNull();
     const ALLOW = new Function(`return ${m![1]}`)() as RegExp;

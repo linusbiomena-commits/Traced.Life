@@ -11,6 +11,9 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PRIVACY_NOTICE, type Block } from '../server/src/content/consent-pack/lbm-trc-con-001-v1.1.ts';
+// Section 15 (cookies and analytics, approval A21) is added on top by patch-privacy-cookies-2026-12.mjs; the check
+// compares the notice without it. After an apply here, re-run that script (its own --check catches a missing section).
+import { strip as stripCookies } from './patch-privacy-cookies-2026-12.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MARKER = 'data-traced-privacy-notice="LBM-TRC-CON-001 v1.1"';
@@ -60,7 +63,7 @@ for (const { file, lang } of PAGES) {
   const s = await readFile(p, 'utf8');
   const next = article(lang);
   if (check) {
-    if (!s.includes(next) || s.includes('data-traced-privacy-status')) { console.error(`not current: ${file}`); bad++; }
+    if (!stripCookies(s, lang).includes(next) || s.includes('data-traced-privacy-status')) { console.error(`not current: ${file}`); bad++; }
     continue;
   }
   if (s.includes(next) && !s.includes('data-traced-privacy-status')) { console.log(`unchanged: ${file}`); continue; }
