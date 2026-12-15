@@ -1,13 +1,15 @@
 # TRACED MENA digital marketing dashboard (Looker Studio / Data Studio)
 
-Status (14 Dec 2026, ~14:30 Riyadh): 9 of 9 pages built and checked in view mode. GA4 and Search Console
-connected. Advertising page is a status page only (Google Ads not active, no ads data source).
+Status (15 Dec 2026): 9 of 9 pages built. Geographic filtering correction done on 15 Dec 2026: the MENA pages
+now show MENA countries only through fixed page filters on all three sources, and non-MENA organic search
+moved to the Non-MENA page (see "Geographic scope"). All 9 pages re-checked in view mode. Advertising page is
+a status page only (Google Ads not active, no ads data source).
 
 - Report: "TRACED MENA Digital Marketing Dashboard", ID `bd514969-2c41-4f1c-9b9d-6fb821dede6a`
 - Link (owner only): https://datastudio.google.com/u/4/reporting/bd514969-2c41-4f1c-9b9d-6fb821dede6a
 - Owner info@tracedmena.life. Private: Share dialog shows the owner only, link setting "Restricted"
   (checked 14 Dec 2026). Not shared with anyone. Owner's data credentials.
-- Screenshots (view mode, 14 Dec 2026): `dashboard-screenshots/01-…` to `09-…`.
+- Screenshots (view mode, 15 Dec 2026, after the geographic correction): `dashboard-screenshots/01-…` to `09-…`.
 
 ## Data sources (3, no duplicates)
 
@@ -32,6 +34,36 @@ only: no user IDs, Kit IDs, portal records or customer data, and no blending wit
 | Non-MENA | every other country (including the US, Israel, Türkiye): monitoring only, not an advertising target |
 
 Each country falls in exactly one group (a single CASE), so groups never double count.
+
+## Geographic scope (fixed page filters, 15 Dec 2026)
+
+Every page's scope is set by **page-level filters** (Page > Current page settings > Filter), not by
+viewer-changeable controls. Viewers cannot remove them. Each source is filtered on its own, because a filter
+applies only to charts that use its data source. Filters (Resource > Manage filters):
+
+| Filter | Source | Condition |
+|---|---|---|
+| MENA only - GA4 | GA4 | Include Country In the 20 MENA country names (Saudi Arabia, United Arab Emirates, Kuwait, Qatar, Bahrain, Oman, Egypt, Libya, Tunisia, Algeria, Morocco, Sudan, Mauritania, Jordan, Lebanon, Iraq, Palestine, Yemen, Syria, Iran) |
+| MENA only - Search Console Site | SC Site | Include Country In `sau,are,kwt,qat,bhr,omn,egy,lby,tun,dza,mar,sdn,mrt,jor,lbn,irq,pse,yem,syr,irn` |
+| MENA only - Search Console Pages | SC Pages | same ISO-3 codes, Include |
+| Non-MENA only - GA4 / - Search Console Site / - Search Console Pages | each source | Exclude, same lists |
+| GCC / North Africa / Middle East countries (page filter) | GA4 | Include Country In the group (unchanged) |
+
+| Page | Fixed filters |
+|---|---|
+| 1 Executive Summary | MENA only - GA4, - Search Console Site, - Search Console Pages |
+| 2 Full MENA | MENA only - GA4 |
+| 3 GCC / 4 North Africa / 5 Middle East | GCC / North Africa / Middle East countries (unchanged) |
+| 6 Organic Search and SEO | MENA only - Search Console Site, - Search Console Pages |
+| 7 Content and Language | MENA only - GA4, - Search Console Pages |
+| 8 Non-MENA Traffic Monitoring | Non-MENA only - GA4, - Search Console Site, - Search Console Pages |
+| 9 Advertising | none (text only) |
+
+Because the filters restrict the data, the Country drop-downs on MENA pages list only MENA countries that have
+data (checked on page 2: only Saudi Arabia). When there is no MENA organic data, the Search Console charts on
+pages 1, 6 and 7 show "No data". US data is never substituted. Lists use Country (GA4 names / SC ISO-3 codes),
+not the calculated region, because a page filter on the calculated GA4 field returned No data. The calculated
+MENA region / Region fields keep the same 20 countries.
 
 ## Calculated fields
 
@@ -63,11 +95,12 @@ that name the data source.
 
 1. **Executive Summary** (`p_80pqknm79d`). Two labelled sections, never added together:
    GA4 (scorecards active users, new users, sessions, engagement rate, average session duration; trend;
-   visitors by country and MENA region; traffic sources; MENA vs Non-MENA; visitor map; regional comparison
-   GCC / North Africa / Middle East) and Search Console (impressions, clicks, CTR, average position; trend).
-   Notes state that advertising is NOT ACTIVE.
+   visitors by country and MENA region; traffic sources; "MENA visitors (GA4)" (was "MENA vs Non-MENA");
+   visitor map; regional comparison GCC / North Africa / Middle East) and Search Console (impressions, clicks,
+   CTR, average position; trend). MENA only (fixed filters). Notes say so, point to page 8 for non-MENA, and
+   state that advertising is NOT ACTIVE.
 2. **Full MENA Performance Overview** (`TlJ0C`). GA4. Controls MENA region, Country, Site language,
-   MENA flag (default MENA). Scorecards, trend, tables by country, channel, source/medium, new/returning,
+   MENA flag (default MENA), plus the fixed "MENA only - GA4" page filter. Scorecards, trend, tables by country, channel, source/medium, new/returning,
    pages, devices, language; map; regional comparison.
 3. **GCC Performance** (`p_ko06s7j79d`), 4. **North Africa Performance** (`p_x62ls8j79d`),
    5. **Middle East Performance** (`p_h89st9j79d`). Same layout as page 2. Each has a **fixed page filter**
@@ -78,13 +111,17 @@ that name the data source.
    Device Category (Site source) and Page language (Pages source). Scorecards impressions, clicks, CTR,
    average position; trend; top queries (rare queries are anonymised by Google); organic search by country and
    MENA region; top organic landing pages (URL impressions); by device; geo map of impressions.
+   MENA only (fixed filters on both Search Console sources); No data until Google records MENA impressions.
 7. **Website Content and Language Performance** (`p_g4t9yxm79d`). GA4: page views over time by Site language;
    country and MENA region by language; top landing and content pages by language (page path, MENA region,
    language, active users, views, sessions, engagement rate); language performance EN / AR / Other.
-   Search Console: top organic landing pages by Page language (separate table).
-8. **Non-MENA Traffic Monitoring** (`p_mghor6i79d`). GA4, MENA region control default Non-MENA, MENA flag
-   default Non-MENA; scorecards, trend and tables (country, channel, source/medium, new/returning, pages,
-   devices, language) use MENA region. No map on this page. Monitoring only.
+   Search Console: top organic landing pages by Page language (separate table). MENA only (fixed filters).
+8. **Non-MENA Traffic Monitoring – outside MENA (GA4 + Search Console, monitoring only)** (`p_mghor6i79d`).
+   Fixed Non-MENA filters on all three sources. GA4: MENA region and MENA flag controls default Non-MENA;
+   scorecards, trend and tables (country, channel, source/medium, new/returning, pages, devices, language).
+   Search Console (added 15 Dec 2026, copies of the Organic page charts): scorecards impressions, clicks, CTR,
+   average position; trend; top queries; country and region; top organic landing pages; device; impressions
+   map. Monitoring only, not an advertising target.
 9. **Advertising Performance — Not Active** (`p_abmua9i79d`). Text only: not active, no spend; Google Ads
    status (account created; billing not configured; advertiser verification pending; activation pending
    management approval; regulatory eligibility pending); no conversion tracking, remarketing or GA4 link;
@@ -103,21 +140,25 @@ that name the data source.
 
 ## Filters: which control affects what
 
-- GA4 controls (MENA region, Country, Site language, MENA flag) filter GA4 charts only. Checked on page 7: with
-  MENA flag = MENA, the Search Console table still shows its Non-MENA row.
+- GA4 controls (MENA region, Country, Site language, MENA flag) filter GA4 charts only. Before 15 Dec this let
+  the Search Console table on page 7 show a Non-MENA row; the fixed per-source page filters now prevent that.
 - Organic page: Region / Country / Device Category act on the Search Console Site charts; Page language on the
-  Pages charts.
-- Fixed page filters on pages 3-5 act on the GA4 source of that page.
-- Checked in view mode: Full MENA region drop-down lists only GCC (the only group with data); GCC page 2 users;
-  North Africa and Middle East pages No data; Non-MENA page No data.
+  Pages charts. These narrow further inside the fixed MENA scope.
+- Fixed page filters (see "Geographic scope") act on every chart of their source on that page.
+- Checked in view mode 15 Dec 2026: Full MENA Country drop-down lists only Saudi Arabia; Executive Summary,
+  Full MENA, GCC and Content show MENA GA4 data only; North Africa and Middle East No data; Search Console
+  No data on pages 1, 6 and 7; Non-MENA page shows the 2 non-MENA GA4 users and the 1 US impression.
 
-## Data on 14 Dec 2026 (valid, small)
+## Data on 15 Dec 2026, last 28 days (valid, small)
 
-- GA4: 2 active users, 2 sessions, Saudi Arabia (GCC), /sa/en/ (English), 4 views, engagement rate 100%,
-  average session 00:12:49. Sources Direct and tagassistant.google.com / referral (our own GTM preview testing;
-  not excluded, a GA4 internal-traffic rule needs management approval).
-- Search Console: 1 impression, 0 clicks, CTR 0%, position 3, desktop, Non-MENA, landing page the root URL.
-- "No data" on North Africa, Middle East and Non-MENA pages is correct, not an error.
+- GA4 MENA: 7 active users, 7 new, 9 sessions, engagement rate 55.56%, average session 00:03:03, all Saudi
+  Arabia (GCC). Channels Direct, Organic Search, Referral. Content: English 8 users / 12 views, Other 2 / 2
+  (rows overlap). Includes our own testing; not excluded (a GA4 internal-traffic rule needs management approval).
+- GA4 Non-MENA: 2 active users, 2 sessions, engagement 0%, desktop, root URL ("Other").
+- Search Console: 1 impression, 0 clicks, CTR 0%, position 3, query "traced life", desktop, United States,
+  root URL. It is shown only on the Non-MENA page. No MENA organic data yet, so MENA Search Console charts
+  show No data.
+- "No data" on North Africa and Middle East pages and in MENA Search Console charts is correct, not an error.
 
 ## Branding
 
@@ -126,8 +167,11 @@ bands #C7D2AC, white canvas. Arial.
 
 ## Fixes made during validation
 
-- Organic page geo map (Search Console impressions by country) shows the one US impression, consistent with
-  the Non-MENA rows in its tables.
+- (Superseded 15 Dec 2026) The Organic page geo map used to show the one US impression; with the MENA filter
+  it is now empty, and the US impression appears on the Non-MENA page map.
+- 15 Dec 2026 geographic correction: added the six MENA / Non-MENA resource filters and attached them as page
+  filters; copied the Search Console charts to page 8; renamed the Executive table to "MENA visitors (GA4)";
+  updated the notes on pages 1, 6 and 7 and the page 8 header.
 - North Africa and Middle East visitor maps were Google Maps charts showing "Can't show Google Maps / can't get
   latitude-longitude values" when the page has no data. Changed to Geo charts, which show an empty map.
 - Unused resource filter "GCC only (page filter)" (on the calculated field) removed.

@@ -1,5 +1,11 @@
 # TRACED: Changelog
 
+## 2026-12-15: Dashboard geographic filtering correction (dashboard only)
+- Fixed page-level filters per data source: "MENA only - GA4", "MENA only - Search Console Site", "MENA only - Search Console Pages" (Include the 20 MENA countries) on Executive Summary, Full MENA, Organic Search and SEO, and Content and Language; "Non-MENA only" (Exclude, same lists) on all three sources of the Non-MENA page. GCC / North Africa / Middle East filters unchanged.
+- Non-MENA organic search (US impression, query, landing page, device, map, trend, scorecards) moved to the Non-MENA Traffic Monitoring page; MENA Search Console charts now show No data until Google records MENA impressions. No US substitution, no dummy data.
+- Executive table renamed "MENA visitors (GA4)"; notes on Executive, Organic and Content pages and the Non-MENA header updated. Country drop-downs on MENA pages now list only MENA countries with data.
+- All 9 pages re-checked in view mode; screenshots in `docs/website/dashboard-screenshots/` replaced (new `08-non-mena-search-console-*`, removed `07-content-language-pages.jpg`). `DASHBOARD.md` has a new "Geographic scope" section. No change to the website, GA4, Search Console, GTM, consent, Google Ads or sharing.
+
 ## 2026-12-15: Footer: LinusBio and New Jersey, USA are links (EN/AR, website only, LIVE)
 - Owner's request. In the footer credit of the 56 public pages, "LinusBio" opens https://www.linusbio.com/ and "New Jersey, USA" opens https://maps.app.goo.gl/DyYFXNd53mdSL9VZ6, both in a new tab with `rel="noopener noreferrer"`. Wording unchanged. Portal footers stay plain text (no external links there).
 - `server/test/frontend.test.ts` now requires both links. Screenshots `docs/website/footer-screenshots/links-2026-12-15-*`.
