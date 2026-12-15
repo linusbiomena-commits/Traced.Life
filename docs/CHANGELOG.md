@@ -1,8 +1,9 @@
 # TRACED: Changelog
 
-## 2026-12-15: Footer: LinusBio and New Jersey, USA are links (EN/AR, website only, not deployed)
+## 2026-12-15: Footer: LinusBio and New Jersey, USA are links (EN/AR, website only, LIVE)
 - Owner's request. In the footer credit of the 56 public pages, "LinusBio" opens https://www.linusbio.com/ and "New Jersey, USA" opens https://maps.app.goo.gl/DyYFXNd53mdSL9VZ6, both in a new tab with `rel="noopener noreferrer"`. Wording unchanged. Portal footers stay plain text (no external links there).
 - `server/test/frontend.test.ts` now requires both links. Screenshots `docs/website/footer-screenshots/links-2026-12-15-*`.
+- Deployed 15 Dec ~09:27: `5a0d59f` → Vercel `tracedlife-4ziml12e2` (`dpl_2iv38knvGJ8TLnTB7de5xppxGYe1`, www alias); both links checked on the live public pages. Rollback `dpl_HJ9XLcyA6FL6DJpDUWFJLVxf3xFr`.
 
 ## 2026-12-14: Data Studio dashboard completed: 9 pages, GA4 + Search Console (dashboard only)
 - Report `bd514969-2c41-4f1c-9b9d-6fb821dede6a` (private, owner info@tracedmena.life, link Restricted). Pages in order: Executive Summary; Full MENA Performance Overview; GCC; North Africa; Middle East; Organic Search and SEO Performance; Website Content and Language Performance; Non-MENA Traffic Monitoring; Advertising Performance — Not Active.
