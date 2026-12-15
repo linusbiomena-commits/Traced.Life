@@ -206,7 +206,10 @@ describe('public website navigation', () => {
         expect(html, rel).toContain('href="https://karamavs.com/"');
         const at = html.indexOf('data-traced-attribution');
         const credit = html.slice(at, html.indexOf('</div>', at)); // the footer credit block only (other US lab mentions stay)
-        expect(credit, rel).not.toMatch(/675 US-1|North Brunswick|google\.com\/maps|Test platform, developed|منصة الفحص من تطوير|linusbio\.com/);
+        expect(credit, rel).not.toMatch(/675 US-1|North Brunswick|google\.com\/maps|Test platform, developed|منصة الفحص من تطوير/);
+        // Owner, 15 Dec 2026: "LinusBio" and "New Jersey, USA" in the credit are links (new tab).
+        expect(credit.match(/<a href="https:\/\/www\.linusbio\.com\/" target="_blank" rel="noopener noreferrer"[^>]*>LinusBio<\/a>, Inc\./g), rel).toHaveLength(1);
+        expect(credit.match(/<a href="https:\/\/maps\.app\.goo\.gl\/DyYFXNd53mdSL9VZ6" target="_blank" rel="noopener noreferrer"[^>]*>(New Jersey, USA|ولاية نيوجيرسي، الولايات المتحدة الأمريكية)<\/a>/g), rel).toHaveLength(1);
         const ar = /\/sa\/ar\//.test(rel.split(path.sep).join('/'));
         expect(html, rel).toContain(ar
           ? 'يتم بيع وتشغيل Traced في المملكة العربية السعودية بواسطة لينوس بيو مينا (LinusBio MENA)، المشغّل المعتمد لـ Traced في المملكة العربية السعودية.'
