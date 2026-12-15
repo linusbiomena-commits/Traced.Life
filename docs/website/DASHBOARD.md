@@ -1,6 +1,7 @@
 # TRACED MENA digital marketing dashboard (Looker Studio / Data Studio)
 
-Status (15 Dec 2026): 9 of 9 pages built. Geographic filtering correction done on 15 Dec 2026: the MENA pages
+Status (15 Dec 2026): 13 pages. Social media pages 10-13 added on 15 Dec 2026 (Instagram, Facebook, TikTok;
+X and LinkedIn deferred), see "Social media pages" and `SOCIAL-MEDIA-INTEGRATION.md`. Earlier: 9 of 9 pages built. Geographic filtering correction done on 15 Dec 2026: the MENA pages
 now show MENA countries only through fixed page filters on all three sources, and non-MENA organic search
 moved to the Non-MENA page (see "Geographic scope"). All 9 pages re-checked in view mode. Advertising page is
 a status page only (Google Ads not active, no ads data source).
@@ -9,7 +10,8 @@ a status page only (Google Ads not active, no ads data source).
 - Link (owner only): https://datastudio.google.com/u/4/reporting/bd514969-2c41-4f1c-9b9d-6fb821dede6a
 - Owner info@tracedmena.life. Private: Share dialog shows the owner only, link setting "Restricted"
   (checked 14 Dec 2026). Not shared with anyone. Owner's data credentials.
-- Screenshots (view mode, 15 Dec 2026, after the geographic correction): `dashboard-screenshots/01-…` to `09-…`.
+- Screenshots (view mode, 15 Dec 2026, after the geographic correction): `dashboard-screenshots/01-…` to `09-…`;
+  social pages `10-…` to `13-…` (top of page, view mode).
 
 ## Data sources (3, no duplicates)
 
@@ -58,6 +60,8 @@ applies only to charts that use its data source. Filters (Resource > Manage filt
 | 7 Content and Language | MENA only - GA4, - Search Console Pages |
 | 8 Non-MENA Traffic Monitoring | Non-MENA only - GA4, - Search Console Site, - Search Console Pages |
 | 9 Advertising | none (text only) |
+| 10 Social Media Executive Overview | Social referrals - GA4 (Instagram, Facebook, TikTok) |
+| 11 Instagram / 12 Facebook / 13 TikTok | Instagram / Facebook / TikTok referrals - GA4 |
 
 Because the filters restrict the data, the Country drop-downs on MENA pages list only MENA countries that have
 data (checked on page 2: only Saudi Arabia). When there is no MENA organic data, the Search Console charts on
@@ -127,6 +131,53 @@ that name the data source.
    management approval; regulatory eligibility pending); no conversion tracking, remarketing or GA4 link;
    planned metrics (SAR spend, campaign, country / MENA region, impressions, clicks, CTR, CPC, approved
    conversions). No dummy data.
+
+10. **Social Media Executive Overview** (`p_l485cwk89d`), 11. **Instagram Performance** (`p_qwixk8k89d`),
+   12. **Facebook Performance** (`p_o58f6bl89d`), 13. **TikTok Performance** (`p_7q1j6fl89d`). See below.
+
+## Social media pages (15 Dec 2026)
+
+Scope: official MENA accounts Instagram @tracedmena.life, the TRACED MENA Facebook Page, TikTok
+@tracedmena.life. X and LinkedIn deferred by management. No US LinusBio accounts.
+
+**Account analytics are not connected** (needs the owner's Meta authorisation and a TikTok developer app or
+export; see `SOCIAL-MEDIA-INTEGRATION.md`). Until then followers, reach, views, likes, comments, shares,
+profile visits, link clicks and post performance are **unavailable, not zero**, and every page says so in
+its notes box with the planned metrics and source. No figures are invented, and followers or reach are never
+added across platforms.
+
+What the pages show today: **website visits referred by each platform**, from GA4 (consented visitors,
+aggregate). Built as copies of page 2 (same layout and controls), with the "MENA only - GA4" filter replaced
+by a social referral page filter and the MENA flag default cleared, so all regions show, labelled by
+MENA region (GCC / North Africa / Middle East / Non-MENA). Page 10 table "Visits by social platform and
+region" uses the new field below. Visitor maps are Geo charts.
+
+GA4 calculated field **Social platform**:
+```
+CASE WHEN CONTAINS_TEXT(LOWER(sessionSource), "instagram") THEN "Instagram"
+     WHEN CONTAINS_TEXT(LOWER(sessionSource), "facebook") OR LOWER(sessionSource) = "fb" THEN "Facebook"
+     WHEN CONTAINS_TEXT(LOWER(sessionSource), "tiktok") THEN "TikTok"
+     ELSE "Other (not tracked)" END
+```
+(Use the field ID `sessionSource`; "Session source" with a space gave a syntax error.)
+
+Resource filters (GA4, Include, Session source RegExp Contains):
+
+| Filter | Regex |
+|---|---|
+| Social referrals - GA4 (Instagram, Facebook, TikTok) | `(?i)instagram\|facebook\|tiktok\|^fb$` |
+| Instagram referrals - GA4 | `(?i)instagram` |
+| Facebook referrals - GA4 | `(?i)facebook\|^fb$` |
+| TikTok referrals - GA4 | `(?i)tiktok` |
+
+Validation: temporarily adding `|google` to the social filter made page 10 show 4 users / 5 sessions
+(Organic, google), proving the filter works; it was reverted. With the real regex all four pages show
+0 / No data because GA4 has recorded no social referral visits yet: a valid empty state, not an error.
+Checked in view mode 15 Dec 2026: pages 10-13 present in order after Advertising; Executive Summary
+unchanged (7 MENA users, Saudi Arabia).
+
+Known gaps: page 10-13 chart titles still say "by region" from the page 2 copy, and an empty band sits
+between the map row and the notes (inherited layout).
 
 ## Metrics and aggregation
 

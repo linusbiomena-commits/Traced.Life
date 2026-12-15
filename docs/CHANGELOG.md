@@ -1,5 +1,11 @@
 # TRACED: Changelog
 
+## 2026-12-15: Dashboard social media pages 10-13 + integration assessment (dashboard and docs only)
+- Same report `bd514969-2c41-4f1c-9b9d-6fb821dede6a`; pages 1-9 unchanged. New pages: 10 Social Media Executive Overview, 11 Instagram Performance, 12 Facebook Performance, 13 TikTok Performance (official MENA accounts only). X and LinkedIn deferred by management.
+- Account analytics are NOT connected yet; each page says followers, reach, views and engagement are unavailable (not zero) and lists the planned metrics and source. Today the pages show GA4 website visits referred by each platform (consented, aggregate), all regions labelled GCC / North Africa / Middle East / Non-MENA; currently 0 / No data (valid).
+- GA4 calculated field "Social platform"; resource filters "Social referrals - GA4 (Instagram, Facebook, TikTok)", "Instagram / Facebook / TikTok referrals - GA4" (Session source RegExp). Filter validated with a temporary `|google` test, then reverted.
+- New `docs/website/SOCIAL-MEDIA-INTEGRATION.md`: APIs, connectors, costs in SAR (free route 0 SAR/month for the 3 platforms; Windsor Basic 71.25 SAR/month annual as a paid option), privacy, owner actions, UTM convention. Screenshots `10-…` to `13-…` added. Nothing purchased, no trial, no app or account created, no pixel, ads, GA4/GTM/Search Console/consent/website or sharing change.
+
 ## 2026-12-15: Dashboard geographic filtering correction (dashboard only)
 - Fixed page-level filters per data source: "MENA only - GA4", "MENA only - Search Console Site", "MENA only - Search Console Pages" (Include the 20 MENA countries) on Executive Summary, Full MENA, Organic Search and SEO, and Content and Language; "Non-MENA only" (Exclude, same lists) on all three sources of the Non-MENA page. GCC / North Africa / Middle East filters unchanged.
 - Non-MENA organic search (US impression, query, landing page, device, map, trend, scorecards) moved to the Non-MENA Traffic Monitoring page; MENA Search Console charts now show No data until Google records MENA impressions. No US substitution, no dummy data.
