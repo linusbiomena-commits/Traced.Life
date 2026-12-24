@@ -12,4 +12,4 @@ Owner instruction: the reviewer can read and edit the text of the customer's rep
 - **Storage:** `report_wording_corrections` (migration 0044), append-only, both texts encrypted, who and when recorded. Who can edit: accounts with `report.review` and `report.personalise`.
 - **Code:** `final/wording.mjs` (rules), `wording.store.ts`, `correctWording` in `review.service.ts`, `dist/portal/js/pages/report-wording.js`.
 - **Tests:** `report-automatic-release.test.ts` (3 new), `e2e/report-review.spec.ts` (1 new).
-- **To deploy:** owner approval, backup, migration 0044 with `production-roles.sql` (both in `vm_02`), API first, then website.
+- **Live** since 24 Dec 2026 (`56781cd`).

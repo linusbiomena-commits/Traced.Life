@@ -16,4 +16,10 @@ timeout 120 docker run "${ARGS[@]}" "traced-api:$REF" node --import tsx -e "
   const t = Date.now();
   const r = await composeReport(Buffer.from(await d.save()), { fullName: 'Synthetic Check', phone: '', birth: '01 Jan 1990', email: 'check@example.test', kitId: 'TEST', labTestId: 'TEST', collectionDate: '', reportDate: '', stamp: '2026-12-24T00:00:00.000Z' });
   console.log(r.pages === 29 && r.arabic ? 'PASS' : 'FAIL', 'report built:', r.pages, 'pages, Arabic', r.arabic, r.pdf.length, 'bytes,', Date.now() - t, 'ms');
+  const S = 'This synthetic sentence has no approved Arabic wording yet.';
+  const e = await PDFDocument.create(); const g = await e.embedFont(StandardFonts.Helvetica); const q = e.addPage([612, 792]);
+  q.drawText('Hair Analysis', { x: 25, y: 640, size: 24, font: g }); q.drawText(S, { x: 25, y: 500, size: 9, font: g });
+  const cover = { fullName: 'Synthetic Check', phone: '', birth: '', email: 'check@example.test', kitId: 'TEST', labTestId: 'TEST', collectionDate: '', reportDate: '', stamp: '2026-12-24T00:00:00.000Z' };
+  const w = await composeReport(Buffer.from(await e.save()), cover, { wording: [{ lang: 'ar', scope: 'all_reports', source: S, text: '\u0646\u0635 \u0645\u0635\u062d\u062d' }, { lang: 'en', scope: 'all_reports', source: S, text: 'Corrected text.' }] });
+  console.log(w.untranslated.length === 0 && w.notFitting.length === 0 && w.texts.some((x) => x.english && x.arabicSaved) ? 'PASS' : 'FAIL', 'text corrections applied in English and Arabic');
 })().catch((e) => { console.log('FAIL', e.message); process.exit(1); });"
