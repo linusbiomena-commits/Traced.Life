@@ -1,6 +1,7 @@
 # TRACED: Changelog
 
-## 2026-12-24: Automatic customer report, sent by the reviewer's confirmation (owner request; NOT deployed)
+## 2026-12-24: Automatic customer report, sent by the reviewer's confirmation (owner request; LIVE)
+- **Live:** API `traced-api:7fac3d3` (`vm_74 ref` 0 failures, migration 0043 applied), website `tracedlife-r4595m583` (`dpl_Akdo5JJEtVPFAVJyaDp4iJXn3upc`).
 - The "Upload final report" step is gone. When the reviewer confirms QA, the system builds the customer's report from the US laboratory PDF (cover with the customer's details, the laboratory's English pages, the same pages in Arabic), scans and stores it, puts it in My Reports and sends one report-ready email. The reviewer sees the exact report first.
 - One reviewer is enough (new policy `reviewer_confirmed`, migration 0043). Physician review is unchanged: the report goes out when the reviewer accepts the physician's approval.
 - If creating, scanning or storing fails, the approval is kept, nothing is sent, the page says why and offers "Create & Send Report to Customer".

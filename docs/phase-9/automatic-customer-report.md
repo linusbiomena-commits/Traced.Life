@@ -1,6 +1,6 @@
 # Automatic customer report
 
-**Owner instruction:** 24 Dec 2026. **Status:** built and tested, not deployed.
+**Owner instruction:** 24 Dec 2026. **Status:** live since 24 Dec 2026 (`7fac3d3`).
 
 ## Flow
 1. The US laboratory uploads its PDF (unchanged: identity check, virus scan, encrypted storage). Nothing reaches the customer.
