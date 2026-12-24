@@ -7,9 +7,9 @@ import { enforceRateLimit } from '../../middleware/rate-limit.ts';
 import { requireAnyPermission, requirePermission, requireVerifiedEmail } from '../../middleware/rbac.ts';
 import { CHUNK_BYTES, putChunk } from './reports.service.ts';
 import {
-  acceptPhysicianDecision, approveQa, completePersonalisedUpload, CORRECTION_CODES, COVER_TEMPLATES, createPersonalisedUpload, customerFilePart, customerReports, partnerFilePart,
+  completePersonalisedUpload, confirmPhysician, confirmQa, CORRECTION_CODES, COVER_TEMPLATES, createPersonalisedUpload, customerFilePart, customerReports, partnerFilePart,
   partnerReports, physicianApprove, physicianDecide, PHYSICIAN_DECISIONS, reassignReviewer, referToPhysician, REFERRAL_REASONS, releaseEnabled, releaseReport, requireCorrection,
-  REVIEW_STATES, reviewDetail, reviewerFilePart, reviewQueue, reviewStaff, revokeReview, startReview,
+  previewFinal, previewSummary, REVIEW_STATES, sendFinal, reviewDetail, reviewerFilePart, reviewQueue, reviewStaff, revokeReview, startReview,
 } from './review.service.ts';
 
 // Phase 9 Milestone 5 routes (restricted synthetic pilot; 404 unless PILOT_REPORTS + PILOT_REPORT_RELEASE).
@@ -65,8 +65,9 @@ export function adminReviewRoutes(deps: Deps) {
   r.post('/report-review/:id/approve', requirePermission(deps, 'report.review'), async (c) => {
     releaseEnabled(deps); // after authentication and authorisation (no feature disclosure to others)
     const body = await parseBody(c, z.strictObject({ confirmKitId: z.string().trim().min(4).max(60), associationVerified: z.boolean(), privacyReviewCleared: z.boolean().optional(), notes,
-      physicianId: uuid.optional(), referral: referral.optional() }));
-    return c.json(await approveQa(deps, c.get('session')!, idParam(c), body, actorFrom(c)));
+      physicianId: uuid.optional(), referral: referral.optional(), code }));
+    await enforceRateLimit(deps.db, { key: `report_release:user:${c.get('session')!.userId}`, limit: 60, windowSeconds: 3600 });
+    return c.json(await confirmQa(deps, c.get('session')!, idParam(c), body, actorFrom(c)));
   });
 
   r.post('/report-review/:id/refer', requirePermission(deps, 'report.review'), async (c) => {
@@ -84,8 +85,30 @@ export function adminReviewRoutes(deps: Deps) {
 
   r.post('/report-review/:id/physician-accept', requirePermission(deps, 'report.review'), async (c) => {
     releaseEnabled(deps);
-    const body = await parseBody(c, z.strictObject({ notes }));
-    return c.json(await acceptPhysicianDecision(deps, c.get('session')!, idParam(c), body, actorFrom(c)));
+    const body = await parseBody(c, z.strictObject({ notes, code }));
+    await enforceRateLimit(deps.db, { key: `report_release:user:${c.get('session')!.userId}`, limit: 60, windowSeconds: 3600 });
+    return c.json(await confirmPhysician(deps, c.get('session')!, idParam(c), body, actorFrom(c)));
+  });
+
+  // The customer's report exactly as it will be sent (created in memory; nothing is stored or released).
+  r.get('/report-review/:id/preview', requirePermission(deps, 'report.read_content'), async (c) => {
+    releaseEnabled(deps);
+    const q = check(partQuery, c.req.query());
+    await enforceRateLimit(deps.db, { key: `report_read:user:${c.get('session')!.userId}`, limit: 600, windowSeconds: 3600 });
+    return c.json(await previewFinal(deps, c.get('session')!, idParam(c), q.part, actorFrom(c)), 200, NO_STORE);
+  });
+
+  r.get('/report-review/:id/preview/summary', requirePermission(deps, 'report.read_content'), async (c) => {
+    releaseEnabled(deps);
+    await enforceRateLimit(deps.db, { key: `report_read:user:${c.get('session')!.userId}`, limit: 600, windowSeconds: 3600 });
+    return c.json(await previewSummary(deps, c.get('session')!, idParam(c)), 200, NO_STORE);
+  });
+
+  r.post('/report-review/:id/send', requirePermission(deps, 'report.release'), async (c) => {
+    releaseEnabled(deps);
+    const body = await parseBody(c, z.strictObject({ code }));
+    await enforceRateLimit(deps.db, { key: `report_release:user:${c.get('session')!.userId}`, limit: 60, windowSeconds: 3600 });
+    return c.json(await sendFinal(deps, c.get('session')!, idParam(c), body.code, actorFrom(c)));
   });
 
   r.post('/report-review/:id/reassign', requirePermission(deps, 'report.review'), async (c) => {

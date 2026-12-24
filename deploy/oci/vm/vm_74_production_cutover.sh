@@ -39,7 +39,7 @@ oci os object get --auth instance_principal --namespace "$NS" --bucket-name trac
 pg() { docker exec traced-postgres psql -U postgres -d "${2:-traced}" -v ON_ERROR_STOP=1 -At -F ' | ' -c "$1"; }
 fails=0; ok() { echo "PASS  $1"; }; bad() { echo "FAIL  $1"; fails=$((fails + 1)); }
 FORBIDDEN='^(PILOT_REPORTS=true|PILOT_REPORT_RELEASE=true|PILOT_CONSENT_PACK=true|PILOT_BRANCH_DIRECTORY=true|PILOT_REGISTRATION_PHASE9=true|MAIL_CAPTURE_DOMAINS=|MAIL_DEV_DIR=|DEV_IDENTITY_VERIFICATION=true|TRUST_PROXY=|REPORT_STORAGE_DIR=|CLAMD_HOST=)'
-FORBIDDEN_POLICY='^PILOT_RELEASE_POLICY=' # any value other than two_person is refused by the server in production
+FORBIDDEN_POLICY='^PILOT_RELEASE_POLICY=' # any value other than reviewer_confirmed is refused by the server in production
 
 # Production env as the generator would write it, into a separate file (the live /run/traced/api.env is untouched).
 render_prod_env() { # $1 = output file
@@ -70,7 +70,7 @@ if [ "$ACT" = check ] || [ "$ACT" = switch ]; then
   E=$(mktemp -p /run/traced prodenv.XXXX); chmod 600 "$E"
   if render_prod_env "$E" && [ -s "$E" ]; then
     grep -Eq "$FORBIDDEN" "$E" && bad "rendered production env contains a pilot-only switch: $(grep -Eo "$FORBIDDEN" "$E" | cut -d= -f1 | xargs)" || ok "rendered production env has no pilot-only switch"
-    if grep -Eq "$FORBIDDEN_POLICY" "$E" && ! grep -q '^PILOT_RELEASE_POLICY=two_person$' "$E"; then bad "PILOT_RELEASE_POLICY set (production refuses it)"; fi
+    if grep -Eq "$FORBIDDEN_POLICY" "$E" && ! grep -q '^PILOT_RELEASE_POLICY=reviewer_confirmed$' "$E"; then bad "PILOT_RELEASE_POLICY set (production refuses it)"; fi
     grep -q '^NODE_ENV=production$' "$E" && grep -q '/traced$' <<<"$(grep '^DATABASE_URL=' "$E")" && ok "rendered: NODE_ENV=production, database traced" || bad "rendered env not production/traced"
     v=$(docker run --rm --network traced-db --env-file "$E" "traced-api:$NEW" node --import tsx -e "import('./server/src/config.ts').then(m=>{const c=m.loadConfig(process.env);console.log('config ok', c.env, 'mfaOptionalForAllRoles', 'reports', c.reports?'on':'off', 'release', c.releasePolicy, 'pilotKitSeqMax', c.pilotKitSeqMax, 'printedGuard', c.pilotPrintedKitGuard)}).catch(e=>{console.log('config REFUSED:', e.message);process.exit(1)})" 2>&1 | tail -1)
     [[ "$v" == "config ok production"* ]] && ok "the server accepts the production env: $v" || bad "server refuses the production env: $v"

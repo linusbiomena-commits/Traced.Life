@@ -13,6 +13,7 @@ import { consentState } from '../consents/pack.ts';
 import { patientInitials } from '../identifiers/identifiers.service.ts';
 import { enqueueEmail, kickOutbox } from '../mail/outbox.ts';
 import { ageParts } from '../registrations/rules.ts';
+import { composeReport, type Composed, type CoverDetails } from './final/compose.ts';
 import { scanWithClamd } from './clamav.ts';
 import { inspectPdf } from './inspect.ts';
 import { CHUNK_BYTES, reportStore, type ReportRow, displayKitId } from './reports.service.ts';
@@ -194,6 +195,11 @@ export async function singleReviewerEligibility(db: Queryable, deps: Deps, ctx: 
   return { eligible: reasons.length === 0, reasons };
 }
 
+/** Owner instruction, 24 Dec 2026: one reviewer's QA confirmation creates the final report and releases it. */
+const reviewerConfirmed = (deps: Deps) => (deps.config.releasePolicy ?? 'reviewer_confirmed') === 'reviewer_confirmed';
+/** May the same person approve QA and release? */
+const sameUserAllowed = async (db: Queryable, deps: Deps, ctx: Context) => reviewerConfirmed(deps) || (await singleReviewerEligibility(db, deps, ctx)).eligible;
+
 // ---- Routing (age at report date + laboratory-declared flags only) -------------------------------------------------
 export function routeFor(birth: string, reportDate: string, labFlags: { physician: boolean | null; toxicHigh: boolean | null }) {
   const age = ageParts(birth, reportDate);
@@ -303,7 +309,7 @@ export async function reviewDetail(deps: Deps, actor: SessionInfo, reportFileId:
   const who = async (id: string | null | undefined) => (id ? (await db.query<{ email: string }>('SELECT email FROM users WHERE id = $1', [id])).rows[0]?.email ?? null : null);
   const rv = ctx.review;
   const single = await singleReviewerEligibility(db, deps, ctx);
-  const problems = stateOf(ctx) === 'ready_for_release' ? await releaseProblems(db, ctx, actor.userId, single.eligible) : null;
+  const problems = stateOf(ctx) === 'ready_for_release' ? await releaseProblems(db, ctx, actor.userId, reviewerConfirmed(deps) || single.eligible) : null;
   return {
     reportFileId, state: stateOf(ctx), current: ctx.current,
     laboratoryReport: {
@@ -331,7 +337,7 @@ export async function reviewDetail(deps: Deps, actor: SessionInfo, reportFileId:
       releaseBlocked: Boolean(rv.physician_decision && rv.physician_decision !== 'approved'),
     },
     // Release policy for this record: two people, unless every synthetic single-reviewer condition holds (fails safe).
-    releasePolicy: { policy: deps.config.releasePolicy ?? 'two_person', singleReviewerEligible: single.eligible, reasons: single.reasons, problems },
+    releasePolicy: { policy: deps.config.releasePolicy ?? 'reviewer_confirmed', singleReviewerEligible: single.eligible, reasons: single.reasons, problems },
     personalised: personalised.map(personalisedView),
     history: events.map((e) => ({
       id: Number(e.id), action: e.action, from: e.from_state, to: e.to_state, reportVersion: e.report_version, reasonCode: e.reason_code, details: e.details,
@@ -369,6 +375,19 @@ async function checkPhysician(db: Queryable, physicianId: string | undefined) {
   if (physicianId && !(await activeWithRole(db, physicianId, PHYSICIAN_ROLES))) throw new AppError(422, 'PHYSICIAN_NOT_AVAILABLE', 'Choose an active physician reviewer.');
 }
 
+type QaInput = { confirmKitId: string; associationVerified: boolean; privacyReviewCleared?: boolean };
+async function checkQa(db: Queryable, ctx: Context, input: QaInput, reportFileId: string, meta: AuditMeta) {
+  if (input.associationVerified !== true) throw new AppError(422, 'ASSOCIATION_NOT_VERIFIED', 'Confirm that the report belongs to this patient, order and sample.');
+  // D10: the reviewer confirms the permanent Kit ID of the physical sample, and the report must be filed under that kit.
+  if (!kitAssociationValid(ctx) || input.confirmKitId.trim().toUpperCase() !== ctx.sample.kit_code) {
+    await audit(db, { ...meta, action: 'report.review_kit_mismatch', outcome: 'failure', targetType: 'report', targetId: reportFileId });
+    throw new AppError(422, 'KIT_ID_MISMATCH', 'The Kit ID you typed does not match the Kit ID of this report.');
+  }
+  if (ctx.lab.scan_status !== 'clean' || ctx.lab.status === 'quarantined') throw conflict('REPORT_NOT_SAFE', 'The laboratory file is quarantined or not scanned. It cannot be approved.');
+  // The automated privacy check was inconclusive (images, no text layer…): a person confirms it carries no identity.
+  if (ctx.lab.status === 'pending_review' && input.privacyReviewCleared !== true) throw new AppError(422, 'PRIVACY_REVIEW_REQUIRED', 'The automated privacy check was inconclusive. Open the file and confirm it carries no patient identity.');
+}
+
 export async function approveQa(deps: Deps, actor: SessionInfo, reportFileId: string, input: { confirmKitId: string; associationVerified: boolean; privacyReviewCleared?: boolean; notes?: string;
   physicianId?: string; referral?: ReferralInput }, meta: AuditMeta) {
   if (input.associationVerified !== true) throw new AppError(422, 'ASSOCIATION_NOT_VERIFIED', 'Confirm that the report belongs to this patient, order and sample.');
@@ -377,15 +396,8 @@ export async function approveQa(deps: Deps, actor: SessionInfo, reportFileId: st
     await tx.query('SELECT 1 FROM registrations WHERE id = (SELECT registration_id FROM report_files WHERE id = $1) FOR UPDATE', [reportFileId]);
     const ctx = await loadContext(tx, reportFileId, true);
     expectState(ctx, ['under_review']);
-    // D10: the reviewer confirms the permanent Kit ID of the physical sample, and the report must be filed under that kit.
-    if (!kitAssociationValid(ctx) || input.confirmKitId.trim().toUpperCase() !== ctx.sample.kit_code) {
-      await audit(tx, { ...meta, action: 'report.review_kit_mismatch', outcome: 'failure', targetType: 'report', targetId: reportFileId });
-      throw new AppError(422, 'KIT_ID_MISMATCH', 'The Kit ID you typed does not match the Kit ID of this report.');
-    }
-    if (ctx.lab.scan_status !== 'clean' || ctx.lab.status === 'quarantined') throw conflict('REPORT_NOT_SAFE', 'The laboratory file is quarantined or not scanned. It cannot be approved.');
+    await checkQa(tx, ctx, input, reportFileId, meta);
     if (ctx.lab.status === 'pending_review') {
-      // The automated privacy check was inconclusive (images, no text layer…): a person confirms it carries no identity.
-      if (input.privacyReviewCleared !== true) throw new AppError(422, 'PRIVACY_REVIEW_REQUIRED', 'The automated privacy check was inconclusive. Open the file and confirm it carries no patient identity.');
       await tx.query(`UPDATE report_files SET status = 'validated', status_changed_at = now() WHERE id = $1`, [reportFileId]);
       await event(tx, deps, actor, { reportFileId, action: 'privacy_review_cleared', from: 'under_review', to: 'under_review', version: ctx.lab.version, details: { reasonCodes: ctx.lab.findings }, requestId: meta.requestId });
     }
@@ -535,6 +547,204 @@ export async function reassignReviewer(deps: Deps, actor: SessionInfo, reportFil
   });
 }
 
+type FinalFile = { pdf: Buffer; fileName: string; coverTemplate: string; confirmations: Record<string, unknown>; scanEngine: string | null; pages: number;
+  action: 'personalised_uploaded' | 'personalised_generated'; details?: Record<string, unknown> };
+/** Stores a scanned final report as the current version and moves the review to "ready for release" (one transaction). */
+async function storeFinal(deps: Deps, actor: SessionInfo, reportFileId: string, f: FinalFile, meta: AuditMeta) {
+  const store = reportStore(deps);
+  const id = randomUUID();
+  return withTx(deps.db, async (tx) => {
+    await tx.query('SELECT 1 FROM registrations WHERE id = (SELECT registration_id FROM report_files WHERE id = $1) FOR UPDATE', [reportFileId]);
+    const ctx = await loadContext(tx, reportFileId, true);
+    const from = expectState(ctx, ['awaiting_personalisation', 'ready_for_release']);
+    const version = (await tx.query<{ v: number }>('SELECT coalesce(max(version), 0) + 1 AS v FROM report_personalised_files WHERE report_file_id = $1', [ctx.lab.id])).rows[0]!.v;
+    const put = await store.putReport(id, version, f.pdf);
+    try {
+      await tx.query(`UPDATE report_personalised_files SET status = 'superseded', status_changed_at = now() WHERE report_file_id = $1 AND status = 'current'`, [ctx.lab.id]);
+      await tx.query(
+        `INSERT INTO report_personalised_files (id, report_file_id, sample_id, registration_id, version, status, cover_template, confirmations, file_name, size_bytes, sha256,
+           storage_driver, storage_key, stored_bytes, scan_engine, scanned_at, pages, uploaded_by)
+         VALUES ($1, $2, $3, $4, $5, 'current', $6, $7, $8, $9, $10, $16, $11, $12, $13, now(), $14, $15)`,
+        [id, ctx.lab.id, ctx.lab.sample_id, ctx.lab.registration_id, version, f.coverTemplate, JSON.stringify(f.confirmations), f.fileName, f.pdf.length, put.sha256,
+          put.storageKey, put.storedBytes, f.scanEngine, f.pages, actor.userId, store.driver]);
+      await tx.query(`UPDATE report_reviews SET state = 'ready_for_release', personalised_id = $2 WHERE report_file_id = $1`, [ctx.lab.id, id]);
+      await event(tx, deps, actor, { reportFileId: ctx.lab.id, action: f.action, from, to: 'ready_for_release', version: ctx.lab.version, personalisedId: id,
+        details: { personalisedVersion: version, coverTemplate: f.coverTemplate, sha256: put.sha256, pages: f.pages, ...f.details }, requestId: meta.requestId });
+      return { id, version, from };
+    } catch (err) {
+      await store.removeReport(put.storageKey);
+      throw err;
+    }
+  });
+}
+
+// ---- Automatic final report (owner instruction, 24 Dec 2026) -------------------------------------------------------
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** "2026-12-05" → "05 Dec 2026" (the cover's date style); "2010-06" → "Jun 2010". */
+export function coverDate(v: string): string {
+  const [y, m, d] = v.split('-');
+  const month = MONTHS[Number(m) - 1];
+  return !month ? v : d ? `${d} ${month} ${y}` : `${month} ${y}`;
+}
+
+/** A few recent previews in memory only (no patient PDF on disk before it is approved, scanned and encrypted). */
+const previews = new WeakMap<object, Map<string, { at: number; value: Promise<Composed & { sha256: string }> }>>();
+const PREVIEW_STATES: ReviewState[] = ['under_review', 'awaiting_physician', 'physician_returned', 'awaiting_personalisation', 'ready_for_release'];
+const PREVIEW_MS = 10 * 60_000;
+
+/** Creates the customer's report from the stored laboratory PDF and the customer's own details. */
+async function composeFinal(deps: Deps, ctx: Context): Promise<Composed & { sha256: string }> {
+  if (ctx.lab.status === 'quarantined' || ctx.lab.scan_status !== 'clean') throw conflict('REPORT_NOT_SAFE', 'This file is quarantined or not scanned and cannot be used.');
+  const c = (await deps.db.query<{ phone: string | null; email: string; collected: string | null }>(
+    `SELECT coalesce(r.contact_phone, u.phone) AS phone, coalesce(r.contact_email, u.email) AS email, to_char(s.collected_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD') AS collected
+       FROM registrations r JOIN users u ON u.id = r.account_user_id JOIN samples s ON s.id = $2 WHERE r.id = $1`, [ctx.reg.id, ctx.sample.id])).rows[0]!;
+  const cover = {
+    fullName: `${ctx.patient.first_name} ${ctx.patient.last_name}`.trim(), phone: c.phone ?? '', email: String(c.email), birth: coverDate(ctx.patient.birth),
+    kitId: ctx.sample.kit_code ?? '', labTestId: ctx.lab.lab_test_id, collectionDate: c.collected ? coverDate(c.collected) : '', reportDate: coverDate(ctx.lab.report_date),
+    stamp: ctx.lab.uploaded_at.toISOString(),
+  };
+  const cache = previews.get(deps.db) ?? new Map();
+  previews.set(deps.db, cache);
+  for (const [k, v] of cache) if (Date.now() - v.at > PREVIEW_MS) cache.delete(k);
+  const key = sha256Hex(Buffer.from(JSON.stringify([ctx.lab.id, ctx.lab.sha256, cover])));
+  const hit = cache.get(key);
+  if (hit) return hit.value;
+  // The promise is kept, so opening the page and the file at the same moment builds the report once. Failures are not kept.
+  const value = buildFinal(deps, ctx, cover);
+  while (cache.size >= 3) cache.delete(cache.keys().next().value!);
+  cache.set(key, { at: Date.now(), value });
+  value.catch(() => cache.delete(key));
+  return value;
+}
+
+async function buildFinal(deps: Deps, ctx: Context, cover: CoverDetails): Promise<Composed & { sha256: string }> {
+  const laboratory = await reportStore(deps).getReport(ctx.lab.storage_key, ctx.lab.id, ctx.lab.version, ctx.lab.sha256).catch((err: unknown) => {
+    if (!(err instanceof ReportStorageError)) throw err;
+    log.error('report storage failed', { reportFileId: ctx.lab.id, error: err.message });
+    throw new AppError(503, 'REPORT_STORAGE_UNAVAILABLE', 'The report could not be read right now. Nothing was sent. Try again in a few minutes.');
+  });
+  let made: Composed;
+  try {
+    made = await composeReport(laboratory, cover);
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : 'compose_failed';
+    log.error('final report could not be created', { reportFileId: ctx.lab.id, error: reason.slice(0, 80) });
+    throw new AppError(422, 'REPORT_CREATE_FAILED', 'The customer report could not be created from the laboratory file. Nothing was sent.');
+  }
+  if (made.pdf.length > deps.config.reports!.maxBytes) throw new AppError(422, 'REPORT_CREATE_FAILED', 'The customer report is too large to store. Nothing was sent.');
+  return { ...made, sha256: sha256Hex(made.pdf) };
+}
+
+/** The cover carries the customer's phone and email: only the reviewers who send reports see it (not the physician). */
+function assertPreview(actor: SessionInfo, ctx: Context) {
+  if (!actor.permissions.has('report.personalise')) throw Errors.forbidden();
+  assertReviewScope(actor, ctx.review);
+  expectState(ctx, PREVIEW_STATES);
+}
+
+/** Facts about the report before it is opened: what the laboratory printed, and what stays in English. No file content. */
+export async function previewSummary(deps: Deps, actor: SessionInfo, reportFileId: string) {
+  const ctx = await loadContext(deps.db, reportFileId);
+  assertPreview(actor, ctx);
+  const f = await composeFinal(deps, ctx);
+  return { pages: f.pages, arabic: f.arabic, untranslated: f.untranslated, printed: f.printed };
+}
+
+/** Exactly what the customer will receive, shown to the reviewer before the confirmation (nothing is stored or sent). */
+export async function previewFinal(deps: Deps, actor: SessionInfo, reportFileId: string, partIndex: number, meta: AuditMeta) {
+  const ctx = await loadContext(deps.db, reportFileId);
+  assertPreview(actor, ctx);
+  const f = await composeFinal(deps, ctx);
+  const partCount = Math.max(1, Math.ceil(f.pdf.length / PART_BYTES));
+  if (partIndex >= partCount) throw new AppError(422, 'PART_INVALID', 'Unknown part of the file.');
+  await audit(deps.db, { ...meta, action: 'report.content_opened', outcome: 'success', targetType: 'report', targetId: reportFileId, metadata: { kind: 'preview', part: partIndex } });
+  return { fileName: finalName(ctx), sizeBytes: f.pdf.length, sha256: f.sha256, partCount, part: partIndex, data: f.pdf.subarray(partIndex * PART_BYTES, (partIndex + 1) * PART_BYTES).toString('base64') };
+}
+const finalName = (ctx: Context) => `TRACED-Report-${ctx.reg.tracking_id ?? ctx.sample.kit_code ?? 'final'}.pdf`;
+
+/** Conditions that no later step can fix; checked before anything changes and before the confirmation code is used. */
+const LATER = new Set(['NOT_READY_FOR_RELEASE', 'PERSONALISATION_MISSING', 'QA_REVIEW_MISSING', 'LAB_FILE_NOT_VALIDATED', 'PHYSICIAN_REVIEW_MISSING', 'PHYSICIAN_DECISION_NOT_ACCEPTED',
+  'CONSULTATION_DECISION_MISSING']);
+async function assertCanSend(deps: Deps, actor: SessionInfo, ctx: Context, meta: AuditMeta) {
+  if (!actor.permissions.has('report.release') || !actor.permissions.has('report.personalise')) throw Errors.forbidden();
+  const problems = (await releaseProblems(deps.db, ctx, actor.userId, true)).filter((x) => !LATER.has(x));
+  if (!problems.length) return;
+  await audit(deps.db, { ...meta, action: 'report.release_refused', outcome: 'failure', targetType: 'report', targetId: ctx.lab.id, metadata: { problems, codeChecked: false } });
+  throw conflict('RELEASE_NOT_ALLOWED', 'This report cannot be released yet.', { problems });
+}
+
+/** Creates, scans, stores and releases. The caller has already checked the fresh confirmation. */
+async function createAndRelease(deps: Deps, actor: SessionInfo, reportFileId: string, meta: AuditMeta) {
+  const ctx = await loadContext(deps.db, reportFileId);
+  expectState(ctx, ['awaiting_personalisation', 'ready_for_release']);
+  const f = await composeFinal(deps, ctx);
+  const scan = await scanWithClamd(deps.config.reports!.clamd, f.pdf);
+  if (scan.status === 'infected') throw new AppError(422, 'REPORT_INFECTED', 'The virus scan found a threat in this file. It was not stored.');
+  if (scan.status !== 'clean') throw new AppError(503, 'FINAL_SCAN_UNAVAILABLE', 'The virus scanner is not available. Nothing was sent. Try again in a few minutes.');
+  let stored: { id: string; version: number };
+  try {
+    stored = await storeFinal(deps, actor, reportFileId, { pdf: f.pdf, fileName: finalName(ctx), coverTemplate: COVER_TEMPLATES[0], confirmations: { createdAutomatically: true, reviewerConfirmed: true },
+      scanEngine: scan.engine, pages: f.pages, action: 'personalised_generated', details: { arabic: f.arabic, translated: f.translated, inEnglish: f.untranslated.length } }, meta);
+  } catch (err) {
+    if (!(err instanceof ReportStorageError)) throw err;
+    log.error('report storage failed', { reportFileId, error: err.message });
+    throw new AppError(503, 'REPORT_STORAGE_UNAVAILABLE', 'The report could not be stored right now. Nothing was sent. Try again in a few minutes.');
+  }
+  await audit(deps.db, { ...meta, action: 'report.personalised_generated', outcome: 'success', targetType: 'report', targetId: reportFileId, metadata: { personalisedId: stored.id, version: stored.version, sha256: f.sha256 } });
+  return releaseNow(deps, actor, reportFileId, meta);
+}
+
+type SendResult = { state: ReviewState; released: boolean; sendError?: string };
+/** After a recorded approval: a failure to create or send never undoes the approval; the reviewer can try again. */
+async function trySend(deps: Deps, actor: SessionInfo, reportFileId: string, meta: AuditMeta): Promise<SendResult> {
+  try {
+    const out = await createAndRelease(deps, actor, reportFileId, meta);
+    return { state: out.state, released: true };
+  } catch (err) {
+    const code = err instanceof AppError ? err.code : 'INTERNAL';
+    if (code === 'INTERNAL') log.error('automatic release failed', { reportFileId, error: err instanceof Error ? err.message : 'unknown' });
+    await audit(deps.db, { ...meta, action: 'report.release_refused', outcome: 'failure', targetType: 'report', targetId: reportFileId, metadata: { code, automatic: true } });
+    return { state: stateOf(await loadContext(deps.db, reportFileId)), released: false, sendError: code };
+  }
+}
+
+/** Reviewer's QA confirmation. When no physician is needed, the customer's report is created and sent straight away. */
+export async function confirmQa(deps: Deps, actor: SessionInfo, reportFileId: string, input: Parameters<typeof approveQa>[3] & { code?: string }, meta: AuditMeta) {
+  const { code, ...qa } = input;
+  if (!reviewerConfirmed(deps)) return approveQa(deps, actor, reportFileId, qa, meta);
+  const ctx = await loadContext(deps.db, reportFileId);
+  expectState(ctx, ['under_review']);
+  const route = routeFor(ctx.patient.birth, ctx.lab.report_date, { physician: ctx.lab.flag_physician_review, toxicHigh: ctx.lab.flag_toxic_high });
+  if (route.physicianRequired || qa.referral) return approveQa(deps, actor, reportFileId, qa, meta);
+  // The same checks approveQa repeats under lock, first here, so a typing mistake does not use up the code.
+  await checkQa(deps.db, ctx, qa, reportFileId, meta);
+  await assertCanSend(deps, actor, ctx, meta);
+  await freshCode(deps, actor, code, reportFileId, 'report.release', meta);
+  const approved = await approveQa(deps, actor, reportFileId, qa, meta);
+  return { ...approved, ...(await trySend(deps, actor, reportFileId, meta)) };
+}
+
+/** Accepting the physician's approval sends the report in the same step. */
+export async function confirmPhysician(deps: Deps, actor: SessionInfo, reportFileId: string, input: { notes?: string; code?: string }, meta: AuditMeta) {
+  const { code, ...rest } = input;
+  const ctx = await loadContext(deps.db, reportFileId);
+  if (!reviewerConfirmed(deps) || stateOf(ctx) !== 'physician_returned' || ctx.review?.physician_decision !== 'approved') return acceptPhysicianDecision(deps, actor, reportFileId, rest, meta);
+  await assertCanSend(deps, actor, ctx, meta);
+  await freshCode(deps, actor, code, reportFileId, 'report.release', meta);
+  await acceptPhysicianDecision(deps, actor, reportFileId, rest, meta);
+  return trySend(deps, actor, reportFileId, meta);
+}
+
+/** Try again after a failure (storage, scanner), or for a report approved before 24 Dec 2026. Fails with the exact reason. */
+export async function sendFinal(deps: Deps, actor: SessionInfo, reportFileId: string, code: string | undefined, meta: AuditMeta) {
+  if (!reviewerConfirmed(deps)) throw Errors.notFound();
+  const ctx = await loadContext(deps.db, reportFileId);
+  expectState(ctx, ['awaiting_personalisation', 'ready_for_release']);
+  await assertCanSend(deps, actor, ctx, meta);
+  await freshCode(deps, actor, code, reportFileId, 'report.release', meta);
+  return { ...(await createAndRelease(deps, actor, reportFileId, meta)), released: true };
+}
+
 // ---- Local personalisation (upload of the final PDF prepared in Saudi Arabia) -------------------------------------
 export type PersonalisedInput = {
   fileName: string; sizeBytes: number; sha256: string; coverTemplate: string;
@@ -542,6 +752,7 @@ export type PersonalisedInput = {
 };
 
 export async function createPersonalisedUpload(deps: Deps, actor: SessionInfo, reportFileId: string, input: PersonalisedInput, meta: AuditMeta) {
+  if (reviewerConfirmed(deps)) throw conflict('UPLOAD_NOT_USED', 'The final report is created automatically. No upload is needed.');
   const cfg = deps.config.reports!;
   const missing = Object.entries(input.confirmations).filter(([, v]) => v !== true).map(([k]) => k);
   if (missing.length) throw new AppError(422, 'CONFIRMATIONS_REQUIRED', 'Confirm every personalisation check before uploading.', { missing });
@@ -592,34 +803,12 @@ export async function completePersonalisedUpload(deps: Deps, actor: SessionInfo,
   // A final report is never stored unscanned: it can be released to a customer.
   if (scan.status !== 'clean') throw await fail(503, 'SCANNER_UNAVAILABLE', 'The virus scanner is not available. Try again later; nothing was stored.');
 
-  const id = randomUUID();
   const { coverTemplate, ...confirmations } = sess.confirmations as Record<string, unknown> & { coverTemplate: string };
-  const out = await withTx(deps.db, async (tx) => {
-    await tx.query('SELECT 1 FROM registrations WHERE id = (SELECT registration_id FROM report_files WHERE id = $1) FOR UPDATE', [sess.source_report_id]);
-    const ctx = await loadContext(tx, sess.source_report_id, true);
-    const from = expectState(ctx, ['awaiting_personalisation', 'ready_for_release']);
-    const version = (await tx.query<{ v: number }>('SELECT coalesce(max(version), 0) + 1 AS v FROM report_personalised_files WHERE report_file_id = $1', [ctx.lab.id])).rows[0]!.v;
-    const put = await store.putReport(id, version, pdf);
-    try {
-      await tx.query(`UPDATE report_personalised_files SET status = 'superseded', status_changed_at = now() WHERE report_file_id = $1 AND status = 'current'`, [ctx.lab.id]);
-      await tx.query(
-        `INSERT INTO report_personalised_files (id, report_file_id, sample_id, registration_id, version, status, cover_template, confirmations, file_name, size_bytes, sha256,
-           storage_driver, storage_key, stored_bytes, scan_engine, scanned_at, pages, uploaded_by)
-         VALUES ($1, $2, $3, $4, $5, 'current', $6, $7, $8, $9, $10, $16, $11, $12, $13, now(), $14, $15)`,
-        [id, ctx.lab.id, ctx.lab.sample_id, ctx.lab.registration_id, version, coverTemplate, JSON.stringify(confirmations), sess.file_name, sess.size_bytes, put.sha256,
-          put.storageKey, put.storedBytes, scan.engine, inspection.pages, actor.userId, store.driver]);
-      await tx.query(`UPDATE report_reviews SET state = 'ready_for_release', personalised_id = $2 WHERE report_file_id = $1`, [ctx.lab.id, id]);
-      await event(tx, deps, actor, { reportFileId: ctx.lab.id, action: 'personalised_uploaded', from, to: 'ready_for_release', version: ctx.lab.version, personalisedId: id,
-        details: { personalisedVersion: version, coverTemplate, sha256: put.sha256, pages: inspection.pages }, requestId: meta.requestId });
-      return { id, version, from };
-    } catch (err) {
-      await store.removeReport(put.storageKey);
-      throw err;
-    }
-  }).catch(async (err) => {
+  const out = await storeFinal(deps, actor, sess.source_report_id, { pdf, fileName: sess.file_name, coverTemplate, confirmations, scanEngine: scan.engine, pages: inspection.pages,
+    action: 'personalised_uploaded' }, meta).catch(async (err) => {
     // G7: remote store unreachable or write refused. Nothing is recorded; the reviewer uploads again.
     if (err instanceof ReportStorageError) {
-      log.error('report storage failed', { personalisedId: id, error: err.message });
+      log.error('report storage failed', { reportFileId: sess.source_report_id, error: err.message });
       throw await fail(503, 'REPORT_STORAGE_UNAVAILABLE', 'The report could not be stored right now. Nothing was saved. Upload it again in a few minutes.');
     }
     throw err;
@@ -666,19 +855,22 @@ export async function releaseReport(deps: Deps, actor: SessionInfo, reportFileId
   // Milestone 6 (UX, no weakening): unmet conditions are reported BEFORE the authenticator code is checked, so a refused
   // release does not use up the code. The code is still single-use, and every condition is checked again under lock.
   const preCtx = await loadContext(deps.db, reportFileId);
-  const preSingle = await singleReviewerEligibility(deps.db, deps, preCtx);
-  const pre = await releaseProblems(deps.db, preCtx, actor.userId, preSingle.eligible);
+  const pre = await releaseProblems(deps.db, preCtx, actor.userId, await sameUserAllowed(deps.db, deps, preCtx));
   if (pre.length) {
     await audit(deps.db, { ...meta, action: 'report.release_refused', outcome: 'failure', targetType: 'report', targetId: reportFileId, metadata: { problems: pre, codeChecked: false } });
     throw conflict('RELEASE_NOT_ALLOWED', 'This report cannot be released yet.', { problems: pre });
   }
   await freshCode(deps, actor, code, reportFileId, 'report.release', meta);
+  return releaseNow(deps, actor, reportFileId, meta);
+}
+
+/** The release itself: every condition is checked again under lock. */
+async function releaseNow(deps: Deps, actor: SessionInfo, reportFileId: string, meta: AuditMeta) {
   const out = await withTx(deps.db, async (tx) => {
     await tx.query('SELECT 1 FROM registrations WHERE id = (SELECT registration_id FROM report_files WHERE id = $1) FOR UPDATE', [reportFileId]);
     await tx.query('SELECT 1 FROM samples WHERE id = (SELECT sample_id FROM report_files WHERE id = $1) FOR UPDATE', [reportFileId]);
     const ctx = await loadContext(tx, reportFileId, true);
-    const single = await singleReviewerEligibility(tx, deps, ctx);
-    const problems = await releaseProblems(tx, ctx, actor.userId, single.eligible);
+    const problems = await releaseProblems(tx, ctx, actor.userId, await sameUserAllowed(tx, deps, ctx));
     if (problems.length) {
       await audit(tx, { ...meta, action: 'report.release_refused', outcome: 'failure', targetType: 'report', targetId: reportFileId, metadata: { problems } });
       throw conflict('RELEASE_NOT_ALLOWED', 'This report cannot be released yet.', { problems });
@@ -692,7 +884,7 @@ export async function releaseReport(deps: Deps, actor: SessionInfo, reportFileId
       await tx.query(`UPDATE report_reviews SET state = 'replaced' WHERE report_file_id = $1`, [x.report_file_id]);
       await event(tx, deps, actor, { reportFileId: x.report_file_id, action: 'replaced', from: 'released', to: 'replaced', version: x.report_version, details: { replacedBy: reportFileId }, requestId: meta.requestId });
     }
-    const releasePolicy = ctx.review!.qa_by === actor.userId ? 'synthetic_single_reviewer' : 'two_person';
+    const releasePolicy = reviewerConfirmed(deps) ? 'reviewer_confirmed' : ctx.review!.qa_by === actor.userId ? 'synthetic_single_reviewer' : 'two_person';
     await tx.query(`UPDATE report_reviews SET state = 'released', released_id = $2, released_by = $3, released_at = now(), release_policy = $4 WHERE report_file_id = $1`,
       [reportFileId, personalisedId, actor.userId, releasePolicy]);
     await event(tx, deps, actor, { reportFileId, action: 'released', from: 'ready_for_release', to: 'released', version: ctx.lab.version, personalisedId,

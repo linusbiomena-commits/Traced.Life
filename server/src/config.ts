@@ -80,9 +80,11 @@ const schema = z.object({
   // Phase 9 Milestone 5 (restricted pilot only): LinusBio MENA report review, physician review, local personalisation,
   // authorised release and customer/partner delivery of SYNTHETIC reports. Refused in production (no approved release policy).
   PILOT_REPORT_RELEASE: bool.default(false),
-  // Revised report workflow: 'synthetic_single_reviewer' lets the QA reviewer release eligible SYNTHETIC pilot records
+  // Owner instruction, 24 Dec 2026: 'reviewer_confirmed' (default, and always used in production): the reviewer's QA
+  // confirmation creates the final report from the laboratory PDF and releases it. The older policies stay for the pilot:
+  // 'synthetic_single_reviewer' lets the QA reviewer release eligible SYNTHETIC pilot records
   // (record-level checks in review.service.ts); everything else keeps the two-person release. Refused in production.
-  PILOT_RELEASE_POLICY: z.enum(['two_person', 'synthetic_single_reviewer']).default('two_person'),
+  PILOT_RELEASE_POLICY: z.enum(['reviewer_confirmed', 'two_person', 'synthetic_single_reviewer']).default('reviewer_confirmed'),
   REPORT_STORAGE_DIR: z.string().default('.dev-reports'),
   REPORT_MAX_MB: z.coerce.number().int().min(1).max(25).default(25),
   // Uploads are refused when the store would exceed this size, or when the disk would keep less than
@@ -158,7 +160,7 @@ export type Config = {
   consentPackRevision?: 'v1.0' | 'v1.1' | 'r2';
   /** Phase 9 Milestone 5: report review, release and delivery (pilot only; needs `reports`). */
   reportRelease?: boolean;
-  releasePolicy?: 'two_person' | 'synthetic_single_reviewer';
+  releasePolicy?: 'reviewer_confirmed' | 'two_person' | 'synthetic_single_reviewer';
   reports?: { dir: string; maxBytes: number; quotaBytes: number; minFreeBytes: number; clamd?: { host: string; port: number };
     objectStorage?: { namespace: string; bucket: string; region: string } };
   schedulerOidcAudience?: string;
@@ -192,7 +194,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (e.PILOT_CONSENT_PACK) throw new Error('PILOT_CONSENT_PACK is for the restricted pilot only; production always uses the published, approved consent pack v1.0');
     if (e.PILOT_CONSENT_PACK_REVISION !== 'v1.0') throw new Error('PILOT_CONSENT_PACK_REVISION is for the restricted pilot only; production serves the approved v1.0');
     if (e.PILOT_BRANCH_DIRECTORY) throw new Error('PILOT_BRANCH_DIRECTORY is for the restricted pilot only; real branches must be authorised by the partner first');
-    if (e.PILOT_RELEASE_POLICY !== 'two_person') throw new Error('PILOT_RELEASE_POLICY is for the restricted synthetic pilot only; production release needs the approved clinical release policy');
+    if (e.PILOT_RELEASE_POLICY !== 'reviewer_confirmed') throw new Error('PILOT_RELEASE_POLICY is for the restricted synthetic pilot only; production always uses the owner-approved reviewer-confirmed release');
     if (e.PILOT_REPORT_RELEASE) throw new Error('PILOT_REPORT_RELEASE is for the restricted pilot only; real report release needs the approved clinical release policy and storage');
     if (e.PILOT_REPORTS) throw new Error('PILOT_REPORTS is for the restricted pilot only (synthetic reports on the server disk); production reports need the approved private bucket');
     if (e.REPORTS_ENABLED && (!e.REPORT_BUCKET || !e.REPORT_BUCKET_NAMESPACE)) throw new Error('REPORTS_ENABLED needs REPORT_BUCKET and REPORT_BUCKET_NAMESPACE: production reports are stored only in the approved private bucket');
@@ -252,7 +254,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     customerStatusEmails: e.CUSTOMER_STATUS_EMAILS,
     branchDirectory: e.NODE_ENV !== 'production' && e.PILOT_BRANCH_DIRECTORY,
     reportRelease: e.NODE_ENV === 'production' ? e.REPORTS_ENABLED : e.PILOT_REPORTS && e.PILOT_REPORT_RELEASE,
-    releasePolicy: e.NODE_ENV !== 'production' && e.PILOT_REPORTS && e.PILOT_REPORT_RELEASE ? e.PILOT_RELEASE_POLICY : 'two_person',
+    releasePolicy: e.NODE_ENV !== 'production' && e.PILOT_REPORTS && e.PILOT_REPORT_RELEASE ? e.PILOT_RELEASE_POLICY : 'reviewer_confirmed',
     consentPack: e.NODE_ENV === 'production' || e.PILOT_CONSENT_PACK,
     consentPackRevision: e.NODE_ENV === 'production' ? 'v1.0' : e.PILOT_CONSENT_PACK_REVISION,
     reports: (e.NODE_ENV === 'production' ? e.REPORTS_ENABLED : e.PILOT_REPORTS) ? {

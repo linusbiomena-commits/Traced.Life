@@ -54,9 +54,9 @@ export function createApi(deps: Deps): Hono<AppEnv> {
   });
   const tooLarge = (c: Context) => c.json({ error: { code: 'PAYLOAD_TOO_LARGE', message: 'Request body is too large.' } }, 413);
   const smallBody = bodyLimit({ maxSize: 32 * 1024, onError: tooLarge });
-  // Phase 9 Package 1: only report upload chunks (base64 JSON, ≤ 2 MiB of file each) may be larger.
+  // Phase 9 Package 1: only report upload chunks (laboratory; reviewer's final report under the older policy; base64 JSON, ≤ 2 MiB of file each) may be larger.
   const chunkBody = bodyLimit({ maxSize: CHUNK_BODY_LIMIT, onError: tooLarge });
-  const CHUNK_PATH = /^\/api\/v1\/lab\/reports\/uploads\/[0-9a-f-]{36}\/chunks$/;
+  const CHUNK_PATH = /^\/api\/v1\/(?:lab\/reports|admin\/report-review)\/uploads\/[0-9a-f-]{36}\/chunks$/;
   api.use('*', (c, next) => (c.req.method === 'POST' && CHUNK_PATH.test(c.req.path) ? chunkBody(c, next) : smallBody(c, next)));
   api.use('*', sessionLoader(deps));
   api.use('*', csrfProtection(deps));

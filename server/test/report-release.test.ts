@@ -41,6 +41,7 @@ beforeAll(async () => {
   await new Promise<void>((r) => clamd.listen(0, '127.0.0.1', () => r()));
   t.config.reports = { dir, maxBytes: 25 * 1024 * 1024, quotaBytes: 500 * 1024 * 1024, minFreeBytes: 10 * 1024 * 1024, clamd: { host: '127.0.0.1', port: (clamd.address() as { port: number }).port } };
   t.config.reportRelease = true;
+  t.config.releasePolicy = 'two_person'; // the older flow (upload, second person); the default is tested in report-automatic-release.test.ts
   const { rows } = await t.db.query<{ code: string; id: string }>('SELECT code, id FROM collection_branches');
   branch = Object.fromEntries(rows.map((r) => [r.code, r.id]));
   lab = await t.labOperator();

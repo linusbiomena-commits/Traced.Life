@@ -17,6 +17,7 @@ beforeAll(async () => {
   // Report areas are behind pilot flags; switch them on (nothing is uploaded) so every role's area is reachable.
   t.config.reports = { dir: path.join(os.tmpdir(), 'traced-optional-2fa'), maxBytes: 1024 * 1024, quotaBytes: 1024 * 1024, minFreeBytes: 0 };
   t.config.reportRelease = true;
+  t.config.releasePolicy = 'two_person'; // the older flow (upload, second person); the default is tested in report-automatic-release.test.ts
 });
 afterAll(async () => t.close());
 

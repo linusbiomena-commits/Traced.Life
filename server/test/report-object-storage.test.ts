@@ -45,6 +45,7 @@ beforeAll(async () => {
   t.config.reports.objectStorage = { namespace: 'testns', bucket: 'traced-production-reports', region: 'me-riyadh-1' };
   t.deps.reportObjects = bucket;
   t.config.reportRelease = true;
+  t.config.releasePolicy = 'two_person'; // the older flow (upload, second person); the default is tested in report-automatic-release.test.ts
   const { rows } = await t.db.query<{ code: string; id: string }>('SELECT code, id FROM collection_branches');
   branch = Object.fromEntries(rows.map((r) => [r.code, r.id]));
   lab = await t.labOperator();
@@ -141,7 +142,7 @@ describe('production configuration', () => {
     const on = loadConfig({ ...PROD, REPORTS_ENABLED: 'true', REPORT_BUCKET: 'traced-production-reports', REPORT_BUCKET_NAMESPACE: 'axabc', CLAMD_HOST: 'traced-clamav', REPORT_STORAGE_DIR: '/var/lib/traced/reports' });
     expect(on.reports).toMatchObject({ dir: '/var/lib/traced/reports', clamd: { host: 'traced-clamav' }, objectStorage: { namespace: 'axabc', bucket: 'traced-production-reports', region: 'me-riyadh-1' } });
     expect(on.reportRelease).toBe(true);
-    expect(on.releasePolicy).toBe('two_person');
+    expect(on.releasePolicy).toBe('reviewer_confirmed');
   });
 });
 

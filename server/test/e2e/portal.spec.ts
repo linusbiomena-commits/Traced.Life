@@ -162,7 +162,7 @@ test('English: sign up, verify, sign in, empty dashboard, register a child, conf
   await page.getByRole('button', { name: 'Continue' }).click();
 
   // Step 4 — collection: fixed product/sample/country, branches from the database
-  await expect(page.getByText('Saudi Arabia')).toBeVisible();
+  await expect(page.getByText('Saudi Arabia', { exact: true })).toBeVisible();
   await expect(page.getByText('Hair', { exact: true })).toBeVisible();
   await page.getByLabel(/\[DEV\] Riyadh sample branch/).check();
   await shot(page, '09-register-step4-collection-en');

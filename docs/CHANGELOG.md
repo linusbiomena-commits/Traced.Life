@@ -1,5 +1,13 @@
 # TRACED: Changelog
 
+## 2026-12-24: Automatic customer report, sent by the reviewer's confirmation (owner request; NOT deployed)
+- The "Upload final report" step is gone. When the reviewer confirms QA, the system builds the customer's report from the US laboratory PDF (cover with the customer's details, the laboratory's English pages, the same pages in Arabic), scans and stores it, puts it in My Reports and sends one report-ready email. The reviewer sees the exact report first.
+- One reviewer is enough (new policy `reviewer_confirmed`, migration 0043). Physician review is unchanged: the report goes out when the reviewer accepts the physician's approval.
+- If creating, scanning or storing fails, the approval is kept, nothing is sent, the page says why and offers "Create & Send Report to Customer".
+- Fixed: a final report over 32 KB was refused with "The request is too large" (the size limit only allowed laboratory uploads).
+- Laboratory sentences without approved Arabic stay in English on the Arabic pages and are listed for the reviewer. Draft Arabic for the laboratory's newer wording awaits approval: `docs/phase-9/arabic-report-wording-draft.md`.
+- New libraries: `pdf-lib`, `@pdf-lib/fontkit`, `bidi-js`; font IBM Plex Sans Arabic (OFL). No external service.
+
 ## 2026-12-24: Full date of birth for the US laboratory and collection staff (owner request; LIVE)
 - The laboratory sample view and the staff portal (QR check, sample page, history, recent collections) show the date of birth (day, month, year) next to the age. API field `patientDateOfBirth`; the laboratory questionnaire's date-of-birth line now shows it too. Old month-only records show month and year; no day is invented.
 - Unchanged: no names, contacts or ID numbers; laboratory lists and the LinusBio MENA logistics portal carry no patient data. Sample and QR scans log `patient.date_of_birth` in the audit trail. No migration.

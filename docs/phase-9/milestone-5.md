@@ -1,5 +1,7 @@
 # Phase 9 Milestone 5: report review, physician review, personalisation and customer delivery
 
+> **Amended 24 Dec 2026 (owner):** steps 6 and 7 (upload of the final report, release by a second person) are replaced by `automatic-customer-report.md`. The older flow remains only for the synthetic pilot (`PILOT_RELEASE_POLICY=two_person`).
+
 **Owner authorisation:** 30 Nov 2026 (Account 2 handover brief §29–§41).
 **Scope:** restricted synthetic pilot only, behind `PILOT_REPORT_RELEASE`. The switch is refused in production and is off unless `PILOT_REPORTS` is on.
 **Migration:** `0022_report_review_release.sql`, additive, applied to `traced_preview` only. Production `traced` stays at 0001–0011.

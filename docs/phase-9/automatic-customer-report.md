@@ -1,0 +1,22 @@
+# Automatic customer report
+
+**Owner instruction:** 24 Dec 2026. **Status:** built and tested, not deployed.
+
+## Flow
+1. The US laboratory uploads its PDF (unchanged: identity check, virus scan, encrypted storage). Nothing reaches the customer.
+2. The reviewer starts QA and opens **Customer's report**: exactly the file the customer will receive. The page also shows what the laboratory printed (name, test ID, birth date, sex, collection date), warns when the test ID differs, and lists text that stays in English.
+3. The reviewer types the Kit ID, confirms the association and confirms with an authenticator code (or password). The system creates the report, scans it, stores it encrypted, releases it and sends one report-ready email.
+4. Under 18, laboratory flag yes or missing, or adult toxic flag missing: QA sends the record to a physician instead. The report goes out when the reviewer accepts the physician's approval. Any other decision blocks it.
+
+If creating, scanning or storing fails, the approval stays, nothing is sent, and **Create & Send Report to Customer** tries again.
+
+## The report
+Cover LBM-TRC-RPT-COV v1.0 with the customer's details, then the laboratory's pages, then the same pages in Arabic with the laboratory's own charts and numbers. The laboratory's coded name is replaced by the customer's name. The stored laboratory file never changes.
+
+Arabic is taken only from the owner's approved bilingual sample (`final/arabic.mjs`). Any other sentence stays in English. Drafts for the laboratory's newer wording are in `arabic-report-wording-draft.md` and are switched off. The exposure guidance differs per patient, so new sentences will keep appearing until the laboratory supplies Arabic or more wording is approved.
+
+## Technical
+- `final/compose.worker.mjs`: separate thread, 384 MB, 60 seconds, no network. The same input gives the same file.
+- Policy `reviewer_confirmed` (default; the only one production accepts). Migration `0043`.
+- `GET /admin/report-review/:id/preview` and `/preview/summary` (reviewers only; the cover has the customer's phone and email), `POST /admin/report-review/:id/send`. `/approve` and `/physician-accept` take the confirmation `code`.
+- `scripts/build-report-cover.mjs` rebuilds the blank cover from the owner's sample.
