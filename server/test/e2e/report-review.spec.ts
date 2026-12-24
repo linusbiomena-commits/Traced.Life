@@ -20,8 +20,18 @@ const review = (over: Record<string, unknown> = {}, minor = false) => ({
   review: null, releasePolicy: { policy: 'reviewer_confirmed', singleReviewerEligible: false, reasons: [], problems: null }, personalised: [], history: [], ...over,
 });
 
+const SHA = 'b'.repeat(64);
+const NEW = 'A laboratory sentence without approved Arabic.';
+const RESULT = 'Your zinc levels were ELEVATED throughout.';
+const startTexts = () => [
+  { source: 'Zinc is an essential mineral found in foods.', kind: 'text', pages: [5], arabic: 'الزنك معدن أساسي يوجد في الأطعمة.', arabicSaved: false, draftArabic: null, english: null },
+  { source: RESULT, kind: 'result', pages: [5], arabic: null, arabicSaved: false, draftArabic: 'كانت مستويات الزنك لديك مرتفعة طوال الفترة.', english: null },
+  { source: NEW, kind: 'text', pages: [11], arabic: null, arabicSaved: false, draftArabic: null, english: null },
+];
+
 async function open(page: Page, lang: 'en' | 'ar', first: ReturnType<typeof review>, approve: Record<string, unknown>) {
   let current = first;
+  let texts: Record<string, unknown>[] = startTexts();
   const sent: Record<string, unknown>[] = [];
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(e.message));
@@ -31,7 +41,15 @@ async function open(page: Page, lang: 'en' | 'ar', first: ReturnType<typeof revi
     const json = (body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
     if (p === '/auth/me') return json({ user: { id: 'u1', email: 'reviewer@example.test', emailVerified: true, locale: lang, roles: ['report_reviewer'], permissions: PERMS, mfa: { required: false, enrolled: true, verified: true } }, csrfToken: 'x' });
     if (p === `/admin/report-review/${ID}`) return json({ review: current });
-    if (p.endsWith('/preview/summary')) return json({ pages: 3, arabic: true, untranslated: [{ page: 1, text: 'A laboratory sentence without approved Arabic.' }], printed: { name: ['Coded Sample'], testId: ['LB999'] } });
+    if (p.endsWith('/preview/summary')) return json({ pages: 3, arabic: true, untranslated: texts.filter((x) => !x.arabic).map((x) => ({ page: 1, text: x.source })), printed: { name: ['Coded Sample'], testId: ['LB999'] },
+      sha256: SHA, texts, notFitting: [], wordingEditable: true });
+    if (p.endsWith('/wording')) {
+      const body = route.request().postDataJSON() as { remember: boolean; changes: { lang: string; source: string; text: string }[] };
+      sent.push({ path: 'wording', ...body });
+      if (body.changes.some((c) => c.text.includes('منخفضة'))) return route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: { code: 'RESULT_CHANGED', message: 'x', details: { source: RESULT } } }) });
+      texts = texts.map((x) => { const c = body.changes.find((y) => y.source === x.source && y.lang === 'ar'); const e = body.changes.find((y) => y.source === x.source && y.lang === 'en'); return { ...x, ...(c ? { arabic: c.text, arabicSaved: true } : {}), ...(e ? { english: e.text } : {}) }; });
+      return json({ saved: body.changes.length, remembered: body.remember });
+    }
     if (p.endsWith('/preview')) return json({ fileName: 'r.pdf', sizeBytes: pdf.length, sha256: createHash('sha256').update(pdf).digest('hex'), partCount: 1, part: 0, data: pdf.toString('base64') });
     if (p.endsWith('/approve') || p.endsWith('/send')) {
       sent.push({ path: p.split('/').at(-1), ...route.request().postDataJSON() });
@@ -50,7 +68,7 @@ test('reviewer: checks the customer report and sends it with one confirmation; t
   await expect(page.locator('input[type=file]')).toHaveCount(0);
   await expect(page.getByText('Upload final report')).toHaveCount(0);
   await expect(page.getByText('The test ID in the laboratory file is not the one entered')).toBeVisible();
-  await expect(page.getByText('no approved Arabic wording yet: 1')).toBeVisible();
+  await expect(page.getByText('no approved Arabic wording yet: 2')).toBeVisible();
   await page.screenshot({ path: 'test-results/report-review-en.png', fullPage: true });
   const card = page.locator('.p-card', { hasText: 'This is exactly what the customer will receive' }).last();
   await card.getByRole('button', { name: 'View' }).click();
@@ -63,7 +81,7 @@ test('reviewer: checks the customer report and sends it with one confirmation; t
   await page.locator('[data-step-up=code]').first().fill('123456');
   await page.getByRole('button', { name: 'Confirm QA & Send Report to Customer' }).click();
   await expect(page.getByText('Report released. The customer has been notified.')).toBeVisible();
-  expect(sent).toEqual([{ path: 'approve', confirmKitId: 'TRC-SA-000001', associationVerified: true, code: '123456' }]);
+  expect(sent).toEqual([{ path: 'approve', confirmKitId: 'TRC-SA-000001', associationVerified: true, code: '123456', previewSha256: SHA }]);
   expect(problems).toEqual([]);
 });
 
@@ -77,7 +95,7 @@ test('reviewer: when the report could not be sent, the page says why and offers 
   await page.locator('[data-step-up=code]').first().fill('654321');
   await page.getByRole('button', { name: 'Create & Send Report to Customer' }).click();
   await expect(page.getByText('Report released. The customer has been notified.')).toBeVisible();
-  expect(sent.at(-1)).toEqual({ path: 'send', code: '654321' });
+  expect(sent.at(-1)).toEqual({ path: 'send', code: '654321', previewSha256: SHA });
 });
 
 test('reviewer: referring to a physician, or a child’s report, does not ask for a code or promise to send (EN, AR)', async ({ page }) => {
@@ -91,4 +109,49 @@ test('reviewer: referring to a physician, or a child’s report, does not ask fo
   await expect(page.getByRole('button', { name: 'تأكيد مراجعة الجودة وإرسال التقرير إلى العميل' })).toHaveCount(0);
   await expect(page.getByText('هذا ما سيتلقاه العميل تمامًا')).toBeVisible();
   await page.screenshot({ path: 'test-results/report-review-ar.png', fullPage: true });
+});
+
+test('reviewer: corrects the text; drafts are used one by one, results stay locked, unsaved changes stop the sending (EN, AR)', async ({ page }) => {
+  const { sent, problems } = await open(page, 'en', review(), { state: 'released', released: true });
+  await page.getByText('Review and edit the report text (2 without Arabic)').click();
+  const cards = page.locator('[data-wording]:visible');
+  await expect(cards).toHaveCount(2); // only what needs Arabic at first
+  const result = page.locator('[data-wording=result]');
+  await expect(result.getByLabel('English text')).toHaveCount(0);
+  await expect(result.getByText('so its English cannot be changed')).toBeVisible();
+  await expect(result.getByLabel('Arabic text')).toHaveValue(''); // a draft is never filled in by itself
+  await page.getByRole('button', { name: 'Save text changes' }).click();
+  await expect(page.getByText('There are no changes to save.')).toBeVisible();
+  // A refused text is explained at once and nothing is lost.
+  await result.getByLabel('Arabic text').fill('كانت مستويات الزنك لديك منخفضة طوال الفترة.');
+  await page.getByRole('button', { name: 'Save text changes' }).click();
+  await expect(page.getByText('The numbers, levels and element names must stay the same')).toBeVisible();
+  await result.getByRole('button', { name: 'Use this draft' }).click();
+  const added = page.locator('[data-wording=text]:visible'); // the only visible one needs Arabic
+  await added.getByLabel('Arabic text').fill('جملة صححها المراجع.');
+  await added.getByLabel('English text').fill('A clearer sentence.');
+  await page.screenshot({ path: 'test-results/report-wording-en.png', fullPage: true });
+  // Not saved yet: the report is not sent.
+  await page.getByLabel(/Kit ID/).first().fill('TRC-SA-000001');
+  await page.getByLabel('I have checked that this report belongs to this patient, order and sample.').check();
+  await page.locator('[data-step-up=code]').first().fill('123456');
+  await page.getByRole('button', { name: 'Confirm QA & Send Report to Customer' }).click();
+  await expect(page.getByText('You have text changes that are not saved.')).toBeVisible();
+  expect(sent.filter((x) => x.path === 'approve')).toEqual([]);
+  await expect(page.getByLabel('Also use these corrections in future reports')).toBeChecked();
+  await page.getByRole('button', { name: 'Save text changes' }).click();
+  await expect(page.getByText('Saved: 3. The report is updated, and future reports will use these corrections.')).toBeVisible();
+  expect(sent.at(-1)).toEqual({ path: 'wording', remember: true, changes: [
+    { lang: 'ar', source: RESULT, text: 'كانت مستويات الزنك لديك مرتفعة طوال الفترة.' }, { lang: 'en', source: NEW, text: 'A clearer sentence.' }, { lang: 'ar', source: NEW, text: 'جملة صححها المراجع.' }] });
+  await expect(page.getByText('no approved Arabic wording yet')).toHaveCount(0);
+  await expect(page.getByLabel(/Kit ID/).first()).toHaveValue('TRC-SA-000001'); // the QA form keeps what was typed
+  await page.getByRole('button', { name: 'Confirm QA & Send Report to Customer' }).click();
+  await expect(page.getByText('Report released. The customer has been notified.')).toBeVisible();
+  expect(problems).toEqual([]);
+
+  await page.unrouteAll();
+  await open(page, 'ar', review(), { state: 'released', released: true });
+  await page.getByText('مراجعة نص التقرير وتعديله (2 بلا صياغة عربية)').click();
+  await expect(page.getByRole('button', { name: 'حفظ تعديلات النص' })).toBeVisible();
+  await page.screenshot({ path: 'test-results/report-wording-ar.png', fullPage: true });
 });

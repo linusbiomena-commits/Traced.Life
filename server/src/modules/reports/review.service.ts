@@ -13,7 +13,8 @@ import { consentState } from '../consents/pack.ts';
 import { patientInitials } from '../identifiers/identifiers.service.ts';
 import { enqueueEmail, kickOutbox } from '../mail/outbox.ts';
 import { ageParts } from '../registrations/rules.ts';
-import { composeReport, type Composed, type CoverDetails } from './final/compose.ts';
+import { composeReport, type Composed, type CoverDetails, type SavedWording } from './final/compose.ts';
+import { cleanText, loadWording, sameSource, saveWording, withChanges, wordingProblem, type WordingChange } from './wording.store.ts';
 import { scanWithClamd } from './clamav.ts';
 import { inspectPdf } from './inspect.ts';
 import { CHUNK_BYTES, reportStore, type ReportRow, displayKitId } from './reports.service.ts';
@@ -593,7 +594,7 @@ const PREVIEW_STATES: ReviewState[] = ['under_review', 'awaiting_physician', 'ph
 const PREVIEW_MS = 10 * 60_000;
 
 /** Creates the customer's report from the stored laboratory PDF and the customer's own details. */
-async function composeFinal(deps: Deps, ctx: Context): Promise<Composed & { sha256: string }> {
+async function composeFinal(deps: Deps, ctx: Context, candidate?: SavedWording[]): Promise<Composed & { sha256: string }> {
   if (ctx.lab.status === 'quarantined' || ctx.lab.scan_status !== 'clean') throw conflict('REPORT_NOT_SAFE', 'This file is quarantined or not scanned and cannot be used.');
   const c = (await deps.db.query<{ phone: string | null; email: string; collected: string | null }>(
     `SELECT coalesce(r.contact_phone, u.phone) AS phone, coalesce(r.contact_email, u.email) AS email, to_char(s.collected_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD') AS collected
@@ -603,21 +604,22 @@ async function composeFinal(deps: Deps, ctx: Context): Promise<Composed & { sha2
     kitId: ctx.sample.kit_code ?? '', labTestId: ctx.lab.lab_test_id, collectionDate: c.collected ? coverDate(c.collected) : '', reportDate: coverDate(ctx.lab.report_date),
     stamp: ctx.lab.uploaded_at.toISOString(),
   };
+  const wording = candidate ?? await loadWording(deps.db, deps, ctx.lab.id);
   const cache = previews.get(deps.db) ?? new Map();
   previews.set(deps.db, cache);
   for (const [k, v] of cache) if (Date.now() - v.at > PREVIEW_MS) cache.delete(k);
-  const key = sha256Hex(Buffer.from(JSON.stringify([ctx.lab.id, ctx.lab.sha256, cover])));
+  const key = sha256Hex(Buffer.from(JSON.stringify([ctx.lab.id, ctx.lab.sha256, cover, wording])));
   const hit = cache.get(key);
   if (hit) return hit.value;
   // The promise is kept, so opening the page and the file at the same moment builds the report once. Failures are not kept.
-  const value = buildFinal(deps, ctx, cover);
+  const value = buildFinal(deps, ctx, cover, wording);
   while (cache.size >= 3) cache.delete(cache.keys().next().value!);
   cache.set(key, { at: Date.now(), value });
   value.catch(() => cache.delete(key));
   return value;
 }
 
-async function buildFinal(deps: Deps, ctx: Context, cover: CoverDetails): Promise<Composed & { sha256: string }> {
+async function buildFinal(deps: Deps, ctx: Context, cover: CoverDetails, wording: SavedWording[]): Promise<Composed & { sha256: string }> {
   const laboratory = await reportStore(deps).getReport(ctx.lab.storage_key, ctx.lab.id, ctx.lab.version, ctx.lab.sha256).catch((err: unknown) => {
     if (!(err instanceof ReportStorageError)) throw err;
     log.error('report storage failed', { reportFileId: ctx.lab.id, error: err.message });
@@ -625,9 +627,11 @@ async function buildFinal(deps: Deps, ctx: Context, cover: CoverDetails): Promis
   });
   let made: Composed;
   try {
-    made = await composeReport(laboratory, cover);
+    made = await composeReport(laboratory, cover, { wording });
   } catch (err) {
     const reason = err instanceof Error ? err.message : 'compose_failed';
+    if (reason.startsWith('unsupported_characters:')) throw new AppError(422, 'WORDING_CHARACTERS', 'The text contains characters that cannot be printed in the report.');
+    if (reason === 'english_not_editable') throw new AppError(422, 'WORDING_NOT_EDITABLE', 'The English text of this page cannot be replaced in this laboratory file.');
     log.error('final report could not be created', { reportFileId: ctx.lab.id, error: reason.slice(0, 80) });
     throw new AppError(422, 'REPORT_CREATE_FAILED', 'The customer report could not be created from the laboratory file. Nothing was sent.');
   }
@@ -647,7 +651,70 @@ export async function previewSummary(deps: Deps, actor: SessionInfo, reportFileI
   const ctx = await loadContext(deps.db, reportFileId);
   assertPreview(actor, ctx);
   const f = await composeFinal(deps, ctx);
-  return { pages: f.pages, arabic: f.arabic, untranslated: f.untranslated, printed: f.printed };
+  return { pages: f.pages, arabic: f.arabic, untranslated: f.untranslated, printed: f.printed, sha256: f.sha256, texts: f.texts, notFitting: f.notFitting, wordingEditable: WORDING_STATES.includes(stateOf(ctx)) };
+}
+
+// ---- The reviewer's corrections to the wording (owner instruction, 24 Dec 2026) -----------------------------------
+/** Not while a physician is reading the report. */
+const WORDING_STATES: ReviewState[] = ['under_review', 'physician_returned', 'awaiting_personalisation', 'ready_for_release'];
+
+/**
+ * Saves corrections to the report's wording. The report is first built with them, so a text that cannot be printed or does not
+ * fit is never saved. Remembered corrections are used in every later report with exactly the same laboratory sentence; reports
+ * already sent never change.
+ */
+export async function correctWording(deps: Deps, actor: SessionInfo, reportFileId: string, input: { changes: WordingChange[]; remember: boolean }, meta: AuditMeta) {
+  if (!reviewerConfirmed(deps)) throw Errors.notFound();
+  const ctx = await loadContext(deps.db, reportFileId);
+  assertPreview(actor, ctx);
+  expectState(ctx, WORDING_STATES);
+  const now = await composeFinal(deps, ctx);
+  const personal = [`${ctx.patient.first_name} ${ctx.patient.last_name}`, ctx.reg.email, ctx.sample.kit_code, ctx.lab.lab_test_id, ctx.reg.tracking_id, ctx.reg.customer_code]
+    .flatMap((v) => (v && v.trim().length >= 4 ? [v.trim().toLowerCase()] : []));
+  const refuse = (code: string, source: string) => new AppError(422, code, 'This correction cannot be saved.', { source });
+  const changes: WordingChange[] = [];
+  for (const c of input.changes) {
+    const unit = now.texts.find((u) => sameSource(u.source, c.source));
+    if (!unit) throw refuse('WORDING_UNKNOWN_TEXT', c.source);
+    // The physician approved the laboratory's English; it does not change after that decision.
+    if (c.lang === 'en' && ctx.review?.physician_at) throw refuse('WORDING_PHYSICIAN_APPROVED', unit.source);
+    const text = c.text === null ? null : cleanText(c.text);
+    if (text !== null) {
+      const problem = text ? wordingProblem(unit, c.lang, text) : 'WORDING_EMPTY';
+      if (problem) throw refuse(problem, unit.source);
+      if (personal.some((p) => text.toLowerCase().includes(p)) || /[\w.+-]+@[\w-]+\.\w/.test(text)) throw refuse('WORDING_PERSONAL_DATA', unit.source);
+    }
+    if (changes.some((x) => x.lang === c.lang && sameSource(x.source, unit.source))) throw refuse('WORDING_UNKNOWN_TEXT', unit.source);
+    changes.push({ lang: c.lang, source: unit.source, text });
+  }
+  const next = await composeFinal(deps, ctx, withChanges(await loadWording(deps.db, deps, reportFileId), changes, input.remember));
+  const tooLong = next.notFitting.find((n) => changes.some((c) => c.text !== null && c.lang === n.lang && sameSource(c.source, n.source)));
+  if (tooLong) throw refuse('WORDING_TOO_LONG', tooLong.source);
+  await withTx(deps.db, async (tx) => {
+    const locked = await loadContext(tx, reportFileId, true);
+    assertReviewScope(actor, locked.review);
+    expectState(locked, WORDING_STATES);
+    await saveWording(tx, deps, actor, reportFileId, changes, input.remember, meta.requestId);
+    const details = { english: changes.filter((c) => c.lang === 'en').length, arabic: changes.filter((c) => c.lang === 'ar').length, remembered: input.remember };
+    await event(tx, deps, actor, { reportFileId, action: 'wording_corrected', from: stateOf(locked), to: stateOf(locked), version: locked.lab.version, details, requestId: meta.requestId });
+    await audit(tx, { ...meta, action: 'report.wording_corrected', outcome: 'success', targetType: 'report', targetId: reportFileId, metadata: details });
+  });
+  return { saved: changes.length, remembered: input.remember };
+}
+
+/** For the physician: where the customer's English differs from the laboratory's (texts only, no contact details). */
+export async function englishChanges(deps: Deps, actor: SessionInfo, reportFileId: string, meta: AuditMeta) {
+  const ctx = await loadContext(deps.db, reportFileId);
+  assertReviewScope(actor, ctx.review);
+  expectState(ctx, PREVIEW_STATES);
+  const f = await composeFinal(deps, ctx);
+  await audit(deps.db, { ...meta, action: 'report.content_opened', outcome: 'success', targetType: 'report', targetId: reportFileId, metadata: { kind: 'wording' } });
+  return { changes: f.texts.flatMap((u) => (u.english ? [{ laboratory: u.source, corrected: u.english }] : [])) };
+}
+
+/** What is sent must be what the reviewer had on screen (another reviewer may have changed a remembered text meanwhile). */
+async function assertSeen(deps: Deps, ctx: Context, previewSha256: string | undefined) {
+  if (previewSha256 && (await composeFinal(deps, ctx)).sha256 !== previewSha256) throw conflict('PREVIEW_CHANGED', 'The report has changed since you opened it. Reload the page and check it again. Nothing was sent.');
 }
 
 /** Exactly what the customer will receive, shown to the reviewer before the confirmation (nothing is stored or sent). */
@@ -674,9 +741,10 @@ async function assertCanSend(deps: Deps, actor: SessionInfo, ctx: Context, meta:
 }
 
 /** Creates, scans, stores and releases. The caller has already checked the fresh confirmation. */
-async function createAndRelease(deps: Deps, actor: SessionInfo, reportFileId: string, meta: AuditMeta) {
+async function createAndRelease(deps: Deps, actor: SessionInfo, reportFileId: string, seen: string | undefined, meta: AuditMeta) {
   const ctx = await loadContext(deps.db, reportFileId);
   expectState(ctx, ['awaiting_personalisation', 'ready_for_release']);
+  await assertSeen(deps, ctx, seen);
   const f = await composeFinal(deps, ctx);
   const scan = await scanWithClamd(deps.config.reports!.clamd, f.pdf);
   if (scan.status === 'infected') throw new AppError(422, 'REPORT_INFECTED', 'The virus scan found a threat in this file. It was not stored.');
@@ -696,9 +764,9 @@ async function createAndRelease(deps: Deps, actor: SessionInfo, reportFileId: st
 
 type SendResult = { state: ReviewState; released: boolean; sendError?: string };
 /** After a recorded approval: a failure to create or send never undoes the approval; the reviewer can try again. */
-async function trySend(deps: Deps, actor: SessionInfo, reportFileId: string, meta: AuditMeta): Promise<SendResult> {
+async function trySend(deps: Deps, actor: SessionInfo, reportFileId: string, seen: string | undefined, meta: AuditMeta): Promise<SendResult> {
   try {
-    const out = await createAndRelease(deps, actor, reportFileId, meta);
+    const out = await createAndRelease(deps, actor, reportFileId, seen, meta);
     return { state: out.state, released: true };
   } catch (err) {
     const code = err instanceof AppError ? err.code : 'INTERNAL';
@@ -709,8 +777,8 @@ async function trySend(deps: Deps, actor: SessionInfo, reportFileId: string, met
 }
 
 /** Reviewer's QA confirmation. When no physician is needed, the customer's report is created and sent straight away. */
-export async function confirmQa(deps: Deps, actor: SessionInfo, reportFileId: string, input: Parameters<typeof approveQa>[3] & { code?: string }, meta: AuditMeta) {
-  const { code, ...qa } = input;
+export async function confirmQa(deps: Deps, actor: SessionInfo, reportFileId: string, input: Parameters<typeof approveQa>[3] & { code?: string; previewSha256?: string }, meta: AuditMeta) {
+  const { code, previewSha256, ...qa } = input;
   if (!reviewerConfirmed(deps)) return approveQa(deps, actor, reportFileId, qa, meta);
   const ctx = await loadContext(deps.db, reportFileId);
   expectState(ctx, ['under_review']);
@@ -719,30 +787,33 @@ export async function confirmQa(deps: Deps, actor: SessionInfo, reportFileId: st
   // The same checks approveQa repeats under lock, first here, so a typing mistake does not use up the code.
   await checkQa(deps.db, ctx, qa, reportFileId, meta);
   await assertCanSend(deps, actor, ctx, meta);
+  await assertSeen(deps, ctx, previewSha256);
   await freshCode(deps, actor, code, reportFileId, 'report.release', meta);
   const approved = await approveQa(deps, actor, reportFileId, qa, meta);
-  return { ...approved, ...(await trySend(deps, actor, reportFileId, meta)) };
+  return { ...approved, ...(await trySend(deps, actor, reportFileId, previewSha256, meta)) };
 }
 
 /** Accepting the physician's approval sends the report in the same step. */
-export async function confirmPhysician(deps: Deps, actor: SessionInfo, reportFileId: string, input: { notes?: string; code?: string }, meta: AuditMeta) {
-  const { code, ...rest } = input;
+export async function confirmPhysician(deps: Deps, actor: SessionInfo, reportFileId: string, input: { notes?: string; code?: string; previewSha256?: string }, meta: AuditMeta) {
+  const { code, previewSha256, ...rest } = input;
   const ctx = await loadContext(deps.db, reportFileId);
   if (!reviewerConfirmed(deps) || stateOf(ctx) !== 'physician_returned' || ctx.review?.physician_decision !== 'approved') return acceptPhysicianDecision(deps, actor, reportFileId, rest, meta);
   await assertCanSend(deps, actor, ctx, meta);
+  await assertSeen(deps, ctx, previewSha256);
   await freshCode(deps, actor, code, reportFileId, 'report.release', meta);
   await acceptPhysicianDecision(deps, actor, reportFileId, rest, meta);
-  return trySend(deps, actor, reportFileId, meta);
+  return trySend(deps, actor, reportFileId, previewSha256, meta);
 }
 
 /** Try again after a failure (storage, scanner), or for a report approved before 24 Dec 2026. Fails with the exact reason. */
-export async function sendFinal(deps: Deps, actor: SessionInfo, reportFileId: string, code: string | undefined, meta: AuditMeta) {
+export async function sendFinal(deps: Deps, actor: SessionInfo, reportFileId: string, { code, previewSha256 }: { code?: string; previewSha256?: string }, meta: AuditMeta) {
   if (!reviewerConfirmed(deps)) throw Errors.notFound();
   const ctx = await loadContext(deps.db, reportFileId);
   expectState(ctx, ['awaiting_personalisation', 'ready_for_release']);
   await assertCanSend(deps, actor, ctx, meta);
+  await assertSeen(deps, ctx, previewSha256);
   await freshCode(deps, actor, code, reportFileId, 'report.release', meta);
-  return { ...(await createAndRelease(deps, actor, reportFileId, meta)), released: true };
+  return { ...(await createAndRelease(deps, actor, reportFileId, previewSha256, meta)), released: true };
 }
 
 // ---- Local personalisation (upload of the final PDF prepared in Saudi Arabia) -------------------------------------

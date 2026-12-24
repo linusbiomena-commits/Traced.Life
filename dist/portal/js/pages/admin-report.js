@@ -5,6 +5,7 @@ import { stepUp } from '../core/step-up.js';
 import { pageUrl } from '../core/paths.js';
 import { reportButtons } from '../core/report-file.js';
 import { alertBox, errorMessage, loading, setBusy } from '../core/ui.js';
+import { wordingEditor } from './report-wording.js';
 import { adminPage, card, checkbox, control, dl, genderText, idOrPending, input, ltr, select, textarea, when, yesNo } from './admin-common.js';
 
 // Phase 9 Milestone 5: one laboratory report version through QA review, physician review, the automatic customer report and
@@ -102,23 +103,45 @@ export default async function render({ app, session }) {
       }, { danger: true }));
   }
 
-  /** The customer's report as it will be sent: opens in the page, with what the reviewer must compare. */
+  // What the reviewer has on screen: the file that will be sent, and whether text changes are still unsaved.
+  let shown = { sha256: undefined, dirty: () => false };
+  const unsaved = (status) => { if (!shown.dirty()) return false; mount(status, alertBox('error', t('rr.wording.unsaved'))); return true; };
+  const seenFile = () => (shown.sha256 ? { previewSha256: shown.sha256 } : {});
+
+  /** The customer's report as it will be sent: opens in the page, with what the reviewer must compare and may correct. */
   function customerReport(r) {
-    const facts = h('div', { class: 'p-stack', 'aria-live': 'polite' }, h('p', { class: 'p-small p-muted' }, t('rr.preview.loading')));
-    api('GET', `/admin/report-review/${id}/preview/summary`).then((f) => {
-      const first = (k) => f.printed[k]?.join(' · ');
-      const lr = r.laboratoryReport;
-      const testIdDiffers = f.printed.testId && !f.printed.testId.includes(lr.labTestId);
-      const rows = [['name', t('rr.preview.printedName')], ['testId', t('rr.preview.printedTestId')], ['birthDate', t('rr.preview.printedBirth')], ['sex', t('rr.preview.printedSex')], ['collectionDate', t('rr.preview.printedCollection')]]
-        .filter(([k]) => first(k)).map(([k, label]) => [label, ltr(first(k))]);
-      mount(facts, rows.length ? h('p', { class: 'p-small' }, t('rr.preview.compare')) : null, rows.length ? dl(rows) : null,
-        testIdDiffers ? alertBox('warning', null, t('rr.preview.testIdDiffers', { id: lr.labTestId })) : null,
-        !f.arabic ? alertBox('warning', null, t('rr.preview.noArabic')) : null,
-        f.arabic && f.untranslated.length ? h('details', { class: 'p-details' }, h('summary', {}, t('rr.preview.inEnglish', { n: f.untranslated.length })),
-          h('ul', { class: 'p-list', dir: 'ltr', lang: 'en' }, f.untranslated.map((u) => h('li', {}, u.text)))) : null);
-    }).catch((err) => mount(facts, alertBox('error', errorMessage(err))));
+    const facts = h('div', { class: 'p-stack', 'aria-live': 'polite' });
+    const editor = h('div');
+    const refresh = (message) => {
+      shown = { sha256: undefined, dirty: () => false };
+      mount(facts, h('p', { class: 'p-small p-muted' }, t('rr.preview.loading')));
+      return api('GET', `/admin/report-review/${id}/preview/summary`).then((f) => {
+        const first = (k) => f.printed[k]?.join(' · ');
+        const lr = r.laboratoryReport;
+        const testIdDiffers = f.printed.testId && !f.printed.testId.includes(lr.labTestId);
+        const rows = [['name', t('rr.preview.printedName')], ['testId', t('rr.preview.printedTestId')], ['birthDate', t('rr.preview.printedBirth')], ['sex', t('rr.preview.printedSex')], ['collectionDate', t('rr.preview.printedCollection')]]
+          .filter(([k]) => first(k)).map(([k, label]) => [label, ltr(first(k))]);
+        mount(facts, message ? alertBox('success', message) : null, rows.length ? h('p', { class: 'p-small' }, t('rr.preview.compare')) : null, rows.length ? dl(rows) : null,
+          testIdDiffers ? alertBox('warning', null, t('rr.preview.testIdDiffers', { id: lr.labTestId })) : null,
+          !f.arabic ? alertBox('warning', null, t('rr.preview.noArabic')) : null,
+          f.arabic && f.untranslated.length ? alertBox('warning', null, t('rr.preview.inEnglish', { n: f.untranslated.length })) : null);
+        const ed = f.wordingEditable && has('report.review') ? wordingEditor({ id, summary: f, open: Boolean(message), englishLocked: Boolean(r.review?.physicianAt), onSaved: refresh }) : null;
+        mount(editor, ed?.el);
+        shown = { sha256: f.sha256, dirty: ed?.dirty ?? (() => false) };
+      }).catch((err) => mount(facts, alertBox('error', errorMessage(err))));
+    };
+    void refresh();
     return card(t('rr.preview.title'), h('div', { class: 'p-stack' }, h('p', { class: 'p-small p-muted' }, t('rr.preview.lead')),
-      reportButtons({ h, t, path: `/admin/report-review/${id}/preview`, canDownload: false, title: t('rr.preview.title'), onError }), facts));
+      reportButtons({ h, t, path: `/admin/report-review/${id}/preview`, canDownload: false, title: t('rr.preview.title'), onError }), facts, editor));
+  }
+
+  /** For the physician: the customer's English where a reviewer changed it. */
+  function englishForPhysician() {
+    const box = h('div', { class: 'p-stack' });
+    api('GET', `/admin/report-review/${id}/english-changes`).then(({ changes }) => {
+      if (changes.length) mount(box, h('h4', { class: 'p-label' }, t('rr.wording.physicianTitle')), changes.map((c) => dl([[t('rr.wording.laboratory'), ltr(c.laboratory)], [t('rr.wording.customer'), ltr(c.corrected)]])));
+    }).catch((err) => mount(box, alertBox('error', errorMessage(err))));
+    return box;
   }
 
   /** Message after a step that also sends the report: sent, or approved but not sent (with the reason and a retry). */
@@ -166,9 +189,10 @@ export default async function render({ app, session }) {
       actions.push(form(t('rr.qaTitle'), [control(t('rr.confirmKit'), kit, t('rr.confirmKitHint')), assoc.wrap, privacy?.wrap, control(t('rr.notes'), notes, t('rr.notesHint')),
         r.routing.physicianRequired ? alertBox('info', null, t('rr.ruleRefers')) : null, refer.wrap, referBox, confirmBox], t(sends() ? 'rr.approveAndSend' : 'rr.approve'), async (status) => {
         if (refer.box.checked && !rf.check(status)) return false;
+        if (automatic && unsaved(status)) return false;
         if (sends() && !su.ready()) { mount(status, alertBox('error', t('admin.confirmRequired'))); return false; }
         const res = await api('POST', `/admin/report-review/${id}/approve`, { confirmKitId: kit.value.trim(), associationVerified: assoc.box.checked, ...(privacy ? { privacyReviewCleared: privacy.box.checked } : {}),
-          notes: notes.value.trim() || undefined, ...(refer.box.checked ? { referral: rf.value() } : {}), ...(sends() ? await su.body() : {}) });
+          notes: notes.value.trim() || undefined, ...(refer.box.checked ? { referral: rf.value() } : {}), ...(sends() ? { ...seenFile(), ...(await su.body()) } : {}) });
         return 'released' in res ? sentMessage(res) : t('rr.done.approved', { state: t(`rr.state.${res.state}`) });
       }, { onSubmitButton: (b) => { button = b; } }));
     }
@@ -179,7 +203,7 @@ export default async function render({ app, session }) {
       const notes = notesField();
       const decision = select([['', t('rr.choose')], ...DECISIONS.map((d) => [d, t(`rr.decision.${d}`)])], '');
       const referral = r.review?.referralReason ? h('p', { class: 'p-small' }, h('strong', {}, t('rr.referReason')), ' ', t(`rr.referral.${r.review.referralReason}`)) : null;
-      actions.push(form(t('rr.physicianTitle'), [h('p', { class: 'p-small p-muted' }, t('rr.physicianLead')), referral, control(t('rr.decisionLabel'), decision, t('rr.decisionHint')),
+      actions.push(form(t('rr.physicianTitle'), [h('p', { class: 'p-small p-muted' }, t('rr.physicianLead')), referral, automatic ? englishForPhysician() : null, control(t('rr.decisionLabel'), decision, t('rr.decisionHint')),
         offer ? control(t('rr.consultDecision'), offer, t('rr.consultDecisionHint')) : null, confirm.wrap, control(t('rr.clinicalNotes'), notes, t('rr.clinicalNotesHint'))],
         t('rr.physicianSubmit'), async (status) => {
           if (!decision.value) { mount(status, alertBox('error', t('rr.decisionHint'))); return false; }
@@ -201,8 +225,9 @@ export default async function render({ app, session }) {
         const su = automatic ? stepUp(session, 'report.release') : null;
         if (automatic && canPreview) actions.push(customerReport(r));
         actions.push(form(t('rr.menaDecisionTitle'), [summary, h('p', { class: 'p-small p-muted' }, t(su ? 'rr.acceptSendLead' : 'rr.acceptLead')), su ? control(su.label, su.input, su.hint) : null], t(su ? 'rr.acceptAndSend' : 'rr.acceptPhysician'), async (status) => {
+          if (unsaved(status)) return false;
           if (su && !su.ready()) { mount(status, alertBox('error', t('admin.confirmRequired'))); return false; }
-          const res = await api('POST', `/admin/report-review/${id}/physician-accept`, su ? await su.body() : {});
+          const res = await api('POST', `/admin/report-review/${id}/physician-accept`, su ? { ...seenFile(), ...(await su.body()) } : {});
           return 'released' in res ? sentMessage(res) : t('rr.done.accepted', { state: t(`rr.state.${res.state}`) });
         }));
       } else {
@@ -215,8 +240,9 @@ export default async function render({ app, session }) {
       const su = stepUp(session, 'report.release');
       if (canPreview) actions.push(customerReport(r));
       actions.push(form(t('rr.sendTitle'), [h('p', { class: 'p-small p-muted' }, t('rr.sendLead')), control(su.label, su.input, su.hint)], t('rr.send'), async (status) => {
+        if (unsaved(status)) return false;
         if (!su.ready()) { mount(status, alertBox('error', t('admin.confirmRequired'))); return false; }
-        return sentMessage(await api('POST', `/admin/report-review/${id}/send`, await su.body()));
+        return sentMessage(await api('POST', `/admin/report-review/${id}/send`, { ...seenFile(), ...(await su.body()) }));
       }));
     }
     if (!automatic && s === 'ready_for_release' && has('report.release')) {

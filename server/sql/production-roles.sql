@@ -91,6 +91,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON order_drafts TO traced_app;
 -- release columns and refuse DELETE/TRUNCATE); the review history is append-only.
 GRANT SELECT, INSERT, UPDATE ON report_reviews, report_personalised_files TO traced_app;
 GRANT SELECT, INSERT ON report_review_events TO traced_app;
+-- Migration 0044: the reviewers' corrections to the report wording are append-only (the newest row counts).
+GRANT SELECT, INSERT ON report_wording_corrections TO traced_app;
 
 -- 3. Rows the code deletes by design: expired rate-limit windows, replaced recovery codes,
 --    removed role grants.

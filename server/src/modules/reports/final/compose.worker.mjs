@@ -8,9 +8,10 @@ import { parentPort, workerData } from 'node:worker_threads';
 import fontkit from '@pdf-lib/fontkit';
 import bidiFactory from 'bidi-js';
 import { PDFArray, PDFDocument, PDFName, PDFOperator, PDFPage, StandardFonts, decodePDFRawStream, rgb } from 'pdf-lib';
-import { MAX_KEY, arabicFor } from './arabic.mjs';
+import { MAX_KEY } from './arabic.mjs';
 import { PENDING_APPROVED } from './arabic-pending.mjs';
 import { textOperators, withoutText } from './content-stream.mjs';
+import { buildLearned, describeUnits, key, resolveArabic, resolveEnglish, unitsOf } from './wording.mjs';
 
 // Native canvas is unsafe in a worker thread and not needed for reading text (same rule as pdf-inspect.worker.mjs).
 const originalLoad = Module._load;
@@ -105,16 +106,16 @@ function textPainter(doc, name) {
 const parseBold = (s) => s.split('**').map((text, i) => ({ text, bold: i % 2 === 1 })).filter((x) => x.text);
 
 /** Breaks [{text,bold}] into lines no wider than `width` (at size 1). */
-function wrap(painter, segments, width) {
+function wrap(painter, segments, width, rtl = true) {
   const words = segments.flatMap((s) => s.text.split(/(?<= )/).map((text) => ({ text, bold: s.bold }))).filter((w) => w.text);
   const lines = [];
   let cur = [];
   const trimmed = (ws) => ws.map((w, i) => (i === ws.length - 1 ? { ...w, text: w.text.trimEnd() } : w));
   for (const w of words) {
-    if (cur.length && painter.shape(trimmed([...cur, w]), true).width > width) { lines.push(painter.shape(trimmed(cur), true)); cur = []; }
+    if (cur.length && painter.shape(trimmed([...cur, w]), rtl).width > width) { lines.push(painter.shape(trimmed(cur), rtl)); cur = []; }
     cur.push(w);
   }
-  if (cur.length) lines.push(painter.shape(trimmed(cur), true));
+  if (cur.length) lines.push(painter.shape(trimmed(cur), rtl));
   return lines;
 }
 
@@ -130,13 +131,17 @@ async function pageLines(page) {
     if (last && Math.abs(last.y - y) < 1 && x >= last.right - 2 && x - last.right < a * 0.6 && Math.abs(last.size - a) < 0.5) {
       last.text += `${x - last.right > a * 0.08 ? ' ' : ''}${it.str}`;
       last.right = x + it.width;
-    } else lines.push({ text: it.str, x, y, size: a, right: x + it.width });
+      last.fonts.add(it.fontName);
+    } else lines.push({ text: it.str, x, y, size: a, right: x + it.width, fonts: new Set([it.fontName]) });
   }
   return lines;
 }
 
-/** Finds approved wording: the longest run of consecutive lines in one column that has an Arabic text. */
-function matchBlocks(lines, pending) {
+/** The line directly below `tail` in the column that starts with `start`. */
+const lineBelow = (rows, used, start, tail) => rows.find((l) => !used.has(l) && l.y < tail.y - 1 && tail.y - l.y < tail.size * 1.75 && Math.abs(l.x - start.x) < 2 && Math.abs(l.size - start.size) < 0.5);
+
+/** Finds known wording (approved, or corrected by a reviewer): the longest run of consecutive lines in one column that has an Arabic text. */
+function matchBlocks(lines, pending, learned) {
   const rows = [...lines].sort((p, q) => q.y - p.y || p.x - q.x);
   const used = new Set();
   const blocks = [];
@@ -146,17 +151,82 @@ function matchBlocks(lines, pending) {
     let best = null;
     for (;;) {
       const text = chain.map((l) => l.text).join(' ');
-      const hit = arabicFor(text, pending);
+      const hit = resolveArabic(text, learned, pending);
       if (hit) best = { hit, lines: [...chain] };
-      if (text.replace(/\s/g, '').length > MAX_KEY) break;
+      if (text.replace(/\s/g, '').length > Math.max(MAX_KEY, learned.maxKey + 260)) break;
       const tail = chain.at(-1);
-      const next = rows.find((l) => !used.has(l) && l.y < tail.y - 1 && tail.y - l.y < tail.size * 1.75 && Math.abs(l.x - start.x) < 2 && Math.abs(l.size - start.size) < 0.5);
+      const next = lineBelow(rows, used, start, tail);
       if (!next) break;
       chain.push(next);
     }
     if (best) { best.lines.forEach((l) => used.add(l)); blocks.push(best); }
   }
-  return { blocks, rest: rows.filter((l) => !used.has(l)) };
+  return { blocks, rest: paragraphs(rows.filter((l) => !used.has(l))) };
+}
+
+/** Remaining lines as paragraphs: same column and spacing, and at least one font in common (a bold heading stands alone). */
+function paragraphs(rows) {
+  const used = new Set();
+  const out = [];
+  for (const start of rows) {
+    if (used.has(start)) continue;
+    const chain = [start];
+    let gap = null;
+    for (;;) {
+      const tail = chain.at(-1);
+      const next = lineBelow(rows, used, start, tail);
+      if (!next || next === start || ![...next.fonts].some((x) => tail.fonts.has(x)) || (gap && Math.abs(tail.y - next.y - gap) > gap * 0.12)) break;
+      gap ??= tail.y - next.y;
+      chain.push(next);
+    }
+    chain.forEach((l) => used.add(l));
+    out.push({ lines: chain });
+  }
+  return out;
+}
+const textOf = (b) => b.lines.map((l) => l.text).join(' ');
+
+/** Draws one block over the place its original text had. Returns false when the text does not fit there. */
+function drawBlock(painter, page, b, text, align, rtl, { all, margin }) {
+  const width = page.getWidth();
+  const left = Math.min(...b.lines.map((l) => l.x));
+  const right = Math.max(...b.lines.map((l) => l.right));
+  const { size, y: top } = b.lines[0];
+  const bottom = b.lines.at(-1).y;
+  const segs = parseBold(text);
+  if (align === 'p') {
+    // Right edge: the page margin, the score card, a tip card, or the column beside a side panel.
+    const beside = all.some((l) => l.x > right + 5 && l.x > width / 2 && l.y <= top && l.y >= bottom);
+    const edge = beside ? right : left <= margin + 20 ? width - left : width - margin - 22;
+    const below = Math.max(60, ...all.filter((l) => l.y < bottom - 1 && l.x < edge && l.right > left).map((l) => l.y + l.size * 0.95));
+    const lead = b.lines.length > 1 ? (top - bottom) / (b.lines.length - 1) : size * 1.2;
+    let s = size * 0.95;
+    let rows;
+    let gap;
+    let fits;
+    for (; ; s *= 0.96) {
+      rows = wrap(painter, segs, (edge - left) / s, rtl);
+      gap = Math.min(s * 1.6, Math.max(lead * (rtl ? 1.25 : 1), s * (rtl ? 1.3 : 1.2)));
+      const room = top - below;
+      if (rows.length > 1 && (rows.length - 1) * gap + s * 0.45 > room) gap = Math.max(s * (rtl ? 1.28 : 1.15), (room - s * 0.45) / (rows.length - 1));
+      // A single line always fits where a line was (a heading sits close above its text).
+      fits = rows.length === 1 || (rows.length - 1) * gap + s * 0.4 <= room;
+      if (fits || s < size * 0.7) break;
+    }
+    rows.forEach((r, k) => painter.draw(page, r, rtl ? edge - r.width * s : left, top - k * gap, s, b.color));
+    return fits;
+  }
+  // A label that wraps in English ("Environmental / exposures measured") wraps inside its card.
+  const s = size * (size > 20 ? 0.95 : 1);
+  const rows = b.lines.length > 1 ? wrap(painter, segs, 118 / s, rtl) : [painter.shape(segs, rtl)];
+  let fits = true;
+  rows.forEach((r, k) => {
+    const w = r.width * s;
+    const x = align === 'r' || (align === 'h' && size > 14) ? right - w : align === 'c' ? (left + right) / 2 - w / 2 : left;
+    if (x < 5 || x + w > width - 5) fits = false;
+    painter.draw(page, r, x, top - k * s * 1.45, s, b.color);
+  });
+  return fits;
 }
 
 const contentsOf = (doc, page) => {
@@ -210,7 +280,8 @@ function replaceNames(doc, painter, page, lines, name) {
   return true;
 }
 
-async function compose({ laboratory, cover, includePending = PENDING_APPROVED }) {
+async function compose({ laboratory, cover, wording = [], includePending = PENDING_APPROVED }) {
+  const learned = buildLearned(wording);
   const lab = await PDFDocument.load(laboratory, { updateMetadata: false });
   const reader = await getDocument({ data: new Uint8Array(laboratory), verbosity: 0, isEvalSupported: false, disableFontFace: true, useSystemFonts: false, isOffscreenCanvasSupported: false }).promise;
   const doc = await PDFDocument.create();
@@ -222,7 +293,7 @@ async function compose({ laboratory, cover, includePending = PENDING_APPROVED })
   const copies = english.map((p) => { const leaf = p.node.clone(); return PDFPage.of(leaf, doc.context.register(leaf), doc); });
   for (const p of english) doc.addPage(p);
 
-  const report = { translated: 0, untranslated: [], pagesInEnglish: [], printed: {} };
+  const report = { translated: 0, untranslated: [], pagesInEnglish: [], printed: {}, texts: [], notFitting: [] };
   const PRINTED = { NAME: 'name', 'TEST ID': 'testId', 'COLLECTION DATE': 'collectionDate', 'BIRTH DATE': 'birthDate', SEX: 'sex' };
   const arabic = [];
   for (const i of indices) {
@@ -238,70 +309,81 @@ async function compose({ laboratory, cover, includePending = PENDING_APPROVED })
       if (field === 'name' && value.text.trim() !== cover.fullName) names.push(value);
     }
     if (names.length && replaceNames(doc, painter, english[i], names, cover.fullName)) names.forEach((n) => { n.replaced = true; });
-    arabic.push({ i, names, ...matchBlocks(lines, includePending) });
+    arabic.push({ i, names, lines, ...matchBlocks(lines, includePending, learned) });
   }
+  // Everything the reviewer may read and correct, once per different sentence. Names, dates and codes are not wording.
+  const listed = new Map();
+  for (const { i, names, blocks, rest } of arabic) {
+    const values = new Set([...names.map((n) => n.text.trim()), ...Object.values(report.printed).flat(), ...Object.keys(PRINTED), cover.fullName]);
+    const add = (b, hit) => {
+      const text = textOf(b).trim();
+      if (values.has(text) || !/[A-Za-z]{3}/.test(text) || /^\d{4}-[A-Z][a-z]{2}-\d{2}$/.test(text) || /HIGHWAY/.test(text)) return;
+      if (!hit && text.split(/\s+/).length < 5 && !/^[A-Za-z][A-Za-z ,'’&()/-]*$/.test(text)) return;
+      for (const u of describeUnits(text, hit, learned, includePending)) {
+        const k = key(u.source);
+        if (!listed.has(k)) { listed.set(k, { ...u, pages: [] }); report.texts.push(listed.get(k)); }
+        if (!listed.get(k).pages.includes(i + 1)) listed.get(k).pages.push(i + 1);
+      }
+    };
+    const order = [...blocks.map((b) => [b, b.hit]), ...rest.map((b) => [b, null])].sort(([p], [q]) => q.lines[0].y - p.lines[0].y || p.lines[0].x - q.lines[0].x);
+    order.forEach(([b, hit]) => add(b, hit));
+  }
+
+  const notFitting = (b, lang) => { for (const u of unitsOf(textOf(b))) if (learned[lang].has(key(u.text))) report.notFitting.push({ lang, source: u.text }); };
+  for (const [lang, texts] of [['en', learned.en], ['ar', learned.ar]]) {
+    for (const [k, text] of texts) if (listed.has(k) && !painter.supports(text.replaceAll('**', ''))) throw new Error(`unsupported_characters:${lang}`);
+  }
+  const located = (ops, b) => {
+    const found = b.lines.map((l) => ops.filter((o) => Math.abs(o.y - l.y) < 1 && o.x >= l.x - 1.5 && o.x < l.right));
+    return found.some((x) => !x.length) ? null : found;
+  };
+  const layout = (lines) => ({ all: lines, margin: Math.min(...lines.filter((l) => l.x > 10).map((l) => l.x)) });
+
+  // The reviewer's corrected English, on the laboratory's page and wherever that block stays in English on the Arabic page.
+  const corrected = new Map();
+  for (const { i, blocks, rest } of arabic) {
+    const todo = [...blocks, ...rest].map((b) => ({ b, text: resolveEnglish(textOf(b), learned) })).filter((x) => x.text);
+    if (!todo.length) continue;
+    const page = await reader.getPage(i + 1);
+    await page.getOperatorList(); // loads the font names, to keep a bold heading bold
+    const bold = (b) => b.lines.every((l) => [...l.fonts].every((id) => { try { return /bold|semibold|black|heavy/i.test(page.commonObjs.get(id)?.name ?? ''); } catch { return false; } }));
+    corrected.set(i, todo.map(({ b, text }) => ({ b, text: bold(b) && !text.includes('**') ? `**${text}**` : text })));
+  }
+  const drawEnglish = (page, items, lines) => {
+    let bytes;
+    let ops;
+    try { bytes = contentsOf(doc, page); ops = textOperators(bytes); } catch { throw new Error('english_not_editable'); }
+    const found = items.map(({ b }) => located(ops, b));
+    if (found.some((x) => !x)) throw new Error('english_not_editable');
+    setContents(doc, page, bytes, found.flat(2));
+    items.forEach(({ b, text }, n) => { if (!drawBlock(painter, page, { ...b, color: found[n][0][0].color ?? INK }, text, 'p', false, layout(lines))) notFitting(b, 'en'); });
+  };
+  for (const { i, lines } of arabic) if (corrected.has(i)) drawEnglish(english[i], corrected.get(i), lines);
+
   const recognised = arabic.reduce((n, p) => n + p.blocks.length, 0);
   if (recognised) {
-    for (const { i, names, blocks, rest } of arabic) {
+    for (const { i, names, lines, blocks, rest } of arabic) {
       const page = doc.addPage(copies[i]);
       if (names.length) replaceNames(doc, painter, page, names, cover.fullName);
+      const inEnglish = (corrected.get(i) ?? []).filter(({ b }) => rest.includes(b));
+      if (inEnglish.length) drawEnglish(page, inEnglish, lines);
       let bytes;
       let ops;
       try { bytes = contentsOf(doc, page); ops = textOperators(bytes); } catch { report.pagesInEnglish.push(i + 1); continue; }
       const painted = [];
       const drop = new Set();
       for (const b of blocks) {
-        const found = b.lines.map((l) => ops.filter((o) => Math.abs(o.y - l.y) < 1 && o.x >= l.x - 1.5 && o.x < l.right));
+        const found = located(ops, b);
         // Text we cannot locate in the page itself (for example inside a nested form) stays as it is.
-        if (found.some((x) => !x.length)) { report.untranslated.push({ page: i + 1, text: b.lines.map((l) => l.text).join(' ').slice(0, 300) }); continue; }
+        if (!found) { report.untranslated.push({ page: i + 1, text: textOf(b) }); continue; }
         found.flat().forEach((o) => drop.add(o));
         painted.push({ ...b, color: found[0][0].color ?? INK });
         report.translated += 1;
       }
-      // Sentences outside the approved wording (short labels, numbers, names and axis dates are not sentences).
-      let para = null;
-      for (const l of rest) {
-        const joined = para && Math.abs(para.x - l.x) < 2 && para.y - l.y < l.size * 1.75 && para.y - l.y > 0;
-        if (joined) { para.text += ` ${l.text}`; para.y = l.y; } else { para = { page: i + 1, text: l.text, x: l.x, y: l.y }; report.untranslated.push(para); }
-      }
+      // Sentences outside the known wording (short labels, numbers, names and axis dates are not sentences).
+      for (const b of rest) report.untranslated.push({ page: i + 1, text: textOf(b) });
       setContents(doc, page, bytes, [...drop]);
-      const allY = [...blocks.flatMap((b) => b.lines), ...rest];
-      const width = page.getWidth();
-      const margin = Math.min(...allY.filter((l) => l.x > 10).map((l) => l.x));
-      for (const b of painted) {
-        const left = Math.min(...b.lines.map((l) => l.x));
-        const right = Math.max(...b.lines.map((l) => l.right));
-        const { size, y: top } = b.lines[0];
-        const bottom = b.lines.at(-1).y;
-        const segs = parseBold(b.hit.ar);
-        if (b.hit.align === 'p') {
-          // Right edge: the page margin, the score card, a tip card, or the column beside a side panel.
-          const beside = allY.some((l) => l.x > right + 5 && l.x > width / 2 && l.y <= top && l.y >= bottom);
-          const edge = beside ? right : left <= margin + 20 ? width - left : width - margin - 22;
-          const below = Math.max(60, ...allY.filter((l) => l.y < bottom - 1 && l.x < edge && l.right > left).map((l) => l.y + l.size * 0.95));
-          const lead = b.lines.length > 1 ? (top - bottom) / (b.lines.length - 1) : size * 1.2;
-          let s = size * 0.95;
-          let rows;
-          let gap;
-          for (; ; s *= 0.96) {
-            rows = wrap(painter, segs, (edge - left) / s);
-            gap = Math.min(s * 1.6, Math.max(lead * 1.25, s * 1.3));
-            const room = top - below;
-            if (rows.length > 1 && (rows.length - 1) * gap + s * 0.45 > room) gap = Math.max(s * 1.28, (room - s * 0.45) / (rows.length - 1));
-            if ((rows.length - 1) * gap + s * 0.4 <= room || s < size * 0.7) break;
-          }
-          rows.forEach((r, k) => painter.draw(page, r, edge - r.width * s, top - k * gap, s, b.color));
-        } else {
-          // A label that wraps in English ("Environmental / exposures measured") wraps inside its card.
-          const s = size * (size > 20 ? 0.95 : 1);
-          const rows = b.lines.length > 1 ? wrap(painter, segs, 118 / s) : [painter.shape(segs, true)];
-          rows.forEach((r, k) => {
-            const w = r.width * s;
-            const x = b.hit.align === 'r' || (b.hit.align === 'h' && size > 14) ? right - w : b.hit.align === 'c' ? (left + right) / 2 - w / 2 : left;
-            painter.draw(page, r, x, top - k * s * 1.45, s, b.color);
-          });
-        }
-      }
+      for (const b of painted) if (!drawBlock(painter, page, b, b.hit.ar, b.hit.align, true, layout(lines))) notFitting(b, 'ar');
     }
   }
   report.untranslated = report.untranslated.filter((u) => u.text.trim().split(/\s+/).filter((w) => /[A-Za-z]{2}/.test(w)).length >= 5 && !/HIGHWAY/.test(u.text)).map((u) => ({ page: u.page, text: u.text.slice(0, 300) }));

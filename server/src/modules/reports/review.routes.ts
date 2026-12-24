@@ -7,7 +7,7 @@ import { enforceRateLimit } from '../../middleware/rate-limit.ts';
 import { requireAnyPermission, requirePermission, requireVerifiedEmail } from '../../middleware/rbac.ts';
 import { CHUNK_BYTES, putChunk } from './reports.service.ts';
 import {
-  completePersonalisedUpload, confirmPhysician, confirmQa, CORRECTION_CODES, COVER_TEMPLATES, createPersonalisedUpload, customerFilePart, customerReports, partnerFilePart,
+  completePersonalisedUpload, confirmPhysician, confirmQa, correctWording, englishChanges, CORRECTION_CODES, COVER_TEMPLATES, createPersonalisedUpload, customerFilePart, customerReports, partnerFilePart,
   partnerReports, physicianApprove, physicianDecide, PHYSICIAN_DECISIONS, reassignReviewer, referToPhysician, REFERRAL_REASONS, releaseEnabled, releaseReport, requireCorrection,
   previewFinal, previewSummary, REVIEW_STATES, sendFinal, reviewDetail, reviewerFilePart, reviewQueue, reviewStaff, revokeReview, startReview,
 } from './review.service.ts';
@@ -24,6 +24,8 @@ const idParam = (c: AppContext, name = 'id') => {
 const partQuery = z.strictObject({ part: z.coerce.number().int().min(0).max(63).default(0), purpose: z.enum(['view', 'download']).default('view') });
 const notes = z.string().trim().max(2000).optional();
 const code = z.string().trim().max(32).optional();
+/** The report the reviewer had on screen (from the preview summary); what is sent must be the same file. */
+const previewSha256 = z.string().regex(/^[0-9a-f]{64}$/).optional();
 const referral = z.strictObject({ physicianId: uuid.optional(), reasonCode: z.enum(REFERRAL_REASONS), notes });
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional();
 const flag = z.enum(['true', 'false']).transform((v) => v === 'true').optional();
@@ -65,7 +67,7 @@ export function adminReviewRoutes(deps: Deps) {
   r.post('/report-review/:id/approve', requirePermission(deps, 'report.review'), async (c) => {
     releaseEnabled(deps); // after authentication and authorisation (no feature disclosure to others)
     const body = await parseBody(c, z.strictObject({ confirmKitId: z.string().trim().min(4).max(60), associationVerified: z.boolean(), privacyReviewCleared: z.boolean().optional(), notes,
-      physicianId: uuid.optional(), referral: referral.optional(), code }));
+      physicianId: uuid.optional(), referral: referral.optional(), code, previewSha256 }));
     await enforceRateLimit(deps.db, { key: `report_release:user:${c.get('session')!.userId}`, limit: 60, windowSeconds: 3600 });
     return c.json(await confirmQa(deps, c.get('session')!, idParam(c), body, actorFrom(c)));
   });
@@ -85,7 +87,7 @@ export function adminReviewRoutes(deps: Deps) {
 
   r.post('/report-review/:id/physician-accept', requirePermission(deps, 'report.review'), async (c) => {
     releaseEnabled(deps);
-    const body = await parseBody(c, z.strictObject({ notes, code }));
+    const body = await parseBody(c, z.strictObject({ notes, code, previewSha256 }));
     await enforceRateLimit(deps.db, { key: `report_release:user:${c.get('session')!.userId}`, limit: 60, windowSeconds: 3600 });
     return c.json(await confirmPhysician(deps, c.get('session')!, idParam(c), body, actorFrom(c)));
   });
@@ -106,9 +108,25 @@ export function adminReviewRoutes(deps: Deps) {
 
   r.post('/report-review/:id/send', requirePermission(deps, 'report.release'), async (c) => {
     releaseEnabled(deps);
-    const body = await parseBody(c, z.strictObject({ code }));
+    const body = await parseBody(c, z.strictObject({ code, previewSha256 }));
     await enforceRateLimit(deps.db, { key: `report_release:user:${c.get('session')!.userId}`, limit: 60, windowSeconds: 3600 });
-    return c.json(await sendFinal(deps, c.get('session')!, idParam(c), body.code, actorFrom(c)));
+    return c.json(await sendFinal(deps, c.get('session')!, idParam(c), body, actorFrom(c)));
+  });
+
+  // The reviewer's own corrections to the wording; `remember` uses them in later reports with the same sentence.
+  r.post('/report-review/:id/wording', requirePermission(deps, 'report.personalise'), async (c) => {
+    releaseEnabled(deps);
+    if (!c.get('session')!.permissions.has('report.review')) throw Errors.forbidden();
+    const body = await parseBody(c, z.strictObject({ remember: z.boolean(),
+      changes: z.array(z.strictObject({ lang: z.enum(['en', 'ar']), source: z.string().min(1).max(4000), text: z.string().max(4000).nullable() })).min(1).max(100) }));
+    await enforceRateLimit(deps.db, { key: `report_wording:user:${c.get('session')!.userId}`, limit: 120, windowSeconds: 3600 });
+    return c.json(await correctWording(deps, c.get('session')!, idParam(c), body, actorFrom(c)), 200, NO_STORE);
+  });
+
+  r.get('/report-review/:id/english-changes', anyReviewer, async (c) => {
+    releaseEnabled(deps);
+    await enforceRateLimit(deps.db, { key: `report_read:user:${c.get('session')!.userId}`, limit: 600, windowSeconds: 3600 });
+    return c.json(await englishChanges(deps, c.get('session')!, idParam(c), actorFrom(c)), 200, NO_STORE);
   });
 
   r.post('/report-review/:id/reassign', requirePermission(deps, 'report.review'), async (c) => {

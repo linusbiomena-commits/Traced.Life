@@ -156,7 +156,8 @@ function elementList(text) {
   return names.length && names.every(Boolean) ? names.join(' و') : null;
 }
 
-const key = (s) => s.replace(/[’‘]/g, "'").replace(/7-days/g, '7 days').replace(/\s+/g, '');
+export const normalise = (raw) => raw.replace(/[’‘]/g, "'").replace(/\s+/g, ' ').replace(/ ([.,;:])/g, '$1').trim();
+export const key = (s) => s.replace(/[’‘]/g, "'").replace(/7-days/g, '7 days').replace(/\s+/g, '');
 const PENDING = new Map([...PENDING_LABELS.map(([en, ar, align]) => [key(en), { ar, align }]), ...PENDING_PARAGRAPHS.map(([en, ar]) => [key(en), { ar, align: 'p' }])]);
 const PENDING_TAIL = new Map(PENDING_SENTENCES.map(([en, ar]) => [key(en), ar]));
 /** Group introductions ("<elements>: These …"): the approved sentence with the elements in the laboratory's order. */
@@ -182,7 +183,7 @@ function closing(text, element, pending) {
  * `pending` also uses the drafts in arabic-pending.mjs (examples and approved wording only).
  */
 export function arabicFor(raw, pending = false) {
-  const text = raw.replace(/[’‘]/g, "'").replace(/\s+/g, ' ').replace(/ ([.,;:])/g, '$1').trim();
+  const text = normalise(raw);
   const k = key(text);
   const hit = EXACT.get(k) ?? (pending ? PENDING.get(k) : null);
   if (hit) return hit;
@@ -211,11 +212,33 @@ export function arabicFor(raw, pending = false) {
     if (l) return { ar: `كانت مستويات ${l} في شعرك أعلى من المعتاد مقارنةً بقاعدة بياناتنا المرجعية. وقد صُمّمت الإرشادات التالية خصيصًا لمراجعة المصادر العملية اليومية التي قد تسهم في هذه المستويات المرتفعة في الشعر، ولدعم اتخاذ قرارات مدروسة بشأن نمط الحياة.`, align: 'p' };
   }
   if (pending) {
-    for (const [re, ar] of PENDING_PATTERNS) {
-      m = re.exec(text);
-      const lists = m?.slice(1).map(elementList);
-      if (lists?.every(Boolean)) return { ar: ar.replace(/\{([abc])\}/g, (_, x) => lists['abc'.indexOf(x)]), align: 'p' };
-    }
+    for (let i = 0; i < PATTERN_COUNT; i++) { const ar = patternOf(text, i); if (ar) return { ar, align: 'p' }; }
   }
+  return null;
+}
+
+export const PATTERN_COUNT = PENDING_PATTERNS.length;
+/** A drafted sentence with element names in it, filled in for this text; null when the text has another form. */
+export function patternOf(text, i) {
+  const [re, ar] = PENDING_PATTERNS[i];
+  const lists = re.exec(text)?.slice(1).map(elementList);
+  return lists?.every(Boolean) ? ar.replace(/\{([abc])\}/g, (_, x) => lists['abc'.indexOf(x)]) : null;
+}
+/** Alignment of a known label or paragraph (also for drafted ones, whose place on the page is known). */
+export const alignFor = (text) => (EXACT.get(key(text)) ?? PENDING.get(key(text)))?.align ?? null;
+
+/** Arabic for one part of a block (see wording.mjs): a full text, an element description, or one result sentence. */
+export function arabicPart(text, { pending = false, levels = false, patterns = new Set() } = {}) {
+  const whole = arabicFor(text, pending);
+  if (whole) return whole.ar;
+  const level = levelSentence(text, pending || levels);
+  if (level) return level;
+  const k = key(text);
+  if (pending && PENDING_TAIL.has(k)) return PENDING_TAIL.get(k);
+  for (const d of DESC) {
+    if (k === d.k) return d.ar;
+    if (pending && k.startsWith(d.k) && PENDING_TAIL.has(k.slice(d.k.length))) return `${d.ar} ${PENDING_TAIL.get(k.slice(d.k.length))}`;
+  }
+  for (const i of patterns) { const ar = patternOf(text, i); if (ar) return ar; }
   return null;
 }

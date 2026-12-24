@@ -299,6 +299,124 @@ describe('one confirmation: QA → the customer has the report', () => {
   }, 60_000);
 });
 
+describe('the reviewer corrects the wording, and later reports use the correction', () => {
+  const NEW = 'This synthetic sentence has no approved Arabic wording yet.';
+  const AR = 'هذه جملة تجريبية صححها المراجع.';
+  const wording = (c: TestClient, id: string, changes: { lang: 'en' | 'ar'; source: string; text: string | null }[], remember = true) => c.post(path0(id, 'wording'), { changes, remember });
+  const text = async (c: TestClient, id: string, source: string) => (await c.get(path0(id, 'preview/summary'))).body.texts.find((x: { source: string }) => x.source === source);
+  /** The normal layout plus a result card, in the laboratory's own sentences. */
+  async function cardPdf() {
+    const doc = await PDFDocument.load(await labPdf());
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const page = doc.getPage(0);
+    ['Magnesium is an essential mineral and can be found naturally in nuts, seeds, and leafy greens,', 'as well as in many laxatives and antacids. Your magnesium levels were ELEVATED throughout.'].forEach((x, i) => page.drawText(x, { x: 25, y: 420 - i * 12, size: 9, font }));
+    return Buffer.from(await doc.save({ useObjectStreams: false }));
+  }
+
+  it('saved once, used in this report and in the next patient’s report; sent reports do not change; it can be undone', async () => {
+    const o = await analysed(adult('Dana', 'Qahtani'));
+    const rv = await releaser();
+    const rep = await underReview(o, rv);
+    const before = (await rv.c.get(path0(rep.id, 'preview/summary'))).body;
+    expect(before.wordingEditable).toBe(true);
+    expect(before.texts.find((x: { source: string }) => x.source === NEW)).toMatchObject({ kind: 'text', arabic: null, english: null, pages: [1] });
+    expect(JSON.stringify(before.texts)).not.toMatch(/Dana|Coded Sample|LB000149EXP/);
+
+    const ok = await wording(rv.c, rep.id, [{ lang: 'ar', source: NEW, text: `  ${AR}\n` }, { lang: 'en', source: NEW, text: 'This sentence was corrected by the reviewer.' }]);
+    expect(ok.body, JSON.stringify(ok.body)).toEqual({ saved: 2, remembered: true });
+    const after = (await rv.c.get(path0(rep.id, 'preview/summary'))).body;
+    expect(after.untranslated).toEqual([]);
+    expect(after.texts.find((x: { source: string }) => x.source === NEW)).toMatchObject({ arabic: AR, arabicSaved: true, english: 'This sentence was corrected by the reviewer.' });
+    const seen = await readFile(rv.c, path0(rep.id, 'preview?purpose=view'));
+    expect((await pageTexts(seen.buf)).join(' ')).not.toContain(NEW); // replaced on both pages (new text is drawn as shapes)
+
+    // Encrypted in the database, append-only, and recorded without the texts.
+    const rows = (await t.db.query('SELECT source_enc, text_enc FROM report_wording_corrections WHERE report_file_id = $1', [rep.id])).rows;
+    expect(rows).toHaveLength(2);
+    expect(JSON.stringify(rows)).not.toMatch(/synthetic|المراجع/);
+    await expect(t.db.query('UPDATE report_wording_corrections SET text_enc = NULL')).rejects.toThrow();
+    await expect(t.db.query('DELETE FROM report_wording_corrections')).rejects.toThrow();
+    const hist = (await rv.c.get(`/admin/report-review/${rep.id}`)).body.review.history.at(-1);
+    expect(hist).toMatchObject({ action: 'wording_corrected', details: { english: 1, arabic: 1, remembered: true } });
+
+    // The report on an old screen is refused before the code is used; the one on screen now is sent exactly.
+    expect((await rv.c.post(path0(rep.id, 'approve'), qaBody(o, { code: rv.code, previewSha256: before.sha256 }))).body.error.code).toBe('PREVIEW_CHANGED');
+    expect((await stateRow(rep.id)).state).toBe('under_review');
+    expect((await rv.c.post(path0(rep.id, 'approve'), qaBody(o, { code: rv.code, previewSha256: after.sha256 }))).body).toMatchObject({ released: true });
+    const mine = (await o.c.get('/me/reports')).body.items[0];
+    expect((await readFile(o.c, `/me/reports/${mine.report.id}/file`)).buf.equals(seen.buf)).toBe(true);
+
+    // Another patient, another reviewer: the correction is already there.
+    const o2 = await analysed(adult('Amal', 'Ghamdi'));
+    const rep2 = await underReview(o2, reviewer);
+    expect(await text(reviewer.c, rep2.id, NEW)).toMatchObject({ arabic: AR, english: 'This sentence was corrected by the reviewer.' });
+    // For this report only: the remembered text stays as it is for others.
+    expect((await wording(reviewer.c, rep2.id, [{ lang: 'ar', source: NEW, text: 'نص لهذا التقرير فقط.' }], false)).status).toBe(200);
+    expect((await text(reviewer.c, rep2.id, NEW)).arabic).toBe('نص لهذا التقرير فقط.');
+    const o3 = await analysed(adult('Hind', 'Shehri'));
+    const rep3 = await underReview(o3, reviewer);
+    expect((await text(reviewer.c, rep3.id, NEW)).arabic).toBe(AR);
+    // Undo everywhere: back to the original wording; the report already sent is unchanged.
+    expect((await wording(reviewer.c, rep3.id, [{ lang: 'ar', source: NEW, text: null }, { lang: 'en', source: NEW, text: null }])).status).toBe(200);
+    expect(await text(reviewer.c, rep3.id, NEW)).toMatchObject({ arabic: null, english: null });
+    expect((await readFile(o.c, `/me/reports/${mine.report.id}/file`)).buf.equals(seen.buf)).toBe(true);
+  }, 90_000);
+
+  it('a measured result can never be reworded into another result; unsuitable text is refused and nothing is saved', async () => {
+    const o = await analysed(adult('Noura', 'Harbi'));
+    const rep = await underReview(o, reviewer, await cardPdf());
+    const LEVEL = 'Your magnesium levels were ELEVATED throughout.';
+    const DESC = 'Magnesium is an essential mineral and can be found naturally in nuts, seeds, and leafy greens, as well as in many laxatives and antacids.';
+    const u = await text(reviewer.c, rep.id, LEVEL);
+    expect(u).toMatchObject({ kind: 'result', arabic: null });
+    expect(u.draftArabic).toContain('مرتفعة');
+    const count = async () => (await t.db.query('SELECT count(*)::int AS n FROM report_wording_corrections')).rows[0].n;
+    const n = await count();
+    const code = async (lang: 'en' | 'ar', source: string, tx: string) => (await wording(reviewer.c, rep.id, [{ lang, source, text: tx }])).body.error?.code;
+    expect(await code('en', LEVEL, 'Your magnesium levels were LOW throughout.')).toBe('RESULT_TEXT_LOCKED');
+    expect(await code('ar', LEVEL, 'كانت مستويات المغنيسيوم لديك منخفضة طوال الفترة.')).toBe('RESULT_CHANGED');
+    expect(await code('ar', LEVEL, 'كانت مستويات الزنك لديك مرتفعة طوال الفترة.')).toBe('RESULT_CHANGED');
+    expect(await code('ar', LEVEL, 'كانت مستويات المغنيسيوم لديك مرتفعة لمدة 40 يومًا.')).toBe('RESULT_CHANGED');
+    expect(await code('ar', 'Magnesium', 'الزنك')).toBe('RESULT_CHANGED');
+    expect(await code('ar', NEW, 'English only')).toBe('WORDING_WRONG_LANGUAGE');
+    expect(await code('en', NEW, 'Dear Noura Harbi, this is for you.')).toBe('WORDING_PERSONAL_DATA');
+    expect(await code('en', NEW, 'Corrected 漢字 text')).toBe('WORDING_CHARACTERS');
+    expect(await code('en', NEW, 'x '.repeat(400))).toBe('WORDING_TOO_LONG');
+    expect(await code('en', 'A sentence that is not in this report.', 'Hello')).toBe('WORDING_UNKNOWN_TEXT');
+    expect(await code('ar', NEW, ' \u200f ')).toBe('WORDING_EMPTY');
+    expect(await count()).toBe(n);
+    // The card's description and its result are separate texts; accepting the draft completes the card and is remembered for
+    // the same kind of sentence about another element.
+    expect((await text(reviewer.c, rep.id, DESC)).kind).toBe('text');
+    expect((await wording(reviewer.c, rep.id, [{ lang: 'ar', source: LEVEL, text: u.draftArabic }])).status).toBe(200);
+    const { buildLearned, resolveArabic } = await import('../src/modules/reports/final/wording.mjs' as string) as { buildLearned: (r: unknown[]) => unknown; resolveArabic: (s: string, l: unknown, p: boolean) => { ar: string } | null };
+    const learned = buildLearned([{ lang: 'ar', scope: 'all_reports', source: LEVEL, text: u.draftArabic }]);
+    const zinc = 'Zinc is an essential mineral found in foods such as meat and legumes, and is also used in sunscreens and cold lozenges. Zinc has a well-established role in daily body function. However, very high intake over extended periods has been associated with reduced copper absorption. Your zinc levels were ELEVATED throughout.';
+    expect(resolveArabic(zinc, buildLearned([]), false)).toBeNull();
+    expect(resolveArabic(zinc, learned, false)?.ar).toContain('مستويات الزنك لديك مرتفعة');
+    const summary = (await reviewer.c.get(path0(rep.id, 'preview/summary'))).body;
+    expect(summary.untranslated).toEqual([{ page: 1, text: NEW }]);
+  }, 90_000);
+
+  it('only the reviewer may correct; the physician sees changed English, and it is fixed after their approval', async () => {
+    const o = await analysed({ patient: { firstName: 'Jana', lastName: 'Harbi', dateOfBirth: yearsAgo(9, 40), gender: 'female' } });
+    const rv = await releaser();
+    const rep = await underReview(o, rv);
+    for (const c of [lab.c, admin.c, staffRuh.c, physician.c, o.c]) expect((await wording(c, rep.id, [{ lang: 'en', source: NEW, text: 'No.' }])).status).toBe(403);
+    expect((await wording(rv.c, rep.id, [{ lang: 'en', source: NEW, text: 'Corrected for the family.' }], false)).status).toBe(200);
+    await rv.c.post(path0(rep.id, 'approve'), qaBody(o));
+    expect((await wording(rv.c, rep.id, [{ lang: 'ar', source: NEW, text: AR }])).status).toBe(409); // with the physician
+    const seen = await physician.c.get(path0(rep.id, 'english-changes'));
+    expect(seen.body).toEqual({ changes: [{ laboratory: NEW, corrected: 'Corrected for the family.' }] });
+    for (const c of [lab.c, staffRuh.c, o.c]) expect((await c.get(path0(rep.id, 'english-changes'))).status).toBe(403);
+    await physician.c.post(path0(rep.id, 'physician-decision'), { decision: 'approved', reviewConfirmed: true });
+    expect((await wording(rv.c, rep.id, [{ lang: 'en', source: NEW, text: 'Changed later.' }])).body.error.code).toBe('WORDING_PHYSICIAN_APPROVED');
+    expect((await wording(rv.c, rep.id, [{ lang: 'ar', source: NEW, text: AR }], false)).status).toBe(200);
+    expect((await rv.c.post(path0(rep.id, 'physician-accept'), { code: rv.code })).body).toMatchObject({ released: true });
+    expect((await wording(rv.c, rep.id, [{ lang: 'ar', source: NEW, text: null }])).status).toBe(409); // already sent
+  }, 90_000);
+});
+
 describe('the older two-person policy (pilot only)', () => {
   it('a final report larger than 32 KB can be uploaded (it used to be refused as "too large")', async () => {
     t.config.releasePolicy = 'two_person';

@@ -57,7 +57,10 @@ export function createApi(deps: Deps): Hono<AppEnv> {
   // Phase 9 Package 1: only report upload chunks (laboratory; reviewer's final report under the older policy; base64 JSON, ≤ 2 MiB of file each) may be larger.
   const chunkBody = bodyLimit({ maxSize: CHUNK_BODY_LIMIT, onError: tooLarge });
   const CHUNK_PATH = /^\/api\/v1\/(?:lab\/reports|admin\/report-review)\/uploads\/[0-9a-f-]{36}\/chunks$/;
-  api.use('*', (c, next) => (c.req.method === 'POST' && CHUNK_PATH.test(c.req.path) ? chunkBody(c, next) : smallBody(c, next)));
+  // A reviewer can save many text corrections in one step.
+  const wordingBody = bodyLimit({ maxSize: 512 * 1024, onError: tooLarge });
+  const WORDING_PATH = /^\/api\/v1\/admin\/report-review\/[0-9a-f-]{36}\/wording$/;
+  api.use('*', (c, next) => (c.req.method === 'POST' && WORDING_PATH.test(c.req.path) ? wordingBody(c, next) : c.req.method === 'POST' && CHUNK_PATH.test(c.req.path) ? chunkBody(c, next) : smallBody(c, next)));
   api.use('*', sessionLoader(deps));
   api.use('*', csrfProtection(deps));
 

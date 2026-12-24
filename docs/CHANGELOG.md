@@ -1,5 +1,11 @@
 # TRACED: Changelog
 
+## 2026-12-24: Reviewer can correct the report text; corrections are reused (owner request; NOT deployed)
+- On the review page the reviewer reads and edits the English and Arabic text of the customer's report. Saved corrections are used in every later report with the same laboratory sentence, unless the reviewer keeps them to one report. Migration 0044. Detail: `docs/phase-9/report-text-corrections.md`.
+- Measured results cannot be reworded: their English is locked, and the Arabic must keep the same numbers, levels and elements.
+- Drafted Arabic is offered one text at a time; it is used only after the reviewer accepts and saves it.
+- The report that is sent must be the one the reviewer had on screen; otherwise nothing is sent.
+
 ## 2026-12-24: Automatic customer report, sent by the reviewer's confirmation (owner request; LIVE)
 - **Live:** API `traced-api:7fac3d3` (`vm_74 ref` 0 failures, migration 0043 applied), website `tracedlife-r4595m583` (`dpl_Akdo5JJEtVPFAVJyaDp4iJXn3upc`).
 - The "Upload final report" step is gone. When the reviewer confirms QA, the system builds the customer's report from the US laboratory PDF (cover with the customer's details, the laboratory's English pages, the same pages in Arabic), scans and stores it, puts it in My Reports and sends one report-ready email. The reviewer sees the exact report first.
