@@ -11,7 +11,7 @@ Last updated: 2026-12-06 (D16 Partner Portal + MENA physical pickup; A48 D2–D9
 | A4 | Tracking ID `TRC-SA-MM/YY-XXXXX`, Asia/Riyadh, monthly sequence, no reuse | Phase 3 |
 | A5 | 256-bit random QR token; QR carries no personal data or tracking ID; no automatic expiry; active until collected, cancelled, revoked or replaced | Phase 3–4 |
 | A6 | QR revocation allowed for the customer (own registration), admin (reason required) and super admin; refused for staff, lab operator and auditor | Phase 4 |
-| A7 | Collection staff receive only patient age and gender plus operational data; enforced by server allowlists | Master handover §7 |
+| A7 | Collection staff receive only patient age and gender plus operational data; enforced by server allowlists. **Amended 24 Dec 2026 (owner): staff and the US laboratory also see the full date of birth** | Master handover §7 |
 | A8 | Six roles and the Phase 1 permission catalogue are preserved | Phase 1 |
 | A9 | No National ID, Iqama or nationality in the initial implementation; account holder must confirm 18+; no arbitrary minimum patient age | Phase 2 |
 | A10 | Header label "My Account" / "حسابي", person icon on mobile; footer Account link points to the local portal | Phase 2 |

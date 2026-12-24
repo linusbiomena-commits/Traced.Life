@@ -17,7 +17,7 @@
 | Consent completion indicators and count | ✅ | ❌ | indicators | ❌ |
 | Individual consent choices, documents, signatures, withdrawals | ❌ | ❌ | ❌ | ❌ |
 | Questionnaire completion indicators (required, residence, optional) | ✅ | – | ✅ | ❌ |
-| Questionnaire answers | ❌ | ✅ in the synthetic pilot: section 1, country/region/city, Q1–Q10. District restricted, birth data restricted (age only) | ❌ | ❌ |
+| Questionnaire answers | ❌ | ✅ in the synthetic pilot: section 1, country/region/city, Q1–Q10. District restricted, date of birth shown (owner, 24 Dec 2026) | ❌ | ❌ |
 | Payment, collection, shipment and report-availability status | ✅ | shipment, custody, analysis and upload status | payment | report completed (status) |
 | Full name, birth date or month/year, email, mobile, national ID or Iqama | ❌ | ❌ | minimum contact name and mobile (restricted workflow, audited) | ❌ |
 | Named final report PDFs | ❌ | ❌ | ❌ | ❌ (D5) |

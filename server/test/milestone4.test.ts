@@ -263,7 +263,7 @@ describe('home self-collection kit (adults only, customer-declared)', () => {
 });
 
 describe('laboratory: permanent Kit QR, questionnaire, no consent, lab isolation', () => {
-  it('shows identifiers, initials, age, gender and all questions with answers; no consent, names, birth data or contacts', async () => {
+  it('shows identifiers, initials, age, gender and all questions with answers; date of birth; no consent, names or contacts', async () => {
     const o = await readyChildOrder();
     await o.c.put(`/me/registrations/${o.reg.id}/questionnaire`, { section: 'lifestyle', answers: { Q1: 'riyadh', Q10: 'kidney' } });
     const sid = o.v.collectionSessionId;
@@ -290,7 +290,8 @@ describe('laboratory: permanent Kit QR, questionnaire, no consent, lab isolation
     const A = Object.fromEntries(scan.questionnaire.sectionA.items.map((i: { key: string }) => [i.key, i]));
     expect(A.postal_code).toMatchObject({ question: { en: 'Home postal code (5 digits)' }, answer: { en: '12286' }, state: 'answered' });
     expect(A.gender.question).toEqual({ en: 'Gender', ar: 'الجنس' });
-    expect(A.date_of_birth).toMatchObject({ state: 'restricted', answer: null });
+    expect(A.date_of_birth).toMatchObject({ state: 'answered', answer: { en: yearsAgo(7, 40), ar: yearsAgo(7, 40) } });
+    expect(scan.patientDateOfBirth).toBe(yearsAgo(7, 40));
     expect(A.collection_area.answer.en).toBe('Back of head, scalp end marked');
     expect(A.hair_treatments_4w.answer.en).toBe('Yes: Henna');
     const B = scan.questionnaire.sectionB;
@@ -300,8 +301,7 @@ describe('laboratory: permanent Kit QR, questionnaire, no consent, lab isolation
     expect(B.items[9].answer.en).toBe('Kidney disease');
     const raw = JSON.stringify(scan);
     expect(raw).not.toMatch(/consent|"C1"|"O1"|signature|mandatory|guardian|mother|Layla|Al-Harbi|Fatimah|@example|0551234567/i);
-    expect(raw).not.toContain(yearsAgo(7, 40).slice(0, 7)); // no birth month/year
-    // Production (approved pack v1.0, C3 / §5.1): only Kit ID, sex at birth, date of birth (as age), collection date,
+    // Production (approved pack v1.0, C3 / §5.1): only Kit ID, sex at birth, date of birth, collection date,
     // hair treatments and postal code; no initials, no other identifiers, no lifestyle answers, no residence.
     const prod = await labQuestionnaireView({ ...t.deps, config: { ...t.config, env: 'production' } }, scan.id);
     expect(prod.identifiers).toEqual({ kitId: o.kit.kitId, customerId: null, orderId: null, partnerRef: null });
@@ -309,6 +309,7 @@ describe('laboratory: permanent Kit QR, questionnaire, no consent, lab isolation
     expect(prod.questionnaire).toMatchObject({ residence: null, sectionB: null });
     const PA = Object.fromEntries(prod.questionnaire!.sectionA.items.map((i) => [i.key, i]));
     expect(PA.postal_code).toMatchObject({ answer: { en: '12286' }, state: 'answered' });
+    expect(PA.date_of_birth).toMatchObject({ answer: { en: yearsAgo(7, 40) }, state: 'answered' });
     expect(PA.hair_treatments_4w!.answer!.en).toBe('Yes: Henna');
     expect(PA.collection_area).toMatchObject({ answer: null, state: 'restricted' });
     expect(PA.hair_products_48h).toMatchObject({ answer: null, state: 'restricted' });

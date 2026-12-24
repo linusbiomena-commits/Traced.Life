@@ -1,5 +1,9 @@
 # TRACED: Changelog
 
+## 2026-12-24: Full date of birth for the US laboratory and collection staff (owner request; NOT deployed)
+- The laboratory sample view and the staff portal (QR check, sample page, history, recent collections) show the date of birth (day, month, year) next to the age. API field `patientDateOfBirth`; the laboratory questionnaire's date-of-birth line now shows it too. Old month-only records show month and year; no day is invented.
+- Unchanged: no names, contacts or ID numbers; laboratory lists and the LinusBio MENA logistics portal carry no patient data. Sample and QR scans log `patient.date_of_birth` in the audit trail. No migration.
+
 ## 2026-12-15: Dashboard social media pages 10-13 + integration assessment (dashboard and docs only)
 - Same report `bd514969-2c41-4f1c-9b9d-6fb821dede6a`; pages 1-9 unchanged. New pages: 10 Social Media Executive Overview, 11 Instagram Performance, 12 Facebook Performance, 13 TikTok Performance (official MENA accounts only). X and LinkedIn deferred by management.
 - Account analytics are NOT connected yet; each page says followers, reach, views and engagement are unavailable (not zero) and lists the planned metrics and source. Today the pages show GA4 website visits referred by each platform (consented, aggregate), all regions labelled GCC / North Africa / Middle East / Non-MENA; currently 0 / No data (valid).

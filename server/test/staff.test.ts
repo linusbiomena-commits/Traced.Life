@@ -18,8 +18,8 @@ afterAll(async () => {
   await t.close();
 });
 
-const SCAN_KEYS = ['branch', 'canCollect', 'canReceiveKit', 'clinicalCollectionAvailable', 'collectionAreaRequired', 'collectionInstructions', 'collectionSessionId', 'crossBranch', 'devVerificationAvailable', 'identityVerification', 'orderChecks', 'patientAge', 'patientGender', 'qrValid', 'sampleStatus', 'sampleType', 'trackingId'];
-const HISTORY_KEYS = ['branch', 'collectedAt', 'collectedByMe', 'patientAge', 'patientGender', 'sampleStatus', 'sampleType', 'trackingId'];
+const SCAN_KEYS = ['branch', 'canCollect', 'canReceiveKit', 'clinicalCollectionAvailable', 'collectionAreaRequired', 'collectionInstructions', 'collectionSessionId', 'crossBranch', 'devVerificationAvailable', 'identityVerification', 'orderChecks', 'patientAge', 'patientDateOfBirth', 'patientGender', 'qrValid', 'sampleStatus', 'sampleType', 'trackingId'];
+const HISTORY_KEYS = ['branch', 'collectedAt', 'collectedByMe', 'patientAge', 'patientDateOfBirth', 'patientGender', 'sampleStatus', 'sampleType', 'trackingId'];
 
 async function staffAt(codes: string[], name = 'Sara Collector') {
   const s = await t.staff(['collection_staff']);
@@ -405,7 +405,7 @@ describe('collection history and dashboard', () => {
     expect(hist.status).toBe(200);
     expect(hist.body.items.length).toBe(3);
     for (const item of hist.body.items) expect(Object.keys(item).sort()).toEqual(HISTORY_KEYS);
-    expect(hist.body.items[0]).toMatchObject({ sampleType: 'hair', sampleStatus: 'sample_collected', collectedByMe: true, patientAge: { years: 32 } });
+    expect(hist.body.items[0]).toMatchObject({ sampleType: 'hair', sampleStatus: 'sample_collected', collectedByMe: true, patientAge: { years: 32 }, patientDateOfBirth: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
 
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date());
     expect((await s.c.get(`/staff/history?from=${today}&to=${today}`)).body.items).toHaveLength(3);
@@ -424,14 +424,14 @@ describe('collection history and dashboard', () => {
     expect(dash.body.recent).toHaveLength(3);
 
     const everything = JSON.stringify([hist.body, dash.body, (await s.c.get('/staff/me')).body]);
-    for (const pii of ['Canary', 'Secretname', 'Fatimah', regs[0]!.email, '551234567', regs[0]!.registration.patient.dateOfBirth, regs[0]!.registration.id]) {
+    for (const pii of ['Canary', 'Secretname', 'Fatimah', regs[0]!.email, '551234567', regs[0]!.registration.id]) {
       expect(everything, pii).not.toContain(pii);
     }
   });
 });
 
 describe('privacy sweep across all staff responses', () => {
-  it('no name, guardian, email, phone or date of birth in scan, session, dev, collect, error or history responses', async () => {
+  it('no name, guardian, email or phone in scan, session, dev, collect, error or history responses', async () => {
     const r = await registrationWithQr({ patient: { firstName: 'Zaynab', lastName: 'Privatefamily', dateOfBirth: yearsAgo(9, 30), gender: 'female' }, contact: { fullName: 'Guardianname Person', phone: '0557778888' } });
     const s = await staffAt(['DEV-RUH-01']);
     const bodies: unknown[] = [];
@@ -447,7 +447,7 @@ describe('privacy sweep across all staff responses', () => {
     bodies.push((await scan(s.c, r.text, branch['DEV-JED-01'])).body); // error: branch
     bodies.push((await s.c.get('/staff/history')).body);
     const all = JSON.stringify(bodies);
-    for (const pii of ['Zaynab', 'Privatefamily', 'Guardianname', r.email, '557778888', r.registration.patient.dateOfBirth, r.userId, r.registration.id, r.token]) {
+    for (const pii of ['Zaynab', 'Privatefamily', 'Guardianname', r.email, '557778888', r.userId, r.registration.id, r.token]) {
       expect(all, pii).not.toContain(pii);
     }
     const audit = await t.db.query(`SELECT string_agg(metadata::text, ' ') AS m FROM audit_logs WHERE target_id = $1`, [r.registration.id]);

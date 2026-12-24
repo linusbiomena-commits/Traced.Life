@@ -308,17 +308,17 @@ async function main() {
   ok('CI MENA cannot receive before the pickup', (await menaAct(scode, 'receive_at_mena', 'ready_for_dispatch', { condition: 'intact' })).body?.error?.code === 'TRANSITION_NOT_ALLOWED');
   const intl = await viaMena(scode, `PREVIEW-${RUN}`, true);
   ok('courier dispatch (LinusBio MENA → DEV-LAB-01)', intl.status === 200 && intl.body?.shipment?.status === 'dispatched', `status ${intl.status} ${intl.body?.error?.code ?? ''}`);
-  // Phase 9 D12: the lab single-sample view carries Patient age + Gender only (exact allowlist, no identity).
+  // Phase 9 D12: the lab single-sample view carries Patient age, date of birth (owner, 24 Dec 2026) and Gender only (exact allowlist, no identity).
   const labScan = await lab.c.post('/lab/samples/scan', { code: scode });
-  const LAB_KEYS = 'allowedActions,branch,collectedAt,dispatch,id,identifiers,kitId,lisId,patientAge,patientGender,patientInitials,questionnaire,receipt,rejection,report,sampleType,status,statusChangedAt,steps,trackingId'; // Milestone 4 final lab allowlist
+  const LAB_KEYS = 'allowedActions,branch,collectedAt,dispatch,id,identifiers,kitId,lisId,patientAge,patientDateOfBirth,patientGender,patientInitials,questionnaire,receipt,rejection,report,sampleType,status,statusChangedAt,steps,trackingId'; // Milestone 4 final lab allowlist
   ok('D12 lab view keys are exactly the allowlist', labScan.status === 200 && Object.keys(labScan.body?.sample ?? {}).sort().join(',') === LAB_KEYS, Object.keys(labScan.body?.sample ?? {}).sort().join(','));
-  ok('D12 lab sees age (whole years) and gender', labScan.body?.sample?.patientAge?.years === 7 && labScan.body?.sample?.months === undefined && labScan.body?.sample?.patientGender === 'female', JSON.stringify({ a: labScan.body?.sample?.patientAge, g: labScan.body?.sample?.patientGender }));
+  ok('D12 lab sees age (whole years), date of birth and gender', labScan.body?.sample?.patientDateOfBirth === dob(7) && labScan.body?.sample?.patientAge?.years === 7 && labScan.body?.sample?.months === undefined && labScan.body?.sample?.patientGender === 'female', JSON.stringify({ a: labScan.body?.sample?.patientAge, g: labScan.body?.sample?.patientGender }));
   if (pack) {
     const kq = (await lab.c.post('/lab/samples/scan', { code: globalThis.__kitA.qr })).body?.sample;
     const A = Object.fromEntries((kq?.questionnaire?.sectionA?.items ?? []).map((i) => [i.key, i]));
     ok('M4 laboratory scans the permanent Kit QR: identifiers, initials, questions + answers (A and B), no consent', kq?.id === labScan.body?.sample?.id
       && kq?.identifiers?.orderId === reg.body?.registration?.trackingId && kq?.patientInitials === 'P. C.' && A.postal_code?.answer?.en === '12286'
-      && A.collection_area?.answer?.en === 'Back of head, scalp end marked' && A.date_of_birth?.state === 'restricted' && kq?.questionnaire?.sectionB?.items?.length === 10
+      && A.collection_area?.answer?.en === 'Back of head, scalp end marked' && A.date_of_birth?.answer?.en === dob(7) && kq?.questionnaire?.sectionB?.items?.length === 10
       && !/consent|"C1"|"O1"|signature|guardian|mandatory/i.test(JSON.stringify(kq)));
     const R = Object.fromEntries((kq?.questionnaire?.residence?.items ?? []).map((i) => [i.key, i]));
     ok('M4c laboratory sees country, region and city of residence; district restricted', R.residence_country?.answer?.en === 'Saudi Arabia' && R.residence_region?.answer?.en === 'Riyadh'
@@ -337,9 +337,9 @@ async function main() {
   const lisRes = await lab.c.post(`/lab/samples/${labScan.body?.sample?.id}/lis-id`, { lisId: `LB${RUN}`.slice(0, 20) });
   ok('P2A laboratory records its LIS ID', lisRes.status === 200 && lisRes.body?.lisId === `LB${RUN}`.slice(0, 20).toUpperCase(), `status ${lisRes.status}${lisRes.body?.error ? ' ' + lisRes.body.error.code : ''}`);
   const labBodies = [labScan.body, rcv.body, (await lab.c.get('/lab/dashboard')).body, (await lab.c.get('/lab/history')).body].map((b) => JSON.stringify(b).toLowerCase());
-  const restricted = ['preview child', 'preview parent', 'previewchild', '551234567', '@preview.tracedmena.test', dob(7), dob(7).slice(0, 7), 'dateofbirth', 'birthyear', 'birthmonth', 'firstname', 'lastname', 'fullname', 'email', 'phone', 'guardian', 'consent', 'address', /* Milestone 4: the questionnaire IS authorised for the lab */ 'nationalid', 'iqama', 'passport', 'sexatbirth'];
+  const restricted = ['preview child', 'preview parent', 'previewchild', '551234567', '@preview.tracedmena.test', 'birthyear', 'birthmonth', 'firstname', 'lastname', 'fullname', 'email', 'phone', 'guardian', 'consent', 'address', /* Milestone 4: the questionnaire IS authorised for the lab */ 'nationalid', 'iqama', 'passport', 'sexatbirth'];
   ok('D12 no restricted patient data in any lab response (scan, action, dashboard, history)', labBodies.every((b) => restricted.every((r) => !b.includes(r))), restricted.filter((r) => labBodies.some((b) => b.includes(r))).join(','));
-  ok('D12 lab lists carry no age or gender', !labBodies[2].includes('patientage') && !labBodies[2].includes('patientgender') && !labBodies[3].includes('patientage') && !labBodies[3].includes('patientgender'));
+  ok('D12 lab lists carry no age, birth date or gender', !labBodies[2].includes('dateofbirth') && !labBodies[3].includes('dateofbirth') && !labBodies[2].includes('patientage') && !labBodies[2].includes('patientgender') && !labBodies[3].includes('patientage') && !labBodies[3].includes('patientgender'));
   ok('analysis started', (await act(lab.c, 'lab', scode, 'start_analysis', 'received_by_laboratory')).status === 200);
   ok('analysis completed', (await act(lab.c, 'lab', scode, 'complete_analysis', 'analysis_in_progress')).status === 200);
 

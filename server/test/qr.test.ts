@@ -11,7 +11,7 @@ afterAll(async () => {
   await t.close();
 });
 
-const STAFF_KEYS = ['branch', 'canCollect', 'canReceiveKit', 'clinicalCollectionAvailable', 'collectionAreaRequired', 'collectionInstructions', 'collectionSessionId', 'crossBranch', 'devVerificationAvailable', 'identityVerification', 'orderChecks', 'patientAge', 'patientGender', 'qrValid', 'sampleStatus', 'sampleType', 'trackingId'];
+const STAFF_KEYS = ['branch', 'canCollect', 'canReceiveKit', 'clinicalCollectionAvailable', 'collectionAreaRequired', 'collectionInstructions', 'collectionSessionId', 'crossBranch', 'devVerificationAvailable', 'identityVerification', 'orderChecks', 'patientAge', 'patientDateOfBirth', 'patientGender', 'qrValid', 'sampleStatus', 'sampleType', 'trackingId'];
 
 /** Reads the QR from the customer's own PNG download and returns the token inside it. */
 async function tokenFromQr(c: Parameters<typeof getBinary>[1], registrationId: string) {
@@ -112,16 +112,16 @@ describe('staff QR validation service (for the Phase 4 scanner)', () => {
     expect(res.status).toBe(200);
     expect(Object.keys(res.body).sort()).toEqual(STAFF_KEYS);
     expect(res.body).toMatchObject({
-      qrValid: true, trackingId: registration.trackingId, patientAge: registration.patient.age, patientGender: 'female',
+      qrValid: true, trackingId: registration.trackingId, patientAge: registration.patient.age, patientDateOfBirth: registration.patient.dateOfBirth, patientGender: 'female',
       sampleType: 'hair', sampleStatus: 'awaiting_sample_collection', identityVerification: { status: 'not_verified', method: null }, canCollect: false,
     });
     const json = JSON.stringify(res.body);
-    for (const pii of ['Layla', 'Al-Harbi', 'Fatimah', email, '551234567', registration.patient.dateOfBirth, registration.id, token]) expect(json).not.toContain(pii);
+    for (const pii of ['Layla', 'Al-Harbi', 'Fatimah', email, '551234567', registration.id, token]) expect(json).not.toContain(pii);
 
     // A keyboard-wedge scanner may type just the token.
     expect((await staff.c.post('/staff/qr/validate', { code: token })).body.qrValid).toBe(true);
     const audit = await t.db.query(`SELECT fields_accessed, metadata::text AS m FROM audit_logs WHERE action = 'qr.validated' AND outcome = 'success' AND target_id = $1`, [registration.id]);
-    expect(audit.rows[0]!.fields_accessed).toEqual(['patient.age', 'patient.gender', 'registration.tracking_id', 'registration.status']);
+    expect(audit.rows[0]!.fields_accessed).toEqual(['patient.age', 'patient.date_of_birth', 'patient.gender', 'registration.tracking_id', 'registration.status']);
   });
 
   it('unknown, malformed and tracking-ID inputs are not valid (the tracking ID is not a credential)', async () => {

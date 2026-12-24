@@ -74,7 +74,7 @@ Record each item as Pass, Fail or Not tested, with the date. **Do not mark an it
 - [ ] Scenario A: My Reports shows the released report and it opens. B and D do not show a report.
 
 **Partner Staff — Partner Portal (`uat-collector`)**
-- [ ] Sample lists show the five identifiers (Kit ID, Customer ID, Order ID, Partner ID, LIS ID; no Sample ID), with **initials, age and gender only**. No full name, date of birth or questionnaire answers appear.
+- [ ] Sample lists show the five identifiers (Kit ID, Customer ID, Order ID, Partner ID, LIS ID; no Sample ID), with **initials, age, date of birth and gender only**. No full name or questionnaire answers appear.
 - [ ] The portal is titled **Partner Portal** (AR: بوابة الشركاء) in the header and sign-in page.
 - [ ] (D16, migration 0026) Samples → a packaged sample → **Mark ready for MENA pickup** (package condition required, notes optional). There are **no courier, tracking or dispatch fields** and no dispatch button.
 - [ ] After LinusBio MENA confirms the pickup, the same sample shows **Acknowledge handover**; tick the box and submit. A second acknowledgement is not offered. Before the pickup, acknowledgement is refused.

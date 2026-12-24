@@ -1,6 +1,6 @@
 import { api } from '../core/api.js';
 import { h, mount, nextId } from '../core/dom.js';
-import { formatAge, formatDateTime, t, statusLabel } from '../core/i18n.js';
+import { formatAge, formatDate, formatDateTime, t, statusLabel } from '../core/i18n.js';
 import { pageUrl } from '../core/paths.js';
 import { extractCustomerToken, isTrackingIdOnly, QrScanner, ScannerError } from '../core/scanner.js';
 import { alertBox, errorMessage, focusTitle, pageHeading, setBusy } from '../core/ui.js';
@@ -8,7 +8,7 @@ import { branchLabel, branchPicker, genderLabel, loadStaff } from './staff-commo
 import { kitCodeFrom, kitStatus } from './kit-common.js';
 
 // Scan the customer's QR → order → Partner ID + kit (one action) → eligibility → checklist → collect. Staff only ever receive the patient's
-// age and gender plus operational data (the API enforces this). Raw QR content is never logged,
+// age, date of birth and gender plus operational data (the API enforces this). Raw QR content is never logged,
 // displayed or stored; it is sent once to the validation API.
 export default async function render({ app }) {
   const staff = await loadStaff();
@@ -134,6 +134,7 @@ export default async function render({ app }) {
       h('dl', { class: 'p-dl p-dl--strong p-mt-m' },
         h('dt', {}, t('detail.trackingId')), h('dd', { class: 'p-ltr p-tracking-id' }, v.trackingId),
         h('dt', {}, t('staff.age')), h('dd', {}, formatAge(v.patientAge)),
+        h('dt', {}, t('field.dateOfBirth')), h('dd', {}, formatDate(v.patientDateOfBirth)),
         h('dt', {}, t('staff.gender')), h('dd', {}, genderLabel(v.patientGender)),
         h('dt', {}, t('staff.sampleType')), h('dd', {}, t('staff.sampleHair')),
         h('dt', {}, t('staff.status')), h('dd', {}, statusLabel(v.sampleStatus)),

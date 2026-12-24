@@ -1,6 +1,6 @@
 import { api } from '../core/api.js';
 import { h, mount, nextId } from '../core/dom.js';
-import { formatAge, formatDateTime, lang, t } from '../core/i18n.js';
+import { formatAge, formatDate, formatDateTime, lang, t } from '../core/i18n.js';
 import { alertBox, errorMessage, focusTitle, pageHeading, setBusy } from '../core/ui.js';
 import { branchShort, newKey, sampleBadge, sampleScanner, stepsList } from './sample-common.js';
 import { reportUploadSection } from './lab-report-upload.js';
@@ -121,7 +121,7 @@ export default async function render({ app }) {
     if (!q) return alertBox('info', null, t('m4.lab.noQuestionnaire'));
     const tr = (o) => (o ? (lang === 'ar' ? o.ar : o.en) : '');
     const item = (i) => [h('dt', {}, `${/^Q\d/.test(i.key) ? `${i.key}. ` : ''}${tr(i.question)}`),
-      h('dd', {}, i.answer ? tr(i.answer) : h('span', { class: 'p-muted' }, t(i.state === 'restricted' && i.key.startsWith('residence_') ? 'm4.lab.state.restrictedLocation' : `m4.lab.state.${i.state}`)))];
+      h('dd', {}, i.answer ? (i.key === 'date_of_birth' ? formatDate(tr(i.answer)) : tr(i.answer)) : h('span', { class: 'p-muted' }, t(i.state === 'restricted' && i.key.startsWith('residence_') ? 'm4.lab.state.restrictedLocation' : `m4.lab.state.${i.state}`)))];
     return h('section', { class: 'p-review-section', 'aria-label': t('m4.lab.questionnaire') },
       h('h3', { class: 'p-h3' }, `A · ${tr(q.sectionA.title)}`),
       q.collectionMode === 'customer_declared' ? alertBox('info', null, t('m4.lab.declared')) : null,
@@ -142,7 +142,7 @@ export default async function render({ app }) {
       message ? alertBox('success', message) : null,
       h('div', { class: 'p-row p-row--between' }, h('h2', { class: 'p-h2 p-ltr', dir: 'ltr', id: 'lab-sample-title' }, sample.kitId || '–'), sampleBadge(sample.status)),
       h('dl', { class: 'p-dl p-dl--strong' },
-        // Milestone 4: linked identifiers and initials (never a name, birth data, contacts or any consent information).
+        // Milestone 4: linked identifiers and initials (never a name, contacts or any consent information).
         sample.identifiers ? [h('dt', {}, t('m4.kitId')), h('dd', { class: 'p-ltr', dir: 'ltr' }, sample.identifiers.kitId || '—'),
           h('dt', {}, t('dash.customerId')), h('dd', { class: 'p-ltr', dir: 'ltr' }, sample.identifiers.customerId || '—'),
           h('dt', {}, t('staffkit.partnerRef')), h('dd', { class: 'p-ltr', dir: 'ltr' }, sample.identifiers.partnerRef || '—'),
@@ -150,6 +150,7 @@ export default async function render({ app }) {
           h('dt', {}, t('m4.initials')), h('dd', {}, sample.patientInitials || '—')] : null,
         h('dt', {}, t('staff.trackingId')), h('dd', { class: 'p-ltr', dir: 'ltr' }, sample.trackingId),
         h('dt', {}, t('lab.age')), h('dd', {}, labAge(sample.patientAge)),
+        h('dt', {}, t('field.dateOfBirth')), h('dd', {}, sample.patientDateOfBirth ? formatDate(sample.patientDateOfBirth) : '—'),
         h('dt', {}, t('lab.gender')), h('dd', {}, sample.patientGender ? t(`reg.gender.${sample.patientGender}`) : '—'),
         h('dt', {}, t('staff.sampleType')), h('dd', {}, t('staff.sampleHair')),
         h('dt', {}, t('admin.col.branch')), h('dd', {}, branchShort(sample.branch)),

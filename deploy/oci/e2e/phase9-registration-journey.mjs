@@ -132,11 +132,11 @@ async function main() {
   const fd = (await cust.get(`/me/registrations/${full.body?.registration?.id}`)).body?.registration;
   ok('full-date record still works (historical format)', full.status === 201 && /^\d{4}-\d{2}-\d{2}$/.test(fd?.patient?.dateOfBirth ?? '') && !fd?.patient?.age?.approximate);
 
-  // Collection staff see an approximate age and gender only.
+  // Collection staff see an approximate age, the birth month and gender only.
   const qr = await cust.get(`/me/registrations/${childId}/qr.png`);
   const val = await collector.post('/staff/qr/validate', { code: qrText(qr.buf), branchId: ruh.id });
   const s = JSON.stringify(val.body ?? {});
-  ok('staff scan: approximate age, no name or birth date', val.status === 200 && val.body?.patientAge?.approximate === true && !s.includes('ليان') && !s.includes(monthAgo(9 * 12 + 3)), `status ${val.status}`);
+  ok('staff scan: approximate age and birth month, no name', val.status === 200 && val.body?.patientAge?.approximate === true && !s.includes('ليان') && val.body?.patientDateOfBirth === monthAgo(9 * 12 + 3), `status ${val.status}`);
 
   const passed = results.filter((r) => r.pass).length;
   console.log(`\nRESULT: ${passed}/${results.length} passed`);

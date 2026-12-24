@@ -277,14 +277,14 @@ test('full chain of custody: kit link → collection → package → dispatch �
   await expect(lab.page.locator('video')).toBeHidden(); // camera released after the read
   await expect(lab.page.getByText('Danah')).toHaveCount(0);
   await expect(lab.page.getByText('Alqahtani')).toHaveCount(0);
-  // Phase 9 D12: the lab sees the age (whole years) and gender only, never a birth date or year.
+  // Phase 9 D12: the lab sees the age (whole years) and gender; since 24 Dec 2026 (owner) also the full date of birth.
   const labFacts = lab.page.locator('dl.p-dl');
   await expect(labFacts).toContainText('Gender');
   await expect(labFacts).toContainText('Female');
   await expect(labFacts).toContainText('Patient age');
   const birthYear = String(new Date().getUTCFullYear() - 7);
-  await expect(lab.page.locator('main')).not.toContainText(birthYear);
-  await expect(lab.page.locator('main')).not.toContainText('-02-14');
+  await expect(labFacts.first()).toContainText('Date of birth');
+  await expect(labFacts.first()).toContainText(new RegExp(`14 Feb(ruary)? ${birthYear}`));
   const receipt = lab.page.locator('form').filter({ has: lab.page.getByRole('heading', { name: 'Receipt' }) });
   await receipt.getByLabel('Intact', { exact: true }).check();
   await receipt.getByRole('checkbox').check();

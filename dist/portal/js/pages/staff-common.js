@@ -1,6 +1,6 @@
 import { api } from '../core/api.js';
 import { h, nextId } from '../core/dom.js';
-import { formatAge, formatDateTime, lang, t } from '../core/i18n.js';
+import { formatAge, formatDate, formatDateTime, lang, t } from '../core/i18n.js';
 import { statusBadge } from './common.js';
 
 // Remembered per device so staff don't re-select their branch on every page. It holds only a
@@ -104,13 +104,14 @@ export function branchPicker(staff, onChange) {
 
 export const genderLabel = (g) => t(`reg.gender.${g}`);
 
-/** One collection as staff may see it: tracking ID, age, gender, sample, status, time, branch. */
+/** One collection as staff may see it: tracking ID, age, date of birth, gender, sample, status, time, branch. */
 export function collectionItem(item) {
   return h('li', { class: 'p-item' },
     h('div', {},
       h('p', { class: 'p-item__title p-ltr' }, item.trackingId),
       h('p', { class: 'p-item__meta' },
         h('span', {}, formatAge(item.patientAge)),
+        h('span', {}, `${t('field.dateOfBirth')}: ${formatDate(item.patientDateOfBirth)}`),
         h('span', {}, genderLabel(item.patientGender)),
         h('span', {}, t('staff.sampleHair')),
         h('span', {}, formatDateTime(item.collectedAt)),

@@ -13,7 +13,7 @@ import { activeKit, consumeKit } from '../identifiers/kit-link.ts';
 import { partnerRefRequired } from '../operations/operations.service.ts';
 
 // Sample collection by staff. PRIVACY: everything returned to staff is produced by the
-// allowlist functions in this file (age, gender and operational data only).
+// allowlist functions in this file (age, date of birth, gender and operational data only).
 //
 // Lock order used by every writer that touches a registration, to prevent deadlocks:
 //   registrations row → patients row → customer_qr_tokens / sessions → audit chain.
@@ -32,6 +32,7 @@ export type StaffScanView =
       collectionSessionId: string;
       trackingId: string;
       patientAge: { years: number; months: number };
+      patientDateOfBirth: string;
       patientGender: 'male' | 'female';
       sampleType: 'hair';
       sampleStatus: string;
@@ -129,6 +130,7 @@ function toScanView(
     collectionSessionId: sessionId,
     trackingId: r.tracking_id,
     patientAge: { years: age.years, months: age.months, ...(age.approximate ? { approximate: true } : {}) },
+    patientDateOfBirth: r.date_of_birth, // owner, 24 Dec 2026: full date of birth (YYYY-MM for month-only records)
     patientGender: r.gender,
     sampleType: r.sample_type,
     sampleStatus: r.status,
@@ -218,7 +220,7 @@ export async function scanCustomerQr(deps: Deps, staff: SessionInfo, scanned: st
   await db.query('UPDATE customer_qr_tokens SET last_validated_at = now() WHERE id = $1', [row.qr_id]);
   await audit(db, {
     ...meta, action: 'qr.validated', outcome: 'success', targetType: 'registration', targetId: row.registration_id,
-    fieldsAccessed: ['patient.age', 'patient.gender', 'registration.tracking_id', 'registration.status'],
+    fieldsAccessed: ['patient.age', 'patient.date_of_birth', 'patient.gender', 'registration.tracking_id', 'registration.status'],
     metadata: { collectionSessionId: sessionId, workingBranchId: working.id, preferredBranchId: row.branch_id, crossBranch: working.id !== row.branch_id },
   });
   const verification = await latestVerification(db, sessionId, row.patient_id);
@@ -527,6 +529,7 @@ export async function collectionHistory(
     return {
       trackingId: r.tracking_id,
       patientAge: { years: age.years, months: age.months, ...(age.approximate ? { approximate: true } : {}) },
+      patientDateOfBirth: r.date_of_birth,
       patientGender: r.gender,
       sampleType: r.sample_type,
       sampleStatus: r.status,

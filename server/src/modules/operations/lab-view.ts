@@ -1,12 +1,12 @@
 // Phase 9 Milestone 4: laboratory alignment (owner rules of 30 Nov 2026, superseding earlier ones).
 //   * The laboratory scans the same permanent Kit QR (or a historical sample label) and sees identifiers, patient
-//     initials, age, gender, the questionnaire QUESTIONS and ANSWERS (section A required, section B Q1–Q10) and
+//     initials, age, date of birth, gender, the questionnaire QUESTIONS and ANSWERS (section A required, section B Q1–Q10) and
 //     operational data. Restricted synthetic pilot only.
 //   * NO consent information of any kind (no status, count, choices, documents, signatures, guardian data), no full
-//     name, no birth date/month/year (age only), no contact data, no ID numbers. Explicit allowlist below.
+//     name, no contact data, no ID numbers. Explicit allowlist below.
 //   * A sample dispatched to a laboratory is visible only to operators assigned to that laboratory.
 //   * PRODUCTION (approved pack v1.0, 8 Dec 2026): only what consent C3 and Privacy Notice §5.1 allow to be sent —
-//     Kit ID, sex at birth, date of birth (shown as age), collection date, recent hair treatments, home postal code.
+//     Kit ID, sex at birth, date of birth (shown in full since 24 Dec 2026, owner), collection date, recent hair treatments, home postal code.
 //     No initials, no lifestyle answers (they stay in Saudi Arabia), no other identifiers or answers.
 import type { Deps } from '../../context.ts';
 import type { Queryable } from '../../db/pool.ts';
@@ -39,9 +39,9 @@ export async function assertLabAccess(db: Queryable, userId: string, sample: { i
 /** Identifiers + initials + questionnaire for one sample. Consent is never read here. */
 export async function labQuestionnaireView(deps: Deps, sampleId: string) {
   const db = deps.db;
-  const r = (await db.query<{ registration_id: string; tracking_id: string; customer_code: string | null; first_name: string; last_name: string; gender: string;
+  const r = (await db.query<{ registration_id: string; tracking_id: string; customer_code: string | null; first_name: string; last_name: string; gender: string; dob: string;
     collected_at: Date; collection_area: string | null; collection_area_note: string | null; collection_mode: string; kit_code: string | null; partner_ref: string | null; pack: boolean; pack_version: string | null }>(
-    `SELECT s.registration_id, r.tracking_id, u.customer_code, p.first_name, p.last_name, p.gender, s.collected_at, s.collection_area, s.collection_area_note, s.collection_mode, k.kit_code,
+    `SELECT s.registration_id, r.tracking_id, u.customer_code, p.first_name, p.last_name, p.gender, patient_birth_text(p.date_of_birth, p.birth_year, p.birth_month, p.dob_precision) AS dob, s.collected_at, s.collection_area, s.collection_area_note, s.collection_mode, k.kit_code,
             (SELECT o.external_ref FROM order_partner_refs o WHERE o.registration_id = r.id AND o.superseded_at IS NULL LIMIT 1) AS partner_ref,
             EXISTS (SELECT 1 FROM questionnaire_answers qa WHERE qa.registration_id = r.id) OR EXISTS (SELECT 1 FROM order_consents oc WHERE oc.registration_id = r.id) AS pack,
             (SELECT v.version FROM order_consents oc JOIN consent_pack_versions v ON v.id = oc.pack_version_id WHERE oc.registration_id = r.id) AS pack_version
@@ -77,8 +77,8 @@ export async function labQuestionnaireView(deps: Deps, sampleId: string) {
   const sectionA: Item[] = ([
     { key: 'kit_id', question: q1('kit_id'), answer: r.kit_code ? plain(r.kit_code) : null, state: r.kit_code ? 'answered' : 'not_applicable' },
     { key: 'gender', question: q1('gender'), answer: genderText[r.gender] ?? null, state: genderText[r.gender] ? 'answered' : 'unanswered' },
-    // Birth information is restricted for the laboratory: the age is shown in the sample view instead.
-    { key: 'date_of_birth', question: q1('date_of_birth'), answer: null, state: 'restricted' },
+    // Owner, 24 Dec 2026: the laboratory sees the date of birth (YYYY-MM for historical month-only records).
+    { key: 'date_of_birth', question: q1('date_of_birth'), answer: plain(r.dob), state: 'answered' },
     { key: 'collection_date', question: q1('collection_date'), answer: plain(collectedOn), state: 'answered' },
     { key: 'postal_code', question: q1('postal_code'), answer: s?.postalCode ? plain(s.postalCode) : null, state: s?.postalCode ? 'answered' : 'unanswered' }, // optional since 7 Dec 2026
     { key: 'hair_treatments_4w', question: q1('hair_treatments_4w'), answer: treatments(), state: s ? 'answered' : 'unanswered' },

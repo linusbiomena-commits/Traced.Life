@@ -171,7 +171,8 @@ test('Wareed network: admin branches, staff organisation access, kits, working b
     await expect(staff.page.getByText(lang === 'ar' ? 'الفرع المفضّل للعميل' : 'Customer\'s preferred branch')).toBeVisible();
     await expect(staff.page.getByText(lang === 'ar' ? 'اختار العميل فرعًا آخر' : 'The customer chose another branch', { exact: false })).toBeVisible();
     const page = await staff.page.content();
-    expect(page).not.toContain('Alfahad'); // age and gender only
+    expect(page).not.toContain('Alfahad'); // age, date of birth and gender only
+    expect(page).toContain(lang === 'ar' ? 'تاريخ الميلاد' : 'Date of birth');
     await shot(staff.page, `w${lang === 'ar' ? '10' : '09'}-staff-cross-branch-${lang}`);
   }
 

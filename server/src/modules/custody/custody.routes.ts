@@ -74,7 +74,7 @@ export function staffCustodyRoutes(deps: Deps) {
     await enforceRateLimit(db, { key: `sample_scan:user:${s.userId}`, limit: 120, windowSeconds: 60 });
     const { sample, identifiedBy } = await resolveSample(db, deps, code);
     await assertBranchAccess(db, s, sample, actorFrom(c));
-    await audit(db, { ...actorFrom(c), action: 'sample.scanned', outcome: 'success', targetType: 'sample', targetId: sample.id, fieldsAccessed: ['patient.age', 'patient.gender'], metadata: { identifiedBy, side: 'branch' } });
+    await audit(db, { ...actorFrom(c), action: 'sample.scanned', outcome: 'success', targetType: 'sample', targetId: sample.id, fieldsAccessed: ['patient.age', 'patient.date_of_birth', 'patient.gender'], metadata: { identifiedBy, side: 'branch' } });
     return c.json({ sample: await staffSampleView(db, sample) });
   });
 
@@ -157,7 +157,7 @@ export function labRoutes(deps: Deps) {
     const { sample, identifiedBy } = await resolveSample(db, deps, code);
     await assertLabAccess(db, c.get('session')!.userId, sample); // another laboratory's sample looks unknown
     await audit(db, { ...actorFrom(c), action: 'sample.scanned', outcome: 'success', targetType: 'sample', targetId: sample.id,
-      fieldsAccessed: ['patient.initials', 'patient.age', 'patient.gender', 'questionnaire.sample', 'questionnaire.residence', 'questionnaire.lifestyle'], metadata: { identifiedBy, side: 'laboratory' } });
+      fieldsAccessed: ['patient.initials', 'patient.age', 'patient.date_of_birth', 'patient.gender', 'questionnaire.sample', 'questionnaire.residence', 'questionnaire.lifestyle'], metadata: { identifiedBy, side: 'laboratory' } });
     return c.json({ sample: await labSampleView(db, sample, deps) });
   });
 

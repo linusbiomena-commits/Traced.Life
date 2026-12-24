@@ -7,7 +7,7 @@ Not legal advice and not a compliance certificate. It records what the system do
 | Data | Who provides | Stored where | Who can see it | Notes |
 |---|---|---|---|---|
 | Account email, password hash, locale | customer / staff | `users` | the person; admins (email) | argon2id |
-| Patient first/last name, date of birth, gender, relationship | customer | `patients` | customer; admins with `registration.read_full`; super-admin export | staff see **age + gender only**; laboratory sees **nothing** |
+| Patient first/last name, date of birth, gender, relationship | customer | `patients` | customer; admins with `registration.read_full`; super-admin export | staff and laboratory see **age, date of birth and gender** (date of birth added by the owner, 24 Dec 2026), never the name |
 | Guardian/contact name, email, mobile | customer | `registrations` (snapshot) | customer; admins | not shown to staff or lab |
 | Age in months at registration | derived | `registrations` | as above | |
 | QR tokens | system | `customer_qr_tokens`, `sample_qr_tokens` (HMAC + encrypted) | holder | never logged |

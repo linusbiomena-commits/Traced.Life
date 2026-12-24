@@ -1,6 +1,6 @@
 import { api } from '../core/api.js';
 import { h, mount } from '../core/dom.js';
-import { formatAge, formatDateTime, t } from '../core/i18n.js';
+import { formatAge, formatDate, formatDateTime, t } from '../core/i18n.js';
 import { alertBox, errorMessage, focusTitle, loading, pageHeading, setBusy } from '../core/ui.js';
 import { genderLabel } from './staff-common.js';
 import { branchShort, newKey, sampleBadge, sampleScanner, stepsList } from './sample-common.js';
@@ -8,7 +8,7 @@ import { branchShort, newKey, sampleBadge, sampleScanner, stepsList } from './sa
 // Partner Portal (D16, 6 Dec 2026): Partner Staff scan the permanent kit label (or type the Kit ID), confirm the sample,
 // package it and mark it "Ready for MENA pickup" (package condition required). Partners never arrange couriers or dispatch:
 // LinusBio MENA collects the sample at the branch. After that pickup, the partner employee may acknowledge the physical
-// handover with their own account. A scan never changes anything by itself. Patient information shown: age and gender only.
+// handover with their own account. A scan never changes anything by itself. Patient information shown: age, date of birth and gender only.
 export default async function render({ app }) {
   const current = h('div');
   const list = h('div', {}, loading());
@@ -109,6 +109,7 @@ export default async function render({ app }) {
         h('dt', {}, t('m4.kitId')), h('dd', { class: 'p-ltr', dir: 'ltr' }, sample.kitId || '–'),
         h('dt', {}, t('staff.trackingId')), h('dd', { class: 'p-ltr', dir: 'ltr' }, sample.trackingId),
         h('dt', {}, t('staff.age')), h('dd', {}, formatAge(sample.patientAge)),
+        h('dt', {}, t('field.dateOfBirth')), h('dd', {}, formatDate(sample.patientDateOfBirth)),
         h('dt', {}, t('staff.gender')), h('dd', {}, genderLabel(sample.patientGender)),
         h('dt', {}, t('staff.sampleType')), h('dd', {}, t('staff.sampleHair')),
         h('dt', {}, t('staff.branch')), h('dd', {}, branchShort(sample.branch)),

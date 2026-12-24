@@ -27,7 +27,7 @@
 ## 3. What to test (synthetic journey)
 1. **Customer:** sign up → verification email → verify → sign in → **New registration** (use a made-up child or adult, branch [DEV] Riyadh) → confirmation + QR (on screen and by email) → registrations list and details. Repeat in Arabic.
 2. **Collection staff** (phone or tablet with a camera):
-   1. sign in → **Scan** → scan the customer's QR; only age and gender are shown;
+   1. sign in → **Scan** → scan the customer's QR; only age, date of birth and gender are shown;
    2. **identity check (preview only)**: the preview uses the *development* identity verification. It is not a real method and is **refused in production**;
    3. checklist → confirm collection → **print the sample label** (50×30, 50×25 or 62×29 mm) → package → ready for dispatch → dispatch (courier + tracking number).
 3. **Laboratory:** sign in + two-step code → **Scan** the sample label → receive (condition) → start analysis → complete → **report available** (status only; no report file exists). Also test **reject** with a reason.

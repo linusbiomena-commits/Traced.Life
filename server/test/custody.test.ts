@@ -237,8 +237,9 @@ describe('laboratory', () => {
     expect(Object.keys(scan.body.sample).sort()).toEqual(LAB_SAMPLE_KEYS);
     expect(scan.body.sample.allowedActions).toEqual(['receive', 'reject']);
     expect(scan.body.sample.patientAge).toEqual({ years: 7 }); // Phase 9 D12: whole years, gender
+    expect(scan.body.sample.patientDateOfBirth).toMatch(/^\d{4}-\d{2}-\d{2}$/); // owner, 24 Dec 2026
     expect(scan.body.sample.patientGender).toBe('female');
-    expect(JSON.stringify(scan.body)).not.toMatch(/Canarylab|Nobody|dateOfBirth|sexAtBirth|@/);
+    expect(JSON.stringify(scan.body)).not.toMatch(/Canarylab|Nobody|sexAtBirth|@/);
     const dash = (await lab.c.get('/lab/dashboard')).body;
     expect(scan.body.sample.kitId).toMatch(/^TRC-SA-\d{5,}$/);
     expect(dash.incoming.some((x: { kitId: string }) => x.kitId === scan.body.sample.kitId)).toBe(true);
@@ -363,7 +364,7 @@ describe('admin custody management and append-only history', () => {
 });
 
 describe('laboratory age and gender (Phase 9 D12)', () => {
-  it('a birth-month record (no day) gives the smallest possible age, marked approximate; no birth month or year is returned', async () => {
+  it('a birth-month record (no day) gives the smallest possible age, marked approximate; the birth month is returned without an invented day', async () => {
     const { registration, code } = await collected({ relationship: 'self', patient: { firstName: 'Monthonly', lastName: 'Canary', dateOfBirth: yearsAgo(30), gender: 'male' } });
     // Convert the synthetic patient to a Stage B month-precision record (the shape migration 0013 allows).
     const [y, m] = yearsAgo(30).split('-').map(Number) as [number, number];
@@ -374,9 +375,10 @@ describe('laboratory age and gender (Phase 9 D12)', () => {
     const scan = await lab.c.post('/lab/samples/scan', { code });
     expect(Object.keys(scan.body.sample).sort()).toEqual(LAB_SAMPLE_KEYS);
     expect(scan.body.sample.patientAge).toEqual({ years: 29, approximate: true }); // birth month this month: smallest possible age
+    expect(scan.body.sample.patientDateOfBirth).toBe(`${y}-${String(m).padStart(2, '0')}`);
     expect(scan.body.sample.patientGender).toBe('male');
     const body = JSON.stringify(scan.body);
-    for (const leak of ['Monthonly', 'Canary', `${y}-${String(m).padStart(2, '0')}`, `"${y}"`, `:${y}`, 'birthYear', 'birthMonth', 'months', 'totalMonths', 'dob']) {
+    for (const leak of ['Monthonly', 'Canary', `"${y}"`, `:${y}`, 'birthYear', 'birthMonth', 'months', 'totalMonths', 'dob']) {
       expect(body).not.toContain(leak);
     }
     const act1 = await act(lab.c, 'lab', code, 'receive', 'dispatched', { condition: 'intact' });
@@ -401,16 +403,17 @@ describe('laboratory age and gender (Phase 9 D12)', () => {
       await lab.c.get('/lab/history'),
       await lab.c.get(`/lab/history?q=${encodeURIComponent(sample.kitId)}`),
     ];
-    const restricted = [mark, '558887766', reg.contact_email, reg.dob, reg.dob.slice(0, 7), 'Guardian', 'firstName', 'lastName', 'fullName', 'email', 'phone',
-      'dateOfBirth', 'birthYear', 'birthMonth', 'nationalId', 'iqama', 'passport', 'address', 'guardian', 'consent', 'sexAtBirth']; // Milestone 4: the questionnaire IS shown to the lab (null for this legacy order); consent never
+    const restricted = [mark, '558887766', reg.contact_email, 'Guardian', 'firstName', 'lastName', 'fullName', 'email', 'phone',
+      'birthYear', 'birthMonth', 'nationalId', 'iqama', 'passport', 'address', 'guardian', 'consent', 'sexAtBirth']; // Milestone 4: the questionnaire IS shown to the lab (null for this legacy order); consent never
     for (const r of responses) {
       expect(r.status).toBe(200);
       const body = JSON.stringify(r.body);
       for (const leak of restricted) expect(body.toLowerCase()).not.toContain(leak.toLowerCase());
     }
-    // Only the single-sample views carry age + gender; the operational lists carry neither.
+    // Only the single-sample views carry age, date of birth and gender; the operational lists carry neither.
     expect(scan.body.sample.patientAge).toEqual({ years: 9 });
-    for (const r of responses.slice(2)) expect(JSON.stringify(r.body)).not.toMatch(/patientAge|patientGender/);
+    expect(scan.body.sample.patientDateOfBirth).toBe(reg.dob);
+    for (const r of responses.slice(2)) expect(JSON.stringify(r.body)).not.toMatch(/patientAge|patientDateOfBirth|patientGender/);
   });
 
   it('roles without the laboratory permission cannot read age or gender through the lab API', async () => {
@@ -420,12 +423,12 @@ describe('laboratory age and gender (Phase 9 D12)', () => {
     for (const c of [staffRuh.c, auditor.c, (await t.customer()).c]) {
       const r = await c.post('/lab/samples/scan', { code });
       expect(r.status).toBe(403);
-      expect(JSON.stringify(r.body)).not.toMatch(/patientAge|patientGender/);
+      expect(JSON.stringify(r.body)).not.toMatch(/patientAge|patientDateOfBirth|patientGender/);
       expect((await act(c, 'lab', code, 'receive', 'dispatched', { condition: 'intact' })).status).toBe(403);
     }
     const anon = await t.client().post('/lab/samples/scan', { code });
     expect([401, 403]).toContain(anon.status);
-    expect(JSON.stringify(anon.body)).not.toMatch(/patientAge|patientGender/);
+    expect(JSON.stringify(anon.body)).not.toMatch(/patientAge|patientDateOfBirth|patientGender/);
   });
 });
 

@@ -204,20 +204,19 @@ export async function menaSampleView(db: Queryable, s: SampleRow) {
 }
 export const MENA_SAMPLE_KEYS = ['allowedActions', 'branch', 'collectedAt', 'id', 'identifiers', 'internationalDispatch', 'kitId', 'menaDispatch', 'menaHold', 'menaPickup', 'menaReceipt', 'originPartner', 'readyForPickup', 'rejection', 'sampleType', 'status', 'statusChangedAt', 'steps', 'trackingId'];
 
-/** Collection staff view: operational data plus the patient's age and gender only (unchanged rule). */
+/** Collection staff view: operational data plus the patient's age, date of birth (owner, 24 Dec 2026) and gender only. */
 export async function staffSampleView(db: Queryable, s: SampleRow) {
   const f = await custodyFacts(db, s.id);
   // Migration 0025: the branch's own dispatch is the one to LinusBio MENA (a legacy direct dispatch is shown as before).
   // D16: historical partner dispatches keep their courier data (read-only); new samples are picked up by LinusBio MENA.
   const dispatch = f.menaDispatch ? { to: 'mena', at: f.menaDispatch.at, courier: f.menaDispatch.courier, shipmentTrackingNumber: f.menaDispatch.trackingNumber } : f.dispatch;
   const pickup = f.menaPickup ? { at: f.menaPickup.at, packageCondition: f.menaPickup.packageCondition, partnerAcknowledgedAt: f.menaPickup.partnerAcknowledgedAt } : null;
-  return { ...core(s), patientAge: age(s.dob), patientGender: s.gender, readyForPickup: f.readyForPickup, pickup, dispatch, steps: f.steps, allowedActions: allowedActions('branch', s.status) };
+  return { ...core(s), patientAge: age(s.dob), patientDateOfBirth: s.dob, patientGender: s.gender, readyForPickup: f.readyForPickup, pickup, dispatch, steps: f.steps, allowedActions: allowedActions('branch', s.status) };
 }
 
 /**
- * Laboratory age (Phase 9 D12): whole years only. Months are left out on purpose: years + months on a
- * known date would let the lab work out the birth month and year, which the lab must not see. Birth
- * month records (no day) give the smallest possible age, marked approximate.
+ * Laboratory age (Phase 9 D12): whole years only; the date of birth is
+ * returned next to it (owner, 24 Dec 2026). Birth month records (no day) give the smallest possible age, marked approximate.
  */
 const labAge = (dob: string) => {
   const a = ageParts(dob, riyadhToday());
@@ -225,8 +224,8 @@ const labAge = (dob: string) => {
 };
 
 /**
- * Laboratory view (Phase 9 D12, owner-approved): operational data plus the patient's age and gender
- * only (the registration form's Gender value, same key as the staff view). Never a name, any birth date/month/year, ID numbers, contacts, address, guardian data,
+ * Laboratory view (Phase 9 D12, owner-approved; date of birth added by the owner on 24 Dec 2026, as consent C3 covers): operational data plus the patient's age, date of birth and gender
+ * only (the registration form's Gender value, same key as the staff view). Never a name, ID numbers, contacts, address, guardian data,
  * questionnaires or consent responses. Keys are fixed by LAB_SAMPLE_KEYS (tested).
  */
 export async function labSampleView(db: Queryable, s: SampleRow, deps?: Deps) {
@@ -234,9 +233,9 @@ export async function labSampleView(db: Queryable, s: SampleRow, deps?: Deps) {
   // Milestone 4: identifiers, initials and the questionnaire (questions + answers), never consent information.
   const q = deps ? await labQuestionnaireView(deps, s.id) : null;
   return {
-    // Identifiers (Kit ID, Customer ID, Order ID, Partner ID), initials ("M. A." format, K1 D4), age and gender; never a name.
+    // Identifiers (Kit ID, Customer ID, Order ID, Partner ID), initials ("M. A." format, K1 D4), age, date of birth and gender; never a name.
     ...(q ? { identifiers: q.identifiers, patientInitials: q.patientInitials, questionnaire: q.questionnaire } : {}),
-    ...core(s), patientAge: labAge(s.dob), patientGender: s.gender === 'male' || s.gender === 'female' ? s.gender : null,
+    ...core(s), patientAge: labAge(s.dob), patientDateOfBirth: s.dob, patientGender: s.gender === 'male' || s.gender === 'female' ? s.gender : null,
     dispatch: f.dispatch, receipt: f.receipt, rejection: f.rejection, steps: f.steps,
     // With LinusBio MENA review and release on, the laboratory is not offered "report available" (it is refused below).
     allowedActions: allowedActions('laboratory', s.status).filter((a) => !(a === 'report_available' && deps?.config.reportRelease)),
@@ -245,8 +244,8 @@ export async function labSampleView(db: Queryable, s: SampleRow, deps?: Deps) {
   };
 }
 
-export const STAFF_SAMPLE_KEYS = ['allowedActions', 'branch', 'collectedAt', 'dispatch', 'id', 'kitId', 'patientAge', 'patientGender', 'pickup', 'readyForPickup', 'sampleType', 'status', 'statusChangedAt', 'steps', 'trackingId'];
-export const LAB_SAMPLE_KEYS = ['allowedActions', 'branch', 'collectedAt', 'dispatch', 'id', 'identifiers', 'kitId', 'lisId', 'patientAge', 'patientGender', 'patientInitials', 'questionnaire', 'receipt', 'rejection', 'report', 'sampleType', 'status', 'statusChangedAt', 'steps', 'trackingId'];
+export const STAFF_SAMPLE_KEYS = ['allowedActions', 'branch', 'collectedAt', 'dispatch', 'id', 'kitId', 'patientAge', 'patientDateOfBirth', 'patientGender', 'pickup', 'readyForPickup', 'sampleType', 'status', 'statusChangedAt', 'steps', 'trackingId'];
+export const LAB_SAMPLE_KEYS = ['allowedActions', 'branch', 'collectedAt', 'dispatch', 'id', 'identifiers', 'kitId', 'lisId', 'patientAge', 'patientDateOfBirth', 'patientGender', 'patientInitials', 'questionnaire', 'receipt', 'rejection', 'report', 'sampleType', 'status', 'statusChangedAt', 'steps', 'trackingId'];
 
 function invalid(code: string, message: string) {
   return new AppError(422, code, message);
