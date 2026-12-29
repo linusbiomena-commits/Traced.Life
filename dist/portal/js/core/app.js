@@ -1,6 +1,7 @@
 import { api, loadSession } from './api.js';
 import { h, mount } from './dom.js';
 import { lang, t } from './i18n.js';
+import { installKitIdCopyPaste } from './kit-id.js';
 import { counterpartPath, go, pageUrl, safeNext, siteRoot, takeHashToken } from './paths.js';
 import { mountShell, unmountShell } from './shell.js';
 import { alertBox, errorMessage, loading } from './ui.js';
@@ -270,6 +271,7 @@ export async function boot(page, loadPage) {
 
   const app = document.getElementById('app');
   mount(app, loading());
+  installKitIdCopyPaste();
 
   let session;
   try {

@@ -204,7 +204,7 @@ test('reviewer end to end: laboratory upload → text corrections → one confir
     await viewReport(page, 'journey-4-preview');
 
     const confirm = async (kitId: string) => {
-      await page.getByLabel(/Kit ID/).first().fill(kitId);
+      await page.getByRole('textbox', { name: /Kit ID/ }).first().fill(kitId);
       await page.getByLabel('I have checked that this report belongs to this patient, order and sample.').check();
       const privacy = page.getByLabel(/privacy/i);
       if (await privacy.count()) await privacy.first().check();

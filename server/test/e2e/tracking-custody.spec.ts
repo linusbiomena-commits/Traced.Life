@@ -105,6 +105,18 @@ async function receivedKit(admin: Page, staff: Page) {
 }
 
 /** Staff: collect through the existing flow (manual entry of the customer QR), linking the permanent kit first. */
+/** Kit ID copy button (29 Dec 2026): it puts exactly the Kit ID on the clipboard. */
+async function copiesKitId(page: Page, kitId: string) {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write', 'camera']);
+  await page.bringToFront();
+  await page.evaluate(() => navigator.clipboard.writeText('something else'));
+  const url = page.url();
+  await page.getByRole('button', { name: `Copy Kit ID ${kitId}` }).first().click();
+  await expect(page.getByRole('status').filter({ hasText: `Kit ID ${kitId} copied` })).toHaveCount(1);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(kitId);
+  expect(page.url()).toBe(url); // beside a link: copying never opens it
+}
+
 async function collectInBrowser(page: Page, qrText: string, kit: { kitId: string; qr: string }) {
   await page.goto('/sa/en/staff/scan/');
   await page.getByLabel('QR code content').fill(qrText);
@@ -268,6 +280,9 @@ test('full chain of custody: kit link → collection → package → dispatch �
   await expect(lab.page.getByRole('link', { name: sampleId })).toBeVisible();
   await expect(lab.page.locator('li, tr', { hasText: sampleId }).filter({ hasText: 'SMSA-0001-TEST' }).first()).toBeVisible();
   await shot(lab.page, 'b04-lab-dashboard-incoming');
+  await copiesKitId(lab.page, sampleId);
+  await cust.page.goto('/sa/en/account/registrations/');
+  await copiesKitId(cust.page, sampleId);
   await lab.page.goto('/sa/en/lab/scan/');
   const labCam = track(await cameraPage(lab.page, sampleQr, '/sa/en/lab/scan/')); // the operator holds the sample label up to the camera
   await lab.page.goto('about:blank');
@@ -603,4 +618,56 @@ test('8 mm and 6 mm wrap-around labels on the 15 mm tube scan in the Partner, In
     await cam.close();
   }
   for (const c of [admin, staff, mena, lab]) await c.ctx.close();
+});
+
+test('Kit ID copy and paste: copy button, one-click selection, and paste with extra text, in the admin and staff portals', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const admin = await signedIn(browser, ['admin'], 'Copy Admin');
+  const staff = await signedIn(browser, ['collection_staff'], 'Copy Staff', ['DEV-RUH-01']);
+  const kit = await receivedKit(admin.page, staff.page);
+
+  // Admin list (the Kit ID is a link): the button copies and does not open the kit.
+  await admin.page.goto('/sa/en/admin/kits/');
+  await copiesKitId(admin.page, kit.kitId);
+  // Paste into the search box: the "KIT" label, spaces and invisible direction marks are removed.
+  const search = admin.page.getByPlaceholder('TRC-SA-00001');
+  const paste = async (page: Page, text: string) => { await page.evaluate((v) => navigator.clipboard.writeText(v), text); await page.keyboard.press('Control+V'); };
+  await search.click();
+  await paste(admin.page, `  \u200EKIT ${kit.kitId}\u200F\n`);
+  await expect(search).toHaveValue(kit.kitId);
+  // Any other text is pasted unchanged (an Order ID is not a Kit ID).
+  await search.fill('');
+  await paste(admin.page, 'TRC-SA-12/26-00006');
+  await expect(search).toHaveValue('TRC-SA-12/26-00006');
+
+  // Kit page: one click on the Kit ID selects all of it, and Ctrl+C copies it.
+  await admin.page.goto(`/sa/en/admin/kit/?id=${kit.id}`);
+  await admin.page.locator('dd .p-kitid-text', { hasText: kit.kitId }).first().click();
+  await admin.page.keyboard.press('Control+C');
+  expect((await admin.page.evaluate(() => navigator.clipboard.readText())).trim()).toBe(kit.kitId);
+  await saveScreenshot(admin.page, 'test-results/kit-copy-admin.png');
+
+  // Staff: copied from the kit list, pasted into the scanner box, and found.
+  await staff.page.goto('/sa/en/staff/kits/');
+  await copiesKitId(staff.page, kit.kitId);
+  const box = staff.page.getByLabel('Kit label content or Kit ID');
+  await box.click();
+  await staff.page.keyboard.press('Control+V');
+  await expect(box).toHaveValue(kit.kitId);
+  await box.press('Enter');
+  await expect(staff.page.locator('dl', { hasText: kit.kitId })).toBeVisible();
+  await staff.page.setViewportSize({ width: 375, height: 812 });
+  await noHorizontalScroll(staff.page);
+  await saveScreenshot(staff.page, 'test-results/kit-copy-staff-mobile.png');
+
+  // Arabic page: same button, Arabic label, clean ID; Arabic digits and long dashes are understood.
+  await admin.page.goto('/sa/ar/admin/kits/');
+  await expect(admin.page.getByRole('button', { name: `نسخ رقم العدّة ${kit.kitId}` }).first()).toBeVisible();
+  const cleaned = await admin.page.evaluate(async () => {
+    const { cleanKitId } = await import('/portal/js/core/kit-id.js' as string);
+    return ['TRC–SA–٠٠٠٠٢', 'Kit ID: trc-sa-00002', 'TRC-SA-00002 TRC-SA-00003', 'TRC-SA-12/26-00006', 'k1_abc', ''].map((x) => cleanKitId(x));
+  });
+  expect(cleaned).toEqual(['TRC-SA-00002', 'TRC-SA-00002', null, null, null, null]);
+  await admin.ctx.close();
+  await staff.ctx.close();
 });

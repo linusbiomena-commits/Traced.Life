@@ -74,7 +74,7 @@ test('reviewer: checks the customer report and sends it with one confirmation; t
   await card.getByRole('button', { name: 'View' }).click();
   await expect(page.locator('dialog.p-pdfv')).toBeVisible();
   await page.keyboard.press('Escape');
-  await page.getByLabel(/Kit ID/).first().fill('TRC-SA-000001');
+  await page.getByRole('textbox', { name: /Kit ID/ }).first().fill('TRC-SA-000001');
   await page.getByLabel('I have checked that this report belongs to this patient, order and sample.').check();
   await page.getByRole('button', { name: 'Confirm QA & Send Report to Customer' }).click();
   expect(sent).toEqual([]); // the authenticator code is still missing
@@ -87,7 +87,7 @@ test('reviewer: checks the customer report and sends it with one confirmation; t
 
 test('reviewer: when the report could not be sent, the page says why and offers to send it again', async ({ page }) => {
   const { sent } = await open(page, 'en', review(), { state: 'awaiting_personalisation', released: false, sendError: 'FINAL_SCAN_UNAVAILABLE' });
-  await page.getByLabel(/Kit ID/).first().fill('TRC-SA-000001');
+  await page.getByRole('textbox', { name: /Kit ID/ }).first().fill('TRC-SA-000001');
   await page.getByLabel('I have checked that this report belongs to this patient, order and sample.').check();
   await page.locator('[data-step-up=code]').first().fill('123456');
   await page.getByRole('button', { name: 'Confirm QA & Send Report to Customer' }).click();
@@ -132,7 +132,7 @@ test('reviewer: corrects the text; drafts are used one by one, results stay lock
   await added.getByLabel('English text').fill('A clearer sentence.');
   await page.screenshot({ path: 'test-results/report-wording-en.png', fullPage: true });
   // Not saved yet: the report is not sent.
-  await page.getByLabel(/Kit ID/).first().fill('TRC-SA-000001');
+  await page.getByRole('textbox', { name: /Kit ID/ }).first().fill('TRC-SA-000001');
   await page.getByLabel('I have checked that this report belongs to this patient, order and sample.').check();
   await page.locator('[data-step-up=code]').first().fill('123456');
   await page.getByRole('button', { name: 'Confirm QA & Send Report to Customer' }).click();
@@ -144,7 +144,7 @@ test('reviewer: corrects the text; drafts are used one by one, results stay lock
   expect(sent.at(-1)).toEqual({ path: 'wording', remember: true, changes: [
     { lang: 'ar', source: RESULT, text: 'كانت مستويات الزنك لديك مرتفعة طوال الفترة.' }, { lang: 'en', source: NEW, text: 'A clearer sentence.' }, { lang: 'ar', source: NEW, text: 'جملة صححها المراجع.' }] });
   await expect(page.getByText('no approved Arabic wording yet')).toHaveCount(0);
-  await expect(page.getByLabel(/Kit ID/).first()).toHaveValue('TRC-SA-000001'); // the QA form keeps what was typed
+  await expect(page.getByRole('textbox', { name: /Kit ID/ }).first()).toHaveValue('TRC-SA-000001'); // the QA form keeps what was typed
   await page.getByRole('button', { name: 'Confirm QA & Send Report to Customer' }).click();
   await expect(page.getByText('Report released. The customer has been notified.')).toBeVisible();
   expect(problems).toEqual([]);

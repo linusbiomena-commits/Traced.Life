@@ -1,17 +1,17 @@
 import { h } from '../core/dom.js';
+import { cleanKitId } from '../core/kit-id.js';
 import { formatDateTime, lang, t } from '../core/i18n.js';
 
 // Phase 9 Package 2B: shared pieces for permanent kits. The kit QR holds only an opaque token
 // ("k1_…"); the typed fallback is the Kit ID TRC-SA-00001 (never an Order ID, which contains "/").
 export const KIT_TOKEN_RE = /(?:^|#)(k[12]_[A-Za-z0-9_-]{43})$/;
-export const KIT_ID_RE = /^TRC-SA-\d{5,}$/i;
 
 export function kitCodeFrom(text) {
   const value = (text || '').trim();
   if (!value || value.length > 300) return null;
   const token = KIT_TOKEN_RE.exec(value);
   if (token) return token[1];
-  return KIT_ID_RE.test(value) ? value.toUpperCase() : null;
+  return cleanKitId(value);
 }
 
 export const KIT_SCANNER_LABELS = { notALabel: 'kit.notALabel', manualLabel: 'kit.manualLabel', manualHint: 'kit.manualHint', find: 'kit.find', scanTitle: 'kit.scanTitle', scanLead: 'kit.scanLead' };

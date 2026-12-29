@@ -1,5 +1,11 @@
 # TRACED: Changelog
 
+## 2026-12-29: Kit ID copy and paste in every portal (owner request; NOT deployed)
+- Copy button beside every displayed Kit ID (customer, staff, laboratory, admin; EN/AR), and one click selects the whole ID. Before, a double click selected only "TRC" and IDs shown as links were hard to select.
+- Pasting a Kit ID with extra text ("KIT TRC-SA-00001"), spaces, other dashes, Arabic digits or invisible direction marks now enters the clean Kit ID. Other pasted text is unchanged.
+- One shared module: `dist/portal/js/core/kit-id.js`, installed by `boot()`. Website only: no API change, no migration.
+- Not changed: the search on the admin Registrations page and the staff Collection history accepts an Order ID, not a Kit ID.
+
 ## 2026-12-29: US laboratory sees the patient's initials (owner request; LIVE)
 - **Live:** API `traced-api:5810be5` (`vm_74 ref` 0 failures, 0 migrations), website `tracedlife-3f80iafaf` (`dpl_GG4GXYNZ4BqBrfX5yjbx5F3UFwc8`).
 - Production returned no initials to the laboratory, because consent C3 and Privacy Notice §5.1 (v1.0 and v1.1) list exactly what is sent and initials are not in the list. The laboratory sample page now shows them ("M. A."). Page note updated in English and Arabic. No migration.

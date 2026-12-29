@@ -525,3 +525,12 @@ body.p-ops .p-container { padding-inline: var(--ui-space-6); }
 
 /* Full date of birth: day, month, year selects (day narrower). */
 .p-birth-date { grid-template-columns: minmax(5.5rem, .7fr) minmax(0, 1.4fr) minmax(0, 1fr); }
+
+/* Kit ID: one click selects the whole ID; copy button beside it (core/kit-id.js). */
+.p-kitid-text { -webkit-user-select: all; user-select: all; }
+.p-kitcopy { display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; width: 28px; height: 28px; margin-inline-start: .25rem; padding: 0; border: 0; border-radius: var(--radius-s); background: none; color: var(--color-muted); cursor: pointer; -webkit-user-select: none; user-select: none; }
+.p-kitcopy svg { width: 16px; height: 16px; }
+.p-kitcopy:hover { background: var(--color-primary-50); color: var(--color-dark-secondary); }
+.p-kitcopy:focus-visible { outline: none; box-shadow: var(--focus); }
+.p-kitcopy.is-done { background: var(--color-success-bg); color: var(--color-dark-secondary); }
+@media print { .p-kitcopy { display: none; } }
