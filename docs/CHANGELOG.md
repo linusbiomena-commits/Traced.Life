@@ -1,6 +1,7 @@
 # TRACED: Changelog
 
-## 2026-12-29: Reviewer's journey tested end to end; gaps fixed (owner request; NOT deployed)
+## 2026-12-29: Reviewer's journey tested end to end; gaps fixed (owner request; LIVE)
+- **Live:** API `traced-api:82f344a` (`vm_74 ref` 0 failures, 0 migrations), website `tracedlife-dp71t1h8v` (`dpl_4DrhPMSwMe1RA2JMEtouPWBB9bV1`).
 - New browser test on the real local stack (`server/test/e2e/reviewer-journey.spec.ts`): laboratory upload, reviewer sign-in, text corrections, one confirmation, customer email, customer opens and downloads, next report reuses the corrections. `E2E_LAB_SAMPLE=<path>` runs it with a laboratory PDF kept outside the repository.
 - Fixed: reviewers were not told when a laboratory report arrived. Every active report reviewer now gets the existing generic `review_task` email (no patient or report data). Quarantined reports send nothing until a later virus scan clears them.
 - Fixed: the Open link in the review queue was cut off at the right edge; it is now the first column. The actions come directly after the laboratory report.
