@@ -302,10 +302,10 @@ describe('laboratory: permanent Kit QR, questionnaire, no consent, lab isolation
     const raw = JSON.stringify(scan);
     expect(raw).not.toMatch(/consent|"C1"|"O1"|signature|mandatory|guardian|mother|Layla|Al-Harbi|Fatimah|@example|0551234567/i);
     // Production (approved pack v1.0, C3 / §5.1): only Kit ID, sex at birth, date of birth, collection date,
-    // hair treatments and postal code; no initials, no other identifiers, no lifestyle answers, no residence.
+    // hair treatments and postal code, plus the initials (owner, 29 Dec 2026); no other identifiers, no lifestyle answers, no residence.
     const prod = await labQuestionnaireView({ ...t.deps, config: { ...t.config, env: 'production' } }, scan.id);
     expect(prod.identifiers).toEqual({ kitId: o.kit.kitId, customerId: null, orderId: null, partnerRef: null });
-    expect(prod.patientInitials).toBeNull();
+    expect(prod.patientInitials).toBe('L. A.');
     expect(prod.questionnaire).toMatchObject({ residence: null, sectionB: null });
     const PA = Object.fromEntries(prod.questionnaire!.sectionA.items.map((i) => [i.key, i]));
     expect(PA.postal_code).toMatchObject({ answer: { en: '12286' }, state: 'answered' });
@@ -313,7 +313,7 @@ describe('laboratory: permanent Kit QR, questionnaire, no consent, lab isolation
     expect(PA.hair_treatments_4w!.answer!.en).toBe('Yes: Henna');
     expect(PA.collection_area).toMatchObject({ answer: null, state: 'restricted' });
     expect(PA.hair_products_48h).toMatchObject({ answer: null, state: 'restricted' });
-    expect(JSON.stringify(prod)).not.toMatch(/Riyadh|Kidney|L\. A\./);
+    expect(JSON.stringify(prod)).not.toMatch(/Riyadh|Kidney|Layla|Al-Harbi/);
     // Receipt, LIS ID, and the processing restriction after a withdrawal (operational message only).
     expect((await act(lab.c, '/lab', 'receive', 'dispatched', { condition: 'intact' })).status).toBe(200);
     expect((await lab.c.post(`/lab/samples/${scan.id}/lis-id`, { lisId: 'LIS-000123' })).status).toBeLessThan(300);

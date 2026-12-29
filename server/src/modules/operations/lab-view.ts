@@ -7,7 +7,8 @@
 //   * A sample dispatched to a laboratory is visible only to operators assigned to that laboratory.
 //   * PRODUCTION (approved pack v1.0, 8 Dec 2026): only what consent C3 and Privacy Notice §5.1 allow to be sent —
 //     Kit ID, sex at birth, date of birth (shown in full since 24 Dec 2026, owner), collection date, recent hair treatments, home postal code.
-//     No initials, no lifestyle answers (they stay in Saudi Arabia), no other identifiers or answers.
+//     Plus the patient's initials ("M. A."; owner, 29 Dec 2026; NOT listed in consent C3 / Privacy Notice §5.1 v1.0 and v1.1).
+//     No lifestyle answers (they stay in Saudi Arabia), no other identifiers or answers.
 import type { Deps } from '../../context.ts';
 import type { Queryable } from '../../db/pool.ts';
 import { AppError } from '../../lib/errors.ts';
@@ -51,7 +52,7 @@ export async function labQuestionnaireView(deps: Deps, sampleId: string) {
   const ids = production
     ? { kitId: r.kit_code, customerId: null, orderId: null, partnerRef: null }
     : { kitId: r.kit_code, customerId: r.customer_code, orderId: r.tracking_id, partnerRef: r.partner_ref };
-  const initials = production ? null : patientInitials(r.first_name, r.last_name);
+  const initials = patientInitials(r.first_name, r.last_name);
   if (!r.pack) return { identifiers: ids, patientInitials: initials, questionnaire: null };
   // Question wording of the revision this order was signed on (v1.0: "Sex at birth"; the r2 draft: "Gender").
   const QUESTIONNAIRE = r.pack_version === '1.1' ? V11_QUESTIONNAIRE : r.pack_version === '1.0' || !r.pack_version ? V10_QUESTIONNAIRE : R2_QUESTIONNAIRE;
@@ -88,7 +89,7 @@ export async function labQuestionnaireView(deps: Deps, sampleId: string) {
   ] as Item[]).map((i): Item => (production && !LAB_C3_ITEMS.includes(i.key) ? { ...i, answer: null, state: 'restricted' } : i));
   if (production) {
     return {
-      identifiers: ids, patientInitials: null,
+      identifiers: ids, patientInitials: initials,
       questionnaire: { packVersion: r.pack_version, collectionMode: r.collection_mode, sectionA: { title: S1.title, items: sectionA }, residence: null, sectionB: null },
     };
   }

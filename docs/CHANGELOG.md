@@ -1,5 +1,10 @@
 # TRACED: Changelog
 
+## 2026-12-29: US laboratory sees the patient's initials (owner request; NOT deployed)
+- Production returned no initials to the laboratory, because consent C3 and Privacy Notice §5.1 (v1.0 and v1.1) list exactly what is sent and initials are not in the list. The laboratory sample page now shows them ("M. A."). Page note updated in English and Arabic. No migration.
+- Still hidden from the laboratory in production: full name, contacts, ID number, Customer ID, Partner ID, lifestyle answers.
+- **Open:** the signed consent wording does not mention initials. A wording change needs a new consent version with DPO and Medical Director approval.
+
 ## 2026-12-29: Reviewer's journey tested end to end; gaps fixed (owner request; LIVE)
 - **Live:** API `traced-api:82f344a` (`vm_74 ref` 0 failures, 0 migrations), website `tracedlife-dp71t1h8v` (`dpl_4DrhPMSwMe1RA2JMEtouPWBB9bV1`).
 - New browser test on the real local stack (`server/test/e2e/reviewer-journey.spec.ts`): laboratory upload, reviewer sign-in, text corrections, one confirmation, customer email, customer opens and downloads, next report reuses the corrections. `E2E_LAB_SAMPLE=<path>` runs it with a laboratory PDF kept outside the repository.

@@ -999,7 +999,7 @@ export default {
   "lab.confirmReport": "I confirm the report is available through the approved delivery process.",
   "lab.received": "Received",
   "lab.rejected": "Rejected",
-  "lab.noPatientData": "The laboratory view shows only the patient’s age, date of birth and gender. No name, contact or identity details are shown.",
+  "lab.noPatientData": "The laboratory view shows only the patient’s initials, age, date of birth and gender. No full name, contact or identity details are shown.",
   "lab.age": "Patient age",
   "lab.gender": "Gender",
   "lab.ageUnderOne": "Under 1 year",
