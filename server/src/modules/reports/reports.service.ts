@@ -5,6 +5,8 @@ import { log } from '../../lib/logger.ts';
 import { withTx, type Queryable } from '../../db/pool.ts';
 import type { Deps, SessionInfo } from '../../context.ts';
 import { audit } from '../audit/audit.service.ts';
+import { buildLink } from '../auth/links.ts';
+import { enqueueEmail, kickOutbox } from '../mail/outbox.ts';
 import { riyadhToday } from '../registrations/rules.ts';
 import { scanWithClamd } from './clamav.ts';
 import { IDENTITY_FINDINGS, inspectPdf, REVIEW_FINDINGS, type Identifiers } from './inspect.ts';
@@ -212,6 +214,17 @@ function decideStatus(scan: 'clean' | 'pending', privacy: 'passed' | 'review' | 
   return privacy === 'review' ? 'pending_review' : 'validated';
 }
 
+/** Tells every active report reviewer that a laboratory report is ready for QA (generic text and a link; no report data). */
+async function notifyReviewers(db: Queryable, deps: Deps, reportId: string, status: string) {
+  if (!deps.config.reportRelease || !['validated', 'pending_review'].includes(status)) return; // quarantined: nothing to review yet
+  const { rows } = await db.query<{ id: string; email: string; locale: 'en' | 'ar' }>(
+    `SELECT u.id, u.email, u.locale FROM users u JOIN user_roles ur ON ur.user_id = u.id WHERE ur.role_key = 'report_reviewer' AND u.status = 'active'`);
+  for (const u of rows) {
+    await enqueueEmail(db, deps, { kind: 'review_task', locale: u.locale, to: u.email, userId: u.id, dedupeKey: `review_task:arrived:${reportId}:${u.id}`,
+      data: { link: buildLink(deps.config.appOrigin, 'reportReview', u.locale) } });
+  }
+}
+
 /** Assembles, verifies, inspects, scans and stores one upload. Refused files are never stored. */
 export async function completeUpload(deps: Deps, actor: SessionInfo, uploadId: string, meta: AuditMeta) {
   const store = reportStore(deps);
@@ -286,6 +299,7 @@ export async function completeUpload(deps: Deps, actor: SessionInfo, uploadId: s
            VALUES ($1, 'replaced', $2, 'replaced', $3, $4, $5, 'lab_operator', $6)`,
           [o.report_file_id, o.state, o.version, JSON.stringify({ replacedBy: reportId, by: 'laboratory_new_version' }), actor.userId, meta.requestId]);
       }
+      await notifyReviewers(tx, deps, reportId, status);
       return inserted;
     } catch (err) {
       await store.removeReport(put.storageKey); // never leave an orphaned file
@@ -299,6 +313,7 @@ export async function completeUpload(deps: Deps, actor: SessionInfo, uploadId: s
     }
     throw err;
   });
+  kickOutbox(deps);
   const totalMs = Date.now() - started;
   log.info('report processed', { reportId, version: row.version, status, sizeBytes: sess.size_bytes, ...processing, totalMs });
   const auditBase = { ...meta, targetType: 'report', targetId: row.id };
@@ -330,9 +345,13 @@ export async function rescanReport(deps: Deps, reportId: string, meta: AuditMeta
     return loadReport(deps.db, r.id);
   }
   const status = decideStatus('clean', r.privacy_status as 'passed' | 'review' | 'identity_found');
-  await deps.db.query(
-    `UPDATE report_files SET scan_status = 'clean', scan_engine = $2, scanned_at = now(), status = $3, status_changed_at = now(),
-       processing = processing || jsonb_build_object('rescanMs', $4::int) WHERE id = $1`, [r.id, scan.engine, status, scan.ms]);
+  await withTx(deps.db, async (tx) => {
+    await tx.query(
+      `UPDATE report_files SET scan_status = 'clean', scan_engine = $2, scanned_at = now(), status = $3, status_changed_at = now(),
+         processing = processing || jsonb_build_object('rescanMs', $4::int) WHERE id = $1`, [r.id, scan.engine, status, scan.ms]);
+    await notifyReviewers(tx, deps, r.id, status);
+  });
+  kickOutbox(deps);
   await audit(deps.db, { ...meta, action: 'report.rescanned', outcome: 'success', targetType: 'report', targetId: r.id, metadata: { status, scanMs: scan.ms } });
   return loadReport(deps.db, r.id);
 }

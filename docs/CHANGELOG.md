@@ -1,5 +1,12 @@
 # TRACED: Changelog
 
+## 2026-12-29: Reviewer's journey tested end to end; gaps fixed (owner request; NOT deployed)
+- New browser test on the real local stack (`server/test/e2e/reviewer-journey.spec.ts`): laboratory upload, reviewer sign-in, text corrections, one confirmation, customer email, customer opens and downloads, next report reuses the corrections. `E2E_LAB_SAMPLE=<path>` runs it with a laboratory PDF kept outside the repository.
+- Fixed: reviewers were not told when a laboratory report arrived. Every active report reviewer now gets the existing generic `review_task` email (no patient or report data). Quarantined reports send nothing until a later virus scan clears them.
+- Fixed: the Open link in the review queue was cut off at the right edge; it is now the first column. The actions come directly after the laboratory report.
+- Corrected texts: the queue no longer says a second person must release; the privacy confirmation lists what must not be in the file (name, phone, email, address, ID number) because the laboratory's report prints the birth date.
+- The browser test stack now has report release on, as in production. No migration.
+
 ## 2026-12-24: Reviewer can correct the report text; corrections are reused (owner request; LIVE)
 - **Live:** API `traced-api:56781cd` (`vm_74 ref` 0 failures, migration 0044 applied), website `tracedlife-oh5na85x4` (`dpl_GbV17W6gfdadQ39M5dUDcQa77TMz`).
 - On the review page the reviewer reads and edits the English and Arabic text of the customer's report. Saved corrections are used in every later report with the same laboratory sentence, unless the reviewer keeps them to one report. Migration 0044. Detail: `docs/phase-9/report-text-corrections.md`.

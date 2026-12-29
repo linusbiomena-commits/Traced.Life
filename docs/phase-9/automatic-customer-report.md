@@ -3,7 +3,7 @@
 **Owner instruction:** 24 Dec 2026. **Status:** live since 24 Dec 2026 (`7fac3d3`).
 
 ## Flow
-1. The US laboratory uploads its PDF (unchanged: identity check, virus scan, encrypted storage). Nothing reaches the customer.
+1. The US laboratory uploads its PDF (unchanged: identity check, virus scan, encrypted storage). Nothing reaches the customer. Every active report reviewer gets a generic email that a report is waiting (from 29 Dec 2026, once deployed).
 2. The reviewer starts QA and opens **Customer's report**: exactly the file the customer will receive. The page also shows what the laboratory printed (name, test ID, birth date, sex, collection date), warns when the test ID differs, and lists text that stays in English.
 3. The reviewer types the Kit ID, confirms the association and confirms with an authenticator code (or password). The system creates the report, scans it, stores it encrypted, releases it and sends one report-ready email.
 4. Under 18, laboratory flag yes or missing, or adult toxic flag missing: QA sends the record to a physician instead. The report goes out when the reviewer accepts the physician's approval. Any other decision blocks it.

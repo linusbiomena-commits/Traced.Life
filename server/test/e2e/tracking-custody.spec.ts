@@ -313,18 +313,13 @@ test('full chain of custody: kit link → collection → package → dispatch �
   await expect(lab.page.getByText('Current report: version 1 (Validated).')).toBeVisible();
   await expect(lab.page.getByText('Danah')).toHaveCount(0);
   await shot(lab.page, 'b06a-lab-report-uploaded');
-  {
-    const f = lab.page.locator('form').filter({ has: lab.page.getByRole('button', { name: 'Mark report available' }) });
-    await f.getByRole('checkbox').check();
-    await f.getByRole('button', { name: 'Mark report available' }).click();
-    await expect(lab.page.getByText(/^Recorded:/)).toBeVisible();
-  }
-  await expect(lab.page.locator('.p-badge').filter({ hasText: 'Report available' })).toBeVisible();
+  // As in production, only the reviewer's confirmation makes a report available (reviewer-journey.spec.ts).
+  await expect(lab.page.getByRole('button', { name: 'Mark report available' })).toHaveCount(0);
   await shot(lab.page, 'b06-lab-report-available');
 
   // Customer timeline (dates only, no internals).
   await cust.page.goto(`/sa/en/account/registration/?id=${cust.reg.id}`);
-  for (const step of ['Registration completed', 'Sample collected', 'Sample sent for shipment preparation', 'Received for shipment preparation', 'Sent to the laboratory', 'Received by the laboratory', 'Analysis in progress', 'Analysis completed', 'Report available']) {
+  for (const step of ['Registration completed', 'Sample collected', 'Sample sent for shipment preparation', 'Received for shipment preparation', 'Sent to the laboratory', 'Received by the laboratory', 'Analysis in progress', 'Analysis completed']) {
     await expect(cust.page.locator('.p-timeline li').filter({ hasText: step }).first()).toBeVisible();
   }
   await expect(cust.page.getByText('SMSA')).toHaveCount(0);

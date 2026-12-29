@@ -303,6 +303,7 @@ export default async function render({ app, session }) {
         [t('rr.flagPhysician'), lr.flags.physicianReviewRequired === null ? t('rr.notStated') : yesNo(lr.flags.physicianReviewRequired)],
         [t('rr.flagToxic'), lr.flags.toxicHigh === null ? t('rr.notStated') : yesNo(lr.flags.toxicHigh)],
       ]), canRead && lr.openable ? reportButtons({ h, t, path: `/admin/report-review/${id}/files/laboratory`, canDownload: false, onError }) : h('p', { class: 'p-small p-muted' }, lr.openable ? t('rr.noContentAccess') : t('rr.notOpenable'))),
+      actions.length ? card(t('rr.actions'), h('div', { class: 'p-stack' }, actions)) : null,
       card(t('rr.routing'), dl([
         [t('rr.physicianRequired'), r.routing.physicianRequired ? t('admin.yes') : t('admin.no')],
         [t('rr.reasons'), r.routing.reasons.length ? r.routing.reasons.map((x) => t(`rr.why.${x}`)).join(' · ') : '–'],
@@ -316,7 +317,6 @@ export default async function render({ app, session }) {
         [t('rr.acceptedBy'), r.review.physicianAcceptedBy ? ltr(r.review.physicianAcceptedBy) : '–'],
         [t('rr.policy'), r.review.releasePolicy ? t(`rr.policy.${r.review.releasePolicy}`) : '–'],
       ])) : null,
-      actions.length ? card(t('rr.actions'), h('div', { class: 'p-stack' }, actions)) : null,
       r.personalised.length ? card(t('rr.personalisedVersions'), h('ul', { class: 'p-list' }, r.personalised.map((p) => h('li', { class: 'p-stack' },
         h('span', {}, `v${p.version} · ${t(`rr.pstatus.${p.status}`)} · ${when(p.uploadedAt)} · ${p.coverTemplate}`, r.review?.releasedId === p.id ? h('strong', {}, ` · ${t('rr.state.released')}`) : null),
         canRead ? reportButtons({ h, t, path: `/admin/report-review/${id}/files/personalised/${p.id}`, canDownload: false, onError }) : null)))) : null,

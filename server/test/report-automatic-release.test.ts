@@ -8,7 +8,7 @@ import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.ts';
-import { CHUNK_BYTES } from '../src/modules/reports/reports.service.ts';
+import { CHUNK_BYTES, rescanReport } from '../src/modules/reports/reports.service.ts';
 import { composeReport, type CoverDetails } from '../src/modules/reports/final/compose.ts';
 import { coverDate } from '../src/modules/reports/review.service.ts';
 import { assignBranch, customerWithRegistration, decodeQrPng, getBinary, yearsAgo } from './helpers/registration.ts';
@@ -440,4 +440,31 @@ describe('the older two-person policy (pilot only)', () => {
     expect(() => loadConfig({ ...prod, PILOT_RELEASE_POLICY: 'two_person' })).toThrow(/PILOT_RELEASE_POLICY/);
     expect(loadConfig(prod).releasePolicy).toBe('reviewer_confirmed');
   });
+});
+
+describe('reviewers are told when a laboratory report arrives', () => {
+  const tasks = async (userId: string) => (await t.db.query("SELECT payload_enc, dedupe_key FROM email_outbox WHERE kind = 'review_task' AND user_id = $1", [userId])).rows as { payload_enc: string | null; dedupe_key: string }[];
+  const about = async (userId: string, reportId: string) => (await tasks(userId)).filter((x) => x.dedupe_key.includes(reportId)).length;
+
+  it('one generic email per active reviewer; nobody else; not while the file is quarantined, but once the late scan clears it', async () => {
+    const off = await t.mfaStaff(['report_reviewer']);
+    await t.db.query("UPDATE users SET status = 'suspended' WHERE id = $1", [off.userId]);
+    const o = await analysed(adult('Amal', 'Qahtani'));
+    const rep = await labUpload(o.sample, await labPdf(), FLAGS);
+    expect(await about(reviewer.userId, rep.id)).toBe(1);
+    for (const other of [off, lab, physician, admin, superAdmin]) expect(await about(other.userId, rep.id)).toBe(0);
+    const mail = await t.waitForMail(reviewer.email, 'review_task');
+    expect(JSON.stringify(mail.data)).not.toMatch(/Amal|Qahtani|TRC-|LB000149EXP/);
+
+    // Scanner down: quarantined, so there is nothing to review yet.
+    const o2 = await analysed(adult('Hala', 'Otaibi'));
+    const port = t.config.reports!.clamd!.port;
+    t.config.reports!.clamd!.port = 1;
+    const late = await labUpload(o2.sample, await labPdf(), FLAGS);
+    t.config.reports!.clamd!.port = port;
+    expect(late.status).toBe('quarantined');
+    expect(await about(reviewer.userId, late.id)).toBe(0);
+    await rescanReport(t.deps, late.id, { actorUserId: null, actorRole: null, ip: null, userAgent: null, requestId: 'test' });
+    expect(await about(reviewer.userId, late.id)).toBe(1);
+  }, 120_000);
 });

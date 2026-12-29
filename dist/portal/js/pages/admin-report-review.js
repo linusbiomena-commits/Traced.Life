@@ -64,14 +64,15 @@ export default async function render({ app, session }) {
           stat(t('rr.state.ready_for_release'), c.ready_for_release), stat(t('rr.card.mine'), c.mine), stat(t('rr.state.released'), c.released)]);
       mount(banner, res.notificationFailures > 0 ? alertBox('warning', t('rr.notifyFailedTitle'), t('rr.notifyFailedBody', { count: res.notificationFailures })) : null);
       mount(list, res.items.length ? table(
-        [t('rr.col.uploaded'), t('rr.col.order'), t('rr.col.kit'), t('rr.col.initials'), t('report.version'), t('rr.col.state'), t('rr.col.physicianDecision'), t('rr.col.assignedPhysician'), t('rr.col.owner'), ''],
+        ['', t('rr.col.uploaded'), t('rr.col.order'), t('rr.col.kit'), t('rr.col.initials'), t('report.version'), t('rr.col.state'), t('rr.col.physicianDecision'), t('rr.col.assignedPhysician'), t('rr.col.owner')],
         res.items.map((r) => [
+          // First, so it is never cut off at the edge of a wide table.
+          h('a', { href: pageUrl('admin-report', { id: r.reportFileId }) }, t('rr.open')),
           when(r.uploadedAt), ltr(r.orderId), ltr(r.kitId), r.patientInitials, String(r.version),
           h('span', { class: `p-badge${r.blocked ? ' p-badge--warning' : ''}` }, t(`rr.state.${r.state}`)),
           r.physicianDecision ? t(`rr.decision.${r.physicianDecision}`) : (r.physicianRequired ? t('rr.decision.pending') : '–'),
           r.assignedPhysician ? ltr(r.assignedPhysician) : (r.state === 'awaiting_physician' ? t('rr.anyPhysician') : '–'),
           r.owner ? ltr(r.owner) : '–',
-          h('a', { href: pageUrl('admin-report', { id: r.reportFileId }) }, t('rr.open')),
         ]), { caption: t('rr.title') }) : h('div', { class: 'p-card' }, h('p', { class: 'p-muted' }, t('rr.emptyFiltered'))));
       const pages = Math.max(1, Math.ceil(res.total / res.pageSize));
       const prev = h('button', { type: 'button', class: 'p-btn p-btn--ghost', disabled: page <= 1 || undefined }, t('rr.prev'));
