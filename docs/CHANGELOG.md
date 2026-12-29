@@ -1,6 +1,7 @@
 # TRACED: Changelog
 
-## 2026-12-29: Kit ID copy and paste in every portal (owner request; NOT deployed)
+## 2026-12-29: Kit ID copy and paste in every portal (owner request; LIVE)
+- **Live:** website `tracedlife-r3f1vyxjk` (`dpl_ABqYbnbokNzsYz3uXWR9bFG1ttEZ`) from `8bde62a`; API unchanged (`traced-api:5810be5`).
 - Copy button beside every displayed Kit ID (customer, staff, laboratory, admin; EN/AR), and one click selects the whole ID. Before, a double click selected only "TRC" and IDs shown as links were hard to select.
 - Pasting a Kit ID with extra text ("KIT TRC-SA-00001"), spaces, other dashes, Arabic digits or invisible direction marks now enters the clean Kit ID. Other pasted text is unchanged.
 - One shared module: `dist/portal/js/core/kit-id.js`, installed by `boot()`. Website only: no API change, no migration.
