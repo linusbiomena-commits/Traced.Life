@@ -13,7 +13,7 @@ If creating, scanning or storing fails, the approval stays, nothing is sent, and
 ## The report
 Cover LBM-TRC-RPT-COV v1.0 with the customer's details, then the laboratory's pages, then the same pages in Arabic with the laboratory's own charts and numbers. The laboratory's coded name is replaced by the customer's name. The stored laboratory file never changes.
 
-Arabic is taken only from the owner's approved bilingual sample (`final/arabic.mjs`). Any other sentence stays in English. Drafts for the laboratory's newer wording are in `arabic-report-wording-draft.md` and are switched off. The exposure guidance differs per patient, so new sentences will keep appearing until the laboratory supplies Arabic or more wording is approved.
+Arabic comes from the owner's approved bilingual sample (`final/arabic.mjs`) and, since 30 Dec 2026 (owner instruction), from the Arabic written for the laboratory's newer sentences (`final/arabic-pending.mjs`, listed in `arabic-report-wording-draft.md`; not yet checked by a qualified Arabic reviewer). Any other sentence stays in English and the reviewer is told before sending. The exposure guidance differs per patient, so new sentences can still appear. The small chart labels (Lo, Med, Elev, dates) are part of the laboratory's pictures and stay in English.
 
 ## Technical
 - `final/compose.worker.mjs`: separate thread, 384 MB, 60 seconds, no network. The same input gives the same file.

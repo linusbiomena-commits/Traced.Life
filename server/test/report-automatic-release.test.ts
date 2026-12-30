@@ -180,13 +180,46 @@ describe('the report the system creates', () => {
     expect(coverDate('2010-06')).toBe('Jun 2010');
   }, 60_000);
 
-  it('draft Arabic wording is never used until it is approved', async () => {
+  it('the laboratory’s newer sentences are in Arabic too (owner, 30 Dec 2026), with every level, number and element kept', async () => {
     const { PENDING_APPROVED } = await import('../src/modules/reports/final/arabic-pending.mjs' as string) as { PENDING_APPROVED: boolean };
-    expect(PENDING_APPROVED).toBe(false);
-    const { arabicFor } = await import('../src/modules/reports/final/arabic.mjs' as string) as { arabicFor: (s: string, pending: boolean) => unknown };
+    expect(PENDING_APPROVED).toBe(true);
+    const { arabicFor } = await import('../src/modules/reports/final/arabic.mjs' as string) as { arabicFor: (s: string, pending: boolean) => { ar: string } | null };
+    const { wordingProblem } = await import('../src/modules/reports/final/wording.mjs' as string) as { wordingProblem: (u: unknown, lang: string, text: string) => string | null };
     const draft = 'Do not start, stop, or change any medication or supplement based only on this report.';
     expect(arabicFor(draft, false)).toBeFalsy();
     expect(arabicFor(draft, true)).toBeTruthy();
+    // The owner's examples of text that was still in English.
+    const COBALT = 'Cobalt is a trace element found in foods rich in Vitamin B12, such as certain meats, dairy, and eggs. Long-term or high exposure may increase the risk of heart issues, such as cardiomyopathy, and affect thyroid function. Low levels of cobalt in hair do not indicate cobalt deficiency.';
+    const STRONTIUM = 'Strontium is a naturally occurring element found in soil and seafood, and can also be present in specialized toothpastes and fortified foods, such as formula or high-protein drinks. Strontium levels commonly detected in food and environmental sources have not been linked to adverse effects in the scientific literature.';
+    const ZINC = 'Zinc is an essential mineral found in foods such as meat and legumes, and is also used in sunscreens and cold lozenges. Zinc has a well-established role in daily body function. However, very high intake over extended periods has been associated with reduced copper absorption.';
+    const MANGANESE = 'Manganese is an essential mineral found in grains and tea, and can also be present in urban air from industrial emissions. While necessary for health, long-term inhalation of elevated levels has been associated with neurological effects.';
+    const avg = (end: string, level: string) => `Your average over the entire period was measured towards the ${end} end of the ${level} range.`;
+    for (const [text, ...parts] of [
+      [`${COBALT} Your cobalt levels were primarily LOW.`, 'لا تدل المستويات المنخفضة من الكوبالت', 'مستويات الكوبالت لديك منخفضة في الغالب'],
+      [`${STRONTIUM} Your strontium levels were ELEVATED throughout.`, 'مستويات السترونتيوم لديك مرتفعة طوال الفترة'],
+      [`${ZINC} Your zinc levels fluctuated between ELEVATED and MEDIUM, with the ELEVATED level having a longest continuous stretch of 19 days.`, 'بين المرتفع والمتوسط', 'للمستوى المرتفع 19 يومًا'],
+      [`${MANGANESE} Your manganese levels were MEDIUM throughout. ${avg('upper', 'MEDIUM')}`, 'متوسطة طوال الفترة', 'الحد الأعلى للنطاق المتوسط'],
+      [`${MANGANESE} Your manganese levels were MEDIUM throughout. ${avg('lower', 'MEDIUM')}`, 'الحد الأدنى للنطاق المتوسط'],
+    ] as string[][]) {
+      const ar = arabicFor(text!, true)?.ar.replaceAll('**', '');
+      expect(ar, text).toBeTruthy();
+      expect(ar!.replace('B12', '')).not.toMatch(/[A-Za-z]/);
+      for (const p of parts) expect(ar).toContain(p);
+    }
+    // Every result sentence keeps its element, levels and number of days (the same check a reviewer's correction must pass).
+    const levels = ['LOW', 'MEDIUM', 'HIGH', 'ELEVATED'];
+    const { arabicPart } = await import('../src/modules/reports/final/arabic.mjs' as string) as { arabicPart: (s: string, o: { pending: boolean }) => string | null };
+    for (const el of ['magnesium', 'calcium', 'manganese', 'copper', 'zinc', 'phosphorus', 'cobalt', 'aluminum', 'nickel', 'arsenic', 'cadmium', 'barium', 'lead', 'lithium', 'strontium']) {
+      for (const l of levels) {
+        const other = l === 'LOW' ? 'MEDIUM' : 'LOW';
+        for (const s of [`Your ${el} levels were ${l} throughout.`, `Your ${el} levels were primarily ${l}, with a longest continuous stretch of 22 days.`, `Your ${el} levels were almost entirely ${l}.`,
+          `Your ${el} levels fluctuated between ${l} and ${other}, with the ${l} level having a longest continuous stretch of 5 days.`, avg('upper', l), avg('lower', l)]) {
+          const ar = arabicPart(s, { pending: true });
+          expect(ar, s).toBeTruthy();
+          expect(wordingProblem({ kind: 'result', source: s }, 'ar', ar!), s).toBeNull();
+        }
+      }
+    }
   });
 });
 
@@ -368,8 +401,8 @@ describe('the reviewer corrects the wording, and later reports use the correctio
     const LEVEL = 'Your magnesium levels were ELEVATED throughout.';
     const DESC = 'Magnesium is an essential mineral and can be found naturally in nuts, seeds, and leafy greens, as well as in many laxatives and antacids.';
     const u = await text(reviewer.c, rep.id, LEVEL);
-    expect(u).toMatchObject({ kind: 'result', arabic: null });
-    expect(u.draftArabic).toContain('مرتفعة');
+    expect(u).toMatchObject({ kind: 'result', arabicSaved: false, draftArabic: null });
+    expect(u.arabic).toContain('مرتفعة'); // in Arabic without the reviewer's help since 30 Dec 2026
     const count = async () => (await t.db.query('SELECT count(*)::int AS n FROM report_wording_corrections')).rows[0].n;
     const n = await count();
     const code = async (lang: 'en' | 'ar', source: string, tx: string) => (await wording(reviewer.c, rep.id, [{ lang, source, text: tx }])).body.error?.code;
@@ -385,12 +418,12 @@ describe('the reviewer corrects the wording, and later reports use the correctio
     expect(await code('en', 'A sentence that is not in this report.', 'Hello')).toBe('WORDING_UNKNOWN_TEXT');
     expect(await code('ar', NEW, ' \u200f ')).toBe('WORDING_EMPTY');
     expect(await count()).toBe(n);
-    // The card's description and its result are separate texts; accepting the draft completes the card and is remembered for
+    // The card's description and its result are separate texts; a saved result sentence is remembered for
     // the same kind of sentence about another element.
     expect((await text(reviewer.c, rep.id, DESC)).kind).toBe('text');
-    expect((await wording(reviewer.c, rep.id, [{ lang: 'ar', source: LEVEL, text: u.draftArabic }])).status).toBe(200);
+    expect((await wording(reviewer.c, rep.id, [{ lang: 'ar', source: LEVEL, text: u.arabic }])).status).toBe(200);
     const { buildLearned, resolveArabic } = await import('../src/modules/reports/final/wording.mjs' as string) as { buildLearned: (r: unknown[]) => unknown; resolveArabic: (s: string, l: unknown, p: boolean) => { ar: string } | null };
-    const learned = buildLearned([{ lang: 'ar', scope: 'all_reports', source: LEVEL, text: u.draftArabic }]);
+    const learned = buildLearned([{ lang: 'ar', scope: 'all_reports', source: LEVEL, text: u.arabic }]);
     const zinc = 'Zinc is an essential mineral found in foods such as meat and legumes, and is also used in sunscreens and cold lozenges. Zinc has a well-established role in daily body function. However, very high intake over extended periods has been associated with reduced copper absorption. Your zinc levels were ELEVATED throughout.';
     expect(resolveArabic(zinc, buildLearned([]), false)).toBeNull();
     expect(resolveArabic(zinc, learned, false)?.ar).toContain('مستويات الزنك لديك مرتفعة');

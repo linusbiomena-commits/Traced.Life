@@ -1,10 +1,10 @@
 // Arabic wording of the laboratory report, copied from the owner's approved bilingual sample
-// (Traced_Result_Report_Sample.pdf, 24 Dec 2026). Nothing here is generated: a laboratory sentence that is not in this
-// file stays in the laboratory's own English. Add wording only from an approved bilingual report.
+// (Traced_Result_Report_Sample.pdf, 24 Dec 2026). Nothing is translated at run time: a laboratory sentence that is not in
+// this file or in arabic-pending.mjs stays in the laboratory's own English. Add wording here only from an approved report.
 //
 // Alignment: l = keeps its left edge, r = keeps its right edge, c = centred, h = page heading (right edge; left edge when small), p = right-to-left paragraph.
 
-import { PENDING_LABELS, PENDING_LEVELS, PENDING_PARAGRAPHS, PENDING_PATTERNS, PENDING_SENTENCES } from './arabic-pending.mjs';
+import { averageSentence, PENDING_LABELS, PENDING_LEVELS, PENDING_PARAGRAPHS, PENDING_PATTERNS, PENDING_SENTENCES } from './arabic-pending.mjs';
 
 export const ELEMENTS = {
   magnesium: 'المغنيسيوم', calcium: 'الكالسيوم', manganese: 'المنغنيز', copper: 'النحاس', zinc: 'الزنك', phosphorus: 'الفوسفور', cobalt: 'الكوبالت',
@@ -174,13 +174,13 @@ export const MAX_KEY = Math.max(...[...EXACT.keys(), ...PENDING.keys()].map((k) 
 function closing(text, element, pending) {
   const [first, ...more] = text.split(/(?<=\.) (?=Your )/);
   if (!first.startsWith(`Your ${element} `)) return null;
-  const out = [levelSentence(first, pending), ...more.map((s) => (pending ? PENDING_TAIL.get(key(s)) : null))];
+  const out = [levelSentence(first, pending), ...more.map((s) => (pending ? PENDING_TAIL.get(key(s)) ?? averageSentence(s) : null))];
   return out.every(Boolean) ? out.join(' ') : null;
 }
 
 /**
  * Arabic for one laboratory text block ({ ar, align }) or null when it is not in the approved wording.
- * `pending` also uses the drafts in arabic-pending.mjs (examples and approved wording only).
+ * `pending` also uses arabic-pending.mjs (on for customer reports since 30 Dec 2026).
  */
 export function arabicFor(raw, pending = false) {
   const text = normalise(raw);
@@ -235,6 +235,7 @@ export function arabicPart(text, { pending = false, levels = false, patterns = n
   if (level) return level;
   const k = key(text);
   if (pending && PENDING_TAIL.has(k)) return PENDING_TAIL.get(k);
+  if (pending && averageSentence(text)) return averageSentence(text);
   for (const d of DESC) {
     if (k === d.k) return d.ar;
     if (pending && k.startsWith(d.k) && PENDING_TAIL.has(k.slice(d.k.length))) return `${d.ar} ${PENDING_TAIL.get(k.slice(d.k.length))}`;

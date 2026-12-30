@@ -189,15 +189,20 @@ test('reviewer end to end: laboratory upload → text corrections → one confir
     await page.screenshot({ path: 'test-results/journey-2-review.png', fullPage: true });
     await editor.locator('summary').click();
     const open = page.locator('[data-wording]:visible');
-    const missing = await open.count();
+    // The page's own count: when nothing needs Arabic, the list shows every text instead.
+    const missing = Number(/\((\d+) without Arabic\)/.exec((await editor.locator('summary').first().textContent()) ?? '')![1]);
+    if (missing) expect(await open.count()).toBe(missing);
     console.log('texts without Arabic:', missing);
-    expect(missing).toBeGreaterThan(0);
+    // Since 30 Dec 2026 the laboratory's known sentences are already in Arabic; only unknown ones are left to the reviewer.
+    if (process.env.E2E_LAB_SAMPLE) expect(missing).toBe(0); else expect(missing).toBeGreaterThan(0);
+    if (missing) {
     for (const card of await open.all()) {
       const draft = card.getByRole('button', { name: 'Use this draft' });
       if (await draft.count()) await draft.click(); else await card.getByLabel('Arabic text').fill(ARABIC);
     }
     await page.getByRole('button', { name: 'Save text changes' }).click();
     await expect(page.getByText(`Saved: ${missing}.`)).toBeVisible({ timeout: 40_000 });
+    }
     await expect(page.getByText('no approved Arabic wording yet')).toHaveCount(0);
     await page.screenshot({ path: 'test-results/journey-3-saved.png', fullPage: true });
     await page.locator('.p-card', { hasText: 'This is exactly what the customer will receive' }).last().getByRole('button', { name: 'View' }).click();

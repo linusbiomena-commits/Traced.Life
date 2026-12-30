@@ -8,7 +8,7 @@ Owner instruction: the reviewer can read and edit the text of the customer's rep
 - **Other refusals:** names, contact details and reference numbers; characters the report font cannot print; text that does not fit. The report is built with the change before anything is saved.
 - **What is sent is what was seen:** the page sends the hash of the report on screen; if it changed meanwhile, nothing is sent (`PREVIEW_CHANGED`). Reports already sent never change.
 - **Physician:** no edits while a report is with the physician; the physician sees every changed English text; after the approval only Arabic can change.
-- **Drafts:** `arabic-pending.mjs` stays off. Each draft is offered to the reviewer, who must press "Use this draft" and save. A reviewer's saved Arabic therefore counts as approved wording.
+- **Drafts:** since 30 Dec 2026 `arabic-pending.mjs` is on (owner instruction), so its sentences are in Arabic without a click. The reviewer can still correct each one. The "Use this draft" button appears only if it is switched off again.
 - **Storage:** `report_wording_corrections` (migration 0044), append-only, both texts encrypted, who and when recorded. Who can edit: accounts with `report.review` and `report.personalise`.
 - **Code:** `final/wording.mjs` (rules), `wording.store.ts`, `correctWording` in `review.service.ts`, `dist/portal/js/pages/report-wording.js`.
 - **Tests:** `report-automatic-release.test.ts` (3 new), `e2e/report-review.spec.ts` (1 new).

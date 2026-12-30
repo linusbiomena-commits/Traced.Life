@@ -1,8 +1,9 @@
-// DRAFT Arabic for wording that appears in the laboratory's newer report (Traced_Sample_Report.pdf, received 24 Dec 2026)
+// Arabic for wording that appears in the laboratory's newer report (Traced_Sample_Report.pdf, received 24 Dec 2026)
 // but not in the owner's approved bilingual sample. These are translations of the laboratory's own sentences only.
-// They are NOT used in customer reports until a qualified person at LinusBio MENA approves them and the owner agrees:
-// then set PENDING_APPROVED to true. Until then those sentences stay in English.
-export const PENDING_APPROVED = false;
+// Written by Claude, not copied from an approved report. Switched on at the owner's instruction (30 Dec 2026: the Arabic
+// part must be all Arabic). The reviewer reads, and can correct, every text before a report is sent. Set PENDING_APPROVED
+// to false to go back: those sentences then stay in English.
+export const PENDING_APPROVED = true;
 
 export const PENDING_LABELS = [
   ['ELEVATED', 'مرتفع', 'c'], ['Elevated', 'مرتفع', 'r'], ['MEDIUM-ELEVATED', 'متوسط إلى مرتفع', 'c'], ['LOW-MEDIUM', 'منخفض إلى متوسط', 'c'],
@@ -12,9 +13,14 @@ export const PENDING_LEVELS = { fem: { ELEVATED: 'مرتفعة' }, masc: { ELEVA
 /** Extra sentences that can follow an element description or a level sentence. */
 export const PENDING_SENTENCES = [
   ['Low levels of cobalt in hair do not indicate cobalt deficiency.', 'ولا تدل المستويات المنخفضة من الكوبالت في الشعر على نقص الكوبالت.'],
-  ['Your average over the entire period was measured towards the upper end of the MEDIUM range.', 'وكان متوسط مستواك خلال الفترة كلها قريبًا من الحد الأعلى للنطاق المتوسط.'],
-  ['Your average over the entire period was measured towards the lower end of the MEDIUM range.', 'وكان متوسط مستواك خلال الفترة كلها قريبًا من الحد الأدنى للنطاق المتوسط.'],
 ];
+/** "Your average over the entire period …" for any level; null for another form. */
+export function averageSentence(text) {
+  const m = /^Your average over the entire period was measured towards the (upper|lower) end of the (LOW|MEDIUM|HIGH|ELEVATED) range\.$/.exec(text);
+  if (!m) return null;
+  const level = { LOW: 'المنخفض', MEDIUM: 'المتوسط', HIGH: 'المرتفع', ELEVATED: 'المرتفع' }[m[2]];
+  return `وكان متوسط مستواك خلال الفترة كلها قريبًا من الحد ${m[1] === 'upper' ? 'الأعلى' : 'الأدنى'} للنطاق ${level}.`;
+}
 export const PENDING_PARAGRAPHS = [
   ["Your Traced Score summarizes your overall exposure profile in a single number. It compares your levels of essential elements against your levels of toxic elements, measured relative to a global reference database. A higher score indicates fewer exposure elements flagged for review, while a lower score indicates greater potential to review everyday exposure sources and essential element levels. It is not a measure of your health or a diagnosis of any condition; it's meant to inform, not advise.",
     'تلخّص **درجة Traced** تعرّضك العام في قيمة واحدة، إذ تقارن مستويات العناصر الأساسية لديك بمستويات العناصر السامة، مقيسةً نسبةً إلى قاعدة بيانات مرجعية عالمية. وتشير الدرجة الأعلى إلى عدد أقل من العناصر التي تستدعي المراجعة، بينما تشير الدرجة الأدنى إلى مجال أكبر لمراجعة مصادر التعرّض اليومية ومستويات العناصر الأساسية. وهي ليست مقياسًا لصحتك ولا تشخيصًا لأي حالة؛ فالغرض منها التوعية لا تقديم المشورة.'],

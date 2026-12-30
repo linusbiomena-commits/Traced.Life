@@ -1,5 +1,11 @@
 # TRACED: Changelog
 
+## 2026-12-30: Arabic part of the customer's report fully in Arabic (owner request; NOT deployed)
+- The laboratory's newer sentences (element cards, averages, score text, exposure guidance) were in English on the Arabic pages because their Arabic was a draft that was switched off. It is now on. The US sample report has no English sentence left on its 14 Arabic pages.
+- The "Your average over the entire period" sentence is covered for every level. A test checks element, level and days for all 15 elements.
+- Still in English: a sentence the laboratory has never used before (the reviewer is told before sending), the laboratory's address and names such as CDC, and the small chart labels, which are part of the laboratory's pictures.
+- **Open:** the Arabic was written by Claude and has not been checked by a qualified Arabic reviewer or the Medical Director. Reports already sent do not change. API only, no migration.
+
 ## 2026-12-29: Kit ID copy and paste in every portal (owner request; LIVE)
 - **Live:** website `tracedlife-r3f1vyxjk` (`dpl_ABqYbnbokNzsYz3uXWR9bFG1ttEZ`) from `8bde62a`; API unchanged (`traced-api:5810be5`).
 - Copy button beside every displayed Kit ID (customer, staff, laboratory, admin; EN/AR), and one click selects the whole ID. Before, a double click selected only "TRC" and IDs shown as links were hard to select.

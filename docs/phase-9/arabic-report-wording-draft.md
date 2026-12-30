@@ -1,6 +1,6 @@
-# Draft Arabic for the laboratory report (awaiting approval)
+# Arabic written for the laboratory's newer report sentences (please check)
 
-Status: DRAFT, 24 Dec 2026, written by Claude. Not used in any customer report. A qualified Arabic reviewer (and the Medical Director for the guidance) must check it. After approval, set `PENDING_APPROVED = true` in `server/src/modules/reports/final/arabic-pending.mjs`.
+Status: written by Claude, 24 Dec 2026. Switched on for customer reports at the owner's instruction, 30 Dec 2026 (live only once deployed). Not yet checked: a qualified Arabic reviewer (and the Medical Director for the guidance) should read it. To switch it off, set `PENDING_APPROVED = false` in `server/src/modules/reports/final/arabic-pending.mjs`.
 
 ## Labels
 
