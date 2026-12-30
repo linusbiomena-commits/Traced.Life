@@ -22,4 +22,8 @@ timeout 120 docker run "${ARGS[@]}" "traced-api:$REF" node --import tsx -e "
   const cover = { fullName: 'Synthetic Check', phone: '', birth: '', email: 'check@example.test', kitId: 'TEST', labTestId: 'TEST', collectionDate: '', reportDate: '', stamp: '2026-12-24T00:00:00.000Z' };
   const w = await composeReport(Buffer.from(await e.save()), cover, { wording: [{ lang: 'ar', scope: 'all_reports', source: S, text: '\u0646\u0635 \u0645\u0635\u062d\u062d' }, { lang: 'en', scope: 'all_reports', source: S, text: 'Corrected text.' }] });
   console.log(w.untranslated.length === 0 && w.notFitting.length === 0 && w.texts.some((x) => x.english && x.arabicSaved) ? 'PASS' : 'FAIL', 'text corrections applied in English and Arabic');
+  const n = await PDFDocument.create(); const k = await n.embedFont(StandardFonts.Helvetica); const v = n.addPage([612, 792]);
+  v.drawText('Hair Analysis', { x: 25, y: 640, size: 24, font: k }); v.drawText('Do not start, stop, or change any medication or supplement based only on this report.', { x: 25, y: 500, size: 9, font: k });
+  const x = await composeReport(Buffer.from(await n.save()), cover);
+  console.log(x.untranslated.length === 0 && x.texts.every((y) => y.arabic) ? 'PASS' : 'FAIL', 'newer laboratory wording is in Arabic by default');
 })().catch((e) => { console.log('FAIL', e.message); process.exit(1); });"

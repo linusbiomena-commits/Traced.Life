@@ -1,6 +1,7 @@
 # TRACED: Changelog
 
-## 2026-12-30: Arabic part of the customer's report fully in Arabic (owner request; NOT deployed)
+## 2026-12-30: Arabic part of the customer's report fully in Arabic (owner request)
+- **Live:** API `traced-api:20a1497` (`vm_74 ref` 0 failures, 0 migrations); website unchanged.
 - The laboratory's newer sentences (element cards, averages, score text, exposure guidance) were in English on the Arabic pages because their Arabic was a draft that was switched off. It is now on. The US sample report has no English sentence left on its 14 Arabic pages.
 - The "Your average over the entire period" sentence is covered for every level. A test checks element, level and days for all 15 elements.
 - Still in English: a sentence the laboratory has never used before (the reviewer is told before sending), the laboratory's address and names such as CDC, and the small chart labels, which are part of the laboratory's pictures.
