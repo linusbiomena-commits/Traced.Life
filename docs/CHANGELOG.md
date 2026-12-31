@@ -1,6 +1,6 @@
 # TRACED: Changelog
 
-## 2026-12-31: Reviewer edits the text on the report page itself (owner request; NOT deployed)
+## 2026-12-31: Reviewer edits the text on the report page itself (owner request; LIVE from `0266c97`)
 - "Open & edit report" opens the report like a document. The reviewer clicks any text on the page and types; after saving, the page is drawn again with the correction. The separate list of texts is gone.
 - Bold is shown as bold (Ctrl+B), no more ** stars. "Go to Arabic pages" and "Next text without Arabic" jump to the right place. Closing with unsaved text asks first.
 - Same rules as before: results stay locked in English, the server checks every text, and nothing is sent until the reviewer confirms. API + website, no migration.
