@@ -47,9 +47,9 @@ export function saveReport(blob, fileName) {
   setTimeout(() => URL.revokeObjectURL(url), REVOKE_AFTER_MS);
 }
 
-/** Wires a View button and an optional Download button to one report path (purpose=view / purpose=download). */
-export function reportButtons({ h, t, path, canDownload = true, onError, title }) {
-  const view = h('button', { type: 'button', class: 'p-btn p-btn--dark' }, t('rep.view'));
+/** Wires a View button and an optional Download button to one report path (purpose=view / purpose=download). `edit`: see pdf-viewer.js. */
+export function reportButtons({ h, t, path, canDownload = true, onError, title, edit, viewLabel }) {
+  const view = h('button', { type: 'button', class: 'p-btn p-btn--dark' }, viewLabel ?? t('rep.view'));
   const download = canDownload ? h('button', { type: 'button', class: 'p-btn p-btn--ghost' }, t('rep.download')) : null;
   const note = h('span', { class: 'p-small p-muted', 'aria-live': 'polite' });
   const busy = (b, on) => { b.disabled = on; b.setAttribute('aria-busy', on ? 'true' : 'false'); };
@@ -70,7 +70,7 @@ export function reportButtons({ h, t, path, canDownload = true, onError, title }
   }
   // View: in-page viewer (no new tab, so pop-up blockers and browser PDF settings do not matter).
   view.addEventListener('click', () => {
-    openPdfViewer({ h, t, title, load: (onProgress) => fetchFor('view', onProgress), onDownload: download ? doDownload : undefined });
+    openPdfViewer({ h, t, title, load: (onProgress) => fetchFor('view', onProgress), onDownload: download ? doDownload : undefined, edit });
   });
   download?.addEventListener('click', doDownload);
   return h('div', { class: 'p-actions' }, view, download, note);

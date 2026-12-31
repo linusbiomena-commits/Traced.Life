@@ -1,5 +1,10 @@
 # TRACED: Changelog
 
+## 2026-12-31: Reviewer edits the text on the report page itself (owner request; NOT deployed)
+- "Open & edit report" opens the report like a document. The reviewer clicks any text on the page and types; after saving, the page is drawn again with the correction. The separate list of texts is gone.
+- Bold is shown as bold (Ctrl+B), no more ** stars. "Go to Arabic pages" and "Next text without Arabic" jump to the right place. Closing with unsaved text asks first.
+- Same rules as before: results stay locked in English, the server checks every text, and nothing is sent until the reviewer confirms. API + website, no migration.
+
 ## 2026-12-31: Reviewer can update a report the customer already has (owner request)
 - **Live:** API `traced-api:b737960` (`vm_74 ref` 0 failures, migration 0045), website `tracedlife-k83sewge5` (`dpl_EmxNcDDdaEJ1aKtxwcqgM7KCXRQg`).
 - Report review → a released report → "Update the report the customer already has". It is built again from the same laboratory file with today's Arabic wording and corrections. The reviewer sees it, can correct the text, and confirms with a code or password.

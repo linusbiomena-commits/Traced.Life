@@ -17,14 +17,16 @@ const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 
 /**
  * Opens a modal viewer. `load(onProgress)` resolves to { blob }; `onDownload` (optional) is shown as a Download button
- * only when the caller's role may download. Returns { close }.
+ * only when the caller's role may download. `edit` (optional, see pages/report-wording.js) lays editable text over the page:
+ * { bar, attach(viewer), paint(page), mayClose(close) }. Returns { close }.
  */
-export function openPdfViewer({ h, t, title, load, onDownload }) {
+export function openPdfViewer({ h, t, title, load, onDownload, edit }) {
   const opener = document.activeElement;
   const titleId = `pdfv-${Math.random().toString(36).slice(2, 8)}`;
   const status = h('div', { class: 'p-pdfv__status', role: 'status', 'aria-live': 'polite' }, t('rep.viewer.loading'));
   const canvas = h('canvas', { class: 'p-pdfv__canvas', role: 'img' });
-  const stage = h('div', { class: 'p-pdfv__stage', dir: 'ltr', tabindex: '0' }, canvas);
+  const layer = h('div', { class: 'p-pdfv__layer' });
+  const stage = h('div', { class: 'p-pdfv__stage', dir: 'ltr', tabindex: '0' }, h('div', { class: 'p-pdfv__sheet' }, canvas, layer));
   const pageLabel = h('span', { class: 'p-pdfv__page', 'aria-live': 'polite' });
   const btn = (label, cls = 'p-btn p-btn--ghost p-btn--sm') => h('button', { type: 'button', class: cls }, label);
   const prev = btn(t('rep.viewer.prev'));
@@ -43,13 +45,14 @@ export function openPdfViewer({ h, t, title, load, onDownload }) {
     download ? h('div', { class: 'p-pdfv__group' }, download) : null);
   const dialog = h('dialog', { class: 'p-pdfv', 'aria-labelledby': titleId },
     h('div', { class: 'p-pdfv__head' }, h('h2', { class: 'p-h3', id: titleId }, title || t('rep.viewer.title')), close),
-    tools, status, stage);
+    tools, edit?.bar, status, stage);
   document.body.append(dialog);
 
   let doc = null;
   let page = 1;
   let zoom = null; // null = fit to width
   let task = null;
+  let paint = () => {};
   let closed = false;
   const setDisabled = (on) => { for (const b of [prev, next, zoomOut, zoomIn, fit, download]) if (b) b.disabled = on; };
   setDisabled(true);
@@ -72,10 +75,19 @@ export function openPdfViewer({ h, t, title, load, onDownload }) {
     try { await task.promise; } catch (err) { if (err?.name !== 'RenderingCancelledException') throw err; }
     pageLabel.textContent = t('rep.viewer.page', { i: page, n: doc.numPages });
     zoomLabel.textContent = `${Math.round(scale * 100)}%`;
+    if (closed || p.pageNumber !== page) return;
+    paint = () => {
+      const css = p.getViewport({ scale });
+      edit?.paint({ layer, page, scale, place: (r) => {
+        const [x1, y1, x2, y2] = css.convertToViewportRectangle([r.x0, r.y0, r.x1, r.y1]);
+        return { left: Math.min(x1, x2), top: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) };
+      } });
+    };
+    paint();
     prev.disabled = page <= 1;
     next.disabled = page >= doc.numPages;
   }
-  const go = (n) => { if (doc && n >= 1 && n <= doc.numPages && n !== page) { page = n; stage.scrollTop = 0; render().catch(fail); } };
+  const go = (n) => { if (doc && n >= 1 && n <= doc.numPages && n !== page) { page = n; stage.scrollTop = 0; layer.replaceChildren(); render().catch(fail); } };
   const currentScale = () => zoom ?? (Number.parseInt(zoomLabel.textContent, 10) / 100 || 1);
   function setZoom(dir) {
     const cur = currentScale();
@@ -109,7 +121,10 @@ export function openPdfViewer({ h, t, title, load, onDownload }) {
   zoomOut.addEventListener('click', () => setZoom(-1));
   fit.addEventListener('click', () => { zoom = null; render().catch(fail); });
   download?.addEventListener('click', () => onDownload());
-  close.addEventListener('click', shut);
+  // Unsaved text is never lost by accident: the editor asks first.
+  const leave = () => { if (!edit || !doc || edit.mayClose(shut)) shut(); };
+  close.addEventListener('click', leave);
+  dialog.addEventListener('cancel', (e) => { if (edit) { e.preventDefault(); leave(); } });
   dialog.addEventListener('close', shut);
   dialog.addEventListener('keydown', (e) => {
     if (e.key === 'PageDown') { e.preventDefault(); go(page + 1); }
@@ -123,7 +138,7 @@ export function openPdfViewer({ h, t, title, load, onDownload }) {
   dialog.showModal();
   close.focus();
 
-  (async () => {
+  async function open() {
     try {
       const [{ blob }, pdf] = await Promise.all([
         load((i, n) => { status.textContent = n > 1 ? t('rep.loadingParts', { i, n }) : t('rep.viewer.loading'); }),
@@ -131,16 +146,21 @@ export function openPdfViewer({ h, t, title, load, onDownload }) {
       ]);
       if (closed) return;
       status.textContent = t('rep.viewer.rendering');
+      const before = doc;
       doc = await pdf.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), isEvalSupported: false, enableXfa: false, useSystemFonts: true, disableAutoFetch: true }).promise;
       if (closed) { doc.destroy(); return; }
+      before?.destroy();
+      page = Math.min(page, doc.numPages);
       setDisabled(false);
       await render();
       status.hidden = true;
-      stage.focus();
+      if (!before && !layer.contains(document.activeElement)) stage.focus(); // never away from a text being edited
     } catch (err) {
       fail(err);
     }
-  })();
+  }
+  edit?.attach({ go, page: () => page, repaint: () => paint(), reload: open });
+  void open();
 
   return { close: shut };
 }

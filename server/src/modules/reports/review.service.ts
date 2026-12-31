@@ -663,7 +663,7 @@ export async function previewSummary(deps: Deps, actor: SessionInfo, reportFileI
   const ctx = await loadContext(deps.db, reportFileId);
   assertPreview(actor, ctx);
   const f = await composeFinal(deps, ctx);
-  return { pages: f.pages, arabic: f.arabic, untranslated: f.untranslated, printed: f.printed, sha256: f.sha256, texts: f.texts, notFitting: f.notFitting,
+  return { pages: f.pages, arabic: f.arabic, untranslated: f.untranslated, printed: f.printed, sha256: f.sha256, texts: f.texts, regions: f.regions, notFitting: f.notFitting,
     wordingEditable: WORDING_STATES.includes(stateOf(ctx)) || updatable(ctx), ...(stateOf(ctx) === 'released' ? { upToDate: (await releasedSha(deps.db, ctx)) === f.sha256 } : {}) };
 }
 

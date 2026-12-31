@@ -184,9 +184,11 @@ function paragraphs(rows) {
   }
   return out;
 }
+/** Where a block of the laboratory's own text stands on its page. */
+const placeOf = ({ lines }) => ({ x0: Math.min(...lines.map((l) => l.x)), x1: Math.max(...lines.map((l) => l.right)), y0: lines.at(-1).y - lines[0].size * 0.4, y1: lines[0].y + lines[0].size, size: lines[0].size, block: lines.length > 1 });
 const textOf = (b) => b.lines.map((l) => l.text).join(' ');
 
-/** Draws one block over the place its original text had. Returns false when the text does not fit there. */
+/** Draws one block over the place its original text had. Returns whether it fits there and where it stands. */
 function drawBlock(painter, page, b, text, align, rtl, { all, margin }) {
   const width = page.getWidth();
   const left = Math.min(...b.lines.map((l) => l.x));
@@ -214,19 +216,21 @@ function drawBlock(painter, page, b, text, align, rtl, { all, margin }) {
       if (fits || s < size * 0.7) break;
     }
     rows.forEach((r, k) => painter.draw(page, r, rtl ? edge - r.width * s : left, top - k * gap, s, b.color));
-    return fits;
+    return { fits, box: { x0: left, x1: edge, y0: top - (rows.length - 1) * gap - s * 0.5, y1: top + s, size: s, block: true } };
   }
   // A label that wraps in English ("Environmental / exposures measured") wraps inside its card.
   const s = size * (size > 20 ? 0.95 : 1);
   const rows = b.lines.length > 1 ? wrap(painter, segs, 118 / s, rtl) : [painter.shape(segs, rtl)];
   let fits = true;
+  let [x0, x1] = [width, 0];
   rows.forEach((r, k) => {
     const w = r.width * s;
     const x = align === 'r' || (align === 'h' && size > 14) ? right - w : align === 'c' ? (left + right) / 2 - w / 2 : left;
     if (x < 5 || x + w > width - 5) fits = false;
+    [x0, x1] = [Math.min(x0, x), Math.max(x1, x + w)];
     painter.draw(page, r, x, top - k * s * 1.45, s, b.color);
   });
-  return fits;
+  return { fits, box: { x0, x1, y0: top - (rows.length - 1) * s * 1.45 - s * 0.5, y1: top + s, size: s, block: false } };
 }
 
 const contentsOf = (doc, page) => {
@@ -293,7 +297,7 @@ async function compose({ laboratory, cover, wording = [], includePending = PENDI
   const copies = english.map((p) => { const leaf = p.node.clone(); return PDFPage.of(leaf, doc.context.register(leaf), doc); });
   for (const p of english) doc.addPage(p);
 
-  const report = { translated: 0, untranslated: [], pagesInEnglish: [], printed: {}, texts: [], notFitting: [] };
+  const report = { translated: 0, untranslated: [], pagesInEnglish: [], printed: {}, texts: [], notFitting: [], regions: [] };
   const PRINTED = { NAME: 'name', 'TEST ID': 'testId', 'COLLECTION DATE': 'collectionDate', 'BIRTH DATE': 'birthDate', SEX: 'sex' };
   const arabic = [];
   for (const i of indices) {
@@ -319,9 +323,11 @@ async function compose({ laboratory, cover, wording = [], includePending = PENDI
       const text = textOf(b).trim();
       if (values.has(text) || !/[A-Za-z]{3}/.test(text) || /^\d{4}-[A-Z][a-z]{2}-\d{2}$/.test(text) || /HIGHWAY/.test(text)) return;
       if (!hit && text.split(/\s+/).length < 5 && !/^[A-Za-z][A-Za-z ,'’&()/-]*$/.test(text)) return;
+      b.units = [];
       for (const u of describeUnits(text, hit, learned, includePending)) {
         const k = key(u.source);
         if (!listed.has(k)) { listed.set(k, { ...u, pages: [] }); report.texts.push(listed.get(k)); }
+        b.units.push(report.texts.indexOf(listed.get(k)));
         if (!listed.get(k).pages.includes(i + 1)) listed.get(k).pages.push(i + 1);
       }
     };
@@ -333,6 +339,9 @@ async function compose({ laboratory, cover, wording = [], includePending = PENDI
   for (const [lang, texts] of [['en', learned.en], ['ar', learned.ar]]) {
     for (const [k, text] of texts) if (listed.has(k) && !painter.supports(text.replaceAll('**', ''))) throw new Error(`unsupported_characters:${lang}`);
   }
+  /** For editing on the page: which texts stand where in the finished report (points, from the bottom left). */
+  const region = (page, lang, b, box) => { if (b.units?.length) report.regions.push({ page, lang, units: b.units, ...box }); };
+  const englishBoxes = new Map();
   const located = (ops, b) => {
     const found = b.lines.map((l) => ops.filter((o) => Math.abs(o.y - l.y) < 1 && o.x >= l.x - 1.5 && o.x < l.right));
     return found.some((x) => !x.length) ? null : found;
@@ -356,9 +365,15 @@ async function compose({ laboratory, cover, wording = [], includePending = PENDI
     const found = items.map(({ b }) => located(ops, b));
     if (found.some((x) => !x)) throw new Error('english_not_editable');
     setContents(doc, page, bytes, found.flat(2));
-    items.forEach(({ b, text }, n) => { if (!drawBlock(painter, page, { ...b, color: found[n][0][0].color ?? INK }, text, 'p', false, layout(lines))) notFitting(b, 'en'); });
+    items.forEach(({ b, text }, n) => {
+      const { fits, box } = drawBlock(painter, page, { ...b, color: found[n][0][0].color ?? INK }, text, 'p', false, layout(lines));
+      englishBoxes.set(b, box);
+      if (!fits) notFitting(b, 'en');
+    });
   };
   for (const { i, lines } of arabic) if (corrected.has(i)) drawEnglish(english[i], corrected.get(i), lines);
+
+  for (const { i, blocks, rest } of arabic) for (const b of [...blocks, ...rest]) region(i + 2, 'en', b, englishBoxes.get(b) ?? placeOf(b));
 
   const recognised = arabic.reduce((n, p) => n + p.blocks.length, 0);
   if (recognised) {
@@ -383,7 +398,12 @@ async function compose({ laboratory, cover, wording = [], includePending = PENDI
       // Sentences outside the known wording (short labels, numbers, names and axis dates are not sentences).
       for (const b of rest) report.untranslated.push({ page: i + 1, text: textOf(b) });
       setContents(doc, page, bytes, [...drop]);
-      for (const b of painted) if (!drawBlock(painter, page, b, b.hit.ar, b.hit.align, true, layout(lines))) notFitting(b, 'ar');
+      for (const b of painted) {
+        const { fits, box } = drawBlock(painter, page, b, b.hit.ar, b.hit.align, true, layout(lines));
+        region(doc.getPageCount(), 'ar', b, box);
+        if (!fits) notFitting(b, 'ar');
+      }
+      for (const b of rest) region(doc.getPageCount(), 'ar', b, englishBoxes.get(b) ?? placeOf(b));
     }
   }
   report.untranslated = report.untranslated.filter((u) => u.text.trim().split(/\s+/).filter((w) => /[A-Za-z]{2}/.test(w)).length >= 5 && !/HIGHWAY/.test(u.text)).map((u) => ({ page: u.page, text: u.text.slice(0, 300) }));

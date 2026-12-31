@@ -184,28 +184,31 @@ test('reviewer end to end: laboratory upload → text corrections → one confir
     expect(await openLink.evaluate((a) => { const r = a.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === a; })).toBe(true); // not cut off
     await openLink.click();
     await page.getByRole('button', { name: 'Start QA review' }).click();
-    const editor = page.locator('details', { hasText: 'Review and edit the report text' }).last();
-    await expect(editor).toBeVisible({ timeout: 40_000 });
-    await page.screenshot({ path: 'test-results/journey-2-review.png', fullPage: true });
-    await editor.locator('summary').click();
-    const open = page.locator('[data-wording]:visible');
-    // The page's own count: when nothing needs Arabic, the list shows every text instead.
-    const missing = Number(/\((\d+) without Arabic\)/.exec((await editor.locator('summary').first().textContent()) ?? '')![1]);
-    if (missing) expect(await open.count()).toBe(missing);
-    console.log('texts without Arabic:', missing);
+    await page.getByRole('button', { name: 'Open & edit report' }).click({ timeout: 40_000 });
+    const viewer = page.locator('dialog.p-pdfv');
+    await expect(viewer.locator('.p-pdfv__status')).toBeHidden({ timeout: 40_000 });
+    const next = viewer.getByRole('button', { name: /Next text without Arabic/ });
     // Since 30 Dec 2026 the laboratory's known sentences are already in Arabic; only unknown ones are left to the reviewer.
-    if (process.env.E2E_LAB_SAMPLE) expect(missing).toBe(0); else expect(missing).toBeGreaterThan(0);
-    if (missing) {
-    for (const card of await open.all()) {
-      const draft = card.getByRole('button', { name: 'Use this draft' });
-      if (await draft.count()) await draft.click(); else await card.getByLabel('Arabic text').fill(ARABIC);
+    if (process.env.E2E_LAB_SAMPLE) {
+      await expect(next).toBeHidden();
+      // The page itself is edited: page 23 of the report, the cadmium description.
+      await viewer.getByRole('button', { name: 'Go to Arabic pages' }).click();
+      for (let n = 16; n < 23; n++) { await expect(viewer.getByText(`Page ${n} of 29`)).toBeVisible(); await viewer.getByRole('button', { name: 'Next page' }).click(); }
+      await expect(viewer.getByText('Page 23 of 29')).toBeVisible();
+      const cadmium = viewer.getByRole('textbox', { name: /^Arabic text: Cadmium is a toxic heavy metal/ });
+      await cadmium.click();
+      await page.keyboard.press('Control+End');
+      await page.keyboard.type(' جملة أضافها المراجع.');
+      await page.screenshot({ path: 'test-results/journey-2-editing.png' });
+    } else {
+      await next.click();
+      await expect(viewer.locator('[contenteditable]:focus')).toBeVisible(); // the page with that text is drawn
+      await page.keyboard.type(ARABIC);
     }
-    await page.getByRole('button', { name: 'Save text changes' }).click();
-    await expect(page.getByText(`Saved: ${missing}.`)).toBeVisible({ timeout: 40_000 });
-    }
-    await expect(page.getByText('no approved Arabic wording yet')).toHaveCount(0);
-    await page.screenshot({ path: 'test-results/journey-3-saved.png', fullPage: true });
-    await page.locator('.p-card', { hasText: 'This is exactly what the customer will receive' }).last().getByRole('button', { name: 'View' }).click();
+    await viewer.getByRole('button', { name: 'Save text changes (1)' }).click();
+    await expect(viewer.getByText('Saved: 1.')).toBeVisible({ timeout: 40_000 });
+    await expect(next).toBeHidden();
+    await page.screenshot({ path: 'test-results/journey-3-saved.png' });
     await viewReport(page, 'journey-4-preview');
 
     const confirm = async (kitId: string) => {
@@ -237,7 +240,8 @@ test('reviewer end to end: laboratory upload → text corrections → one confir
     await page.goto('/sa/en/admin/report-review/');
     await page.locator('tr', { hasText: second.kitId }).getByRole('link').click();
     await page.getByRole('button', { name: 'Start QA review' }).click();
-    await expect(page.getByText('Review and edit the report text (0 without Arabic)')).toBeVisible({ timeout: 40_000 });
+    await expect(page.getByRole('button', { name: 'Open & edit report' })).toBeVisible({ timeout: 40_000 });
+    await expect(page.getByText('no approved Arabic wording yet')).toHaveCount(0);
     await confirm(second.kitId);
     await second.page.reload();
     await expect(second.page.getByRole('button', { name: 'View' })).toBeVisible();

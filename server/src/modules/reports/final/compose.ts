@@ -16,6 +16,8 @@ export type Composed = {
   /** What the laboratory printed in the PDF next to its own labels (for the reviewer's association check). */
   /** Every text of the report the reviewer may read and correct (see wording.mjs). */
   texts: ReportText[];
+  /** Where these texts (`units`: positions in `texts`) stand in the finished report, for editing on the page. PDF points, from the bottom left. */
+  regions: { page: number; lang: WordingLang; units: number[]; x0: number; x1: number; y0: number; y1: number; size: number; block: boolean }[];
   /** Corrections that do not fit in their place on the page. */
   notFitting: { lang: WordingLang; source: string }[];
   printed: Partial<Record<'name' | 'testId' | 'collectionDate' | 'birthDate' | 'sex', string[]>>;
@@ -44,7 +46,7 @@ export function composeReport(laboratory: Buffer, cover: CoverDetails, opts: { t
       if (!m.ok) return reject(new Error(m.error ?? 'compose_failed'));
       const { pdf, ...rest } = m;
       resolve({ pdf: Buffer.from(pdf), pages: rest.pages, arabic: rest.arabic, translated: rest.translated, untranslated: rest.untranslated, pagesInEnglish: rest.pagesInEnglish,
-        printed: rest.printed, texts: rest.texts, notFitting: rest.notFitting });
+        printed: rest.printed, texts: rest.texts, regions: rest.regions, notFitting: rest.notFitting });
     }));
     worker.on('error', (err) => finish(() => reject(err)));
     worker.on('exit', () => finish(() => reject(new Error('compose_failed'))));

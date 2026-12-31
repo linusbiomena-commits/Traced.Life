@@ -2,7 +2,7 @@
 
 Owner instruction: the reviewer can read and edit the text of the customer's report, and the system uses the corrections in later reports.
 
-- **Where:** Report review → Customer's report → "Review and edit the report text". English and Arabic, filters for "Needs Arabic", "Corrected by a reviewer" and "All text".
+- **Where:** Report review → Customer's report → "Open & edit report" (since 31 Dec 2026). The reviewer clicks a text on the report page and types; the server sends where each text stands (`regions` in the preview summary, from `compose.worker.mjs`). "Next text without Arabic" goes through what is missing. A sent report can be opened the same way under "Update the report the customer already has".
 - **How it learns:** a correction is stored for the laboratory's exact sentence (spacing and quote marks ignored) and replaces it in every later report. No AI and no guessing. Accepting a drafted result sentence word for word also approves the same sentence form for other elements and numbers. Unticking "Also use these corrections in future reports" keeps it to one report. "Go back to the original text" undoes it.
 - **Never changes a result:** the English of result sentences and labels is locked. Their Arabic must keep the same numbers, levels and element names (`RESULT_CHANGED`). A wrong result goes back to the laboratory.
 - **Other refusals:** names, contact details and reference numbers; characters the report font cannot print; text that does not fit. The report is built with the change before anything is saved.

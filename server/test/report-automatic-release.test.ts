@@ -165,6 +165,12 @@ describe('the report the system creates', () => {
     expect(arabic).toContain('This synthetic sentence has no approved Arabic wording yet.');
     expect(r.untranslated).toEqual([{ page: 1, text: 'This synthetic sentence has no approved Arabic wording yet.' }]);
     expect((await composeReport(lab1, COVER)).pdf.equals(r.pdf)).toBe(true);
+    // Where each text stands, for editing on the page: page 2 is the laboratory's, page 3 the Arabic one.
+    const at = (page: number, source: string) => r.regions.find((x) => x.page === page && x.units.some((u) => r.texts[u]!.source === source));
+    expect(at(2, 'Magnesium')).toMatchObject({ lang: 'en', x0: 25 });
+    expect(at(3, 'Magnesium')).toMatchObject({ lang: 'ar' });
+    for (const g of [at(2, 'Magnesium')!, at(3, 'Magnesium')!]) { expect(g.y0).toBeLessThan(600); expect(g.y1).toBeGreaterThan(605); expect(g.x1).toBeGreaterThan(g.x0); }
+    expect(at(3, 'This synthetic sentence has no approved Arabic wording yet.')).toMatchObject({ lang: 'ar' });
     // The Arabic is really drawn (as shapes), not only the English removed.
     const doc = await PDFDocument.load(r.pdf);
     expect(doc.getPage(2).node.Resources()!.toString()).toMatch(/TrG/);

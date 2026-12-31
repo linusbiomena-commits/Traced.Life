@@ -23,6 +23,8 @@ const review = (over: Record<string, unknown> = {}, minor = false) => ({
 const SHA = 'b'.repeat(64);
 const NEW = 'A laboratory sentence without approved Arabic.';
 const RESULT = 'Your zinc levels were ELEVATED throughout.';
+const box = (y: number, block = true) => ({ x0: 60, x1: 540, y0: y, y1: y + 40, size: 11, block });
+const REGIONS = [{ page: 1, lang: 'en', units: [0, 1], ...box(600) }, { page: 1, lang: 'en', units: [2], ...box(500) }, { page: 1, lang: 'ar', units: [0, 1], ...box(400) }, { page: 1, lang: 'ar', units: [2], ...box(200) }];
 const startTexts = () => [
   { source: 'Zinc is an essential mineral found in foods.', kind: 'text', pages: [5], arabic: 'الزنك معدن أساسي يوجد في الأطعمة.', arabicSaved: false, draftArabic: null, english: null },
   { source: RESULT, kind: 'result', pages: [5], arabic: null, arabicSaved: false, draftArabic: 'كانت مستويات الزنك لديك مرتفعة طوال الفترة.', english: null },
@@ -42,7 +44,7 @@ async function open(page: Page, lang: 'en' | 'ar', first: ReturnType<typeof revi
     if (p === '/auth/me') return json({ user: { id: 'u1', email: 'reviewer@example.test', emailVerified: true, locale: lang, roles: ['report_reviewer'], permissions: PERMS, mfa: { required: false, enrolled: true, verified: true } }, csrfToken: 'x' });
     if (p === `/admin/report-review/${ID}`) return json({ review: current });
     if (p.endsWith('/preview/summary')) return json({ pages: 3, arabic: true, untranslated: texts.filter((x) => !x.arabic).map((x) => ({ page: 1, text: x.source })), printed: { name: ['Coded Sample'], testId: ['LB999'] },
-      sha256: SHA, texts, notFitting: [], wordingEditable: true, ...(current.state === 'released' ? { upToDate: approve.upToDate ?? false } : {}) });
+      sha256: SHA, texts, regions: REGIONS, notFitting: [], wordingEditable: true, ...(current.state === 'released' ? { upToDate: approve.upToDate ?? false } : {}) });
     if (p.endsWith('/wording')) {
       const body = route.request().postDataJSON() as { remember: boolean; changes: { lang: string; source: string; text: string }[] };
       sent.push({ path: 'wording', ...body });
@@ -72,7 +74,7 @@ test('reviewer: checks the customer report and sends it with one confirmation; t
   await expect(page.getByText('no approved Arabic wording yet: 2')).toBeVisible();
   await page.screenshot({ path: 'test-results/report-review-en.png', fullPage: true });
   const card = page.locator('.p-card', { hasText: 'This is exactly what the customer will receive' }).last();
-  await card.getByRole('button', { name: 'View' }).click();
+  await card.getByRole('button', { name: 'Open & edit report' }).click();
   await expect(page.locator('dialog.p-pdfv')).toBeVisible();
   await page.keyboard.press('Escape');
   await page.getByRole('textbox', { name: /Kit ID/ }).first().fill('TRC-SA-000001');
@@ -137,47 +139,70 @@ test('reviewer: referring to a physician, or a child’s report, does not ask fo
   await page.screenshot({ path: 'test-results/report-review-ar.png', fullPage: true });
 });
 
-test('reviewer: corrects the text; drafts are used one by one, results stay locked, unsaved changes stop the sending (EN, AR)', async ({ page }) => {
+test('reviewer: corrects the text on the report page itself; results stay locked, nothing is lost by accident (EN, AR)', async ({ page }) => {
   const { sent, problems } = await open(page, 'en', review(), { state: 'released', released: true });
-  await page.getByText('Review and edit the report text (2 without Arabic)').click();
-  const cards = page.locator('[data-wording]:visible');
-  await expect(cards).toHaveCount(2); // only what needs Arabic at first
-  const result = page.locator('[data-wording=result]');
-  await expect(result.getByLabel('English text')).toHaveCount(0);
-  await expect(result.getByText('so its English cannot be changed')).toBeVisible();
-  await expect(result.getByLabel('Arabic text')).toHaveValue(''); // a draft is never filled in by itself
-  await page.getByRole('button', { name: 'Save text changes' }).click();
-  await expect(page.getByText('There are no changes to save.')).toBeVisible();
+  await expect(page.locator('[data-wording]')).toHaveCount(0); // no separate list of texts
+  await page.getByRole('button', { name: 'Open & edit report' }).click();
+  const viewer = page.locator('dialog.p-pdfv');
+  const text = (lang: 'en' | 'ar', source: string) => viewer.getByRole('textbox', { name: `${lang === 'en' ? 'English' : 'Arabic'} text: ${source}` });
+  await expect(text('ar', NEW)).toBeAttached();
+  await expect(viewer.getByRole('button', { name: 'Save text changes' })).toBeDisabled();
+  // A result's English is the laboratory's: it is explained, not editable.
+  await expect(text('en', RESULT)).toHaveCount(0);
+  await viewer.locator('.is-locked[data-wording=result]').click();
+  await expect(viewer.getByText('so its English cannot be changed')).toBeVisible();
+  // "Next text without Arabic" opens the place on the page; a draft is only used when asked for.
+  const next = viewer.getByRole('button', { name: /Next text without Arabic/ });
+  await next.click();
+  await expect(text('ar', RESULT)).toBeFocused();
+  await expect(text('ar', RESULT)).toHaveText('');
   // A refused text is explained at once and nothing is lost.
-  await result.getByLabel('Arabic text').fill('كانت مستويات الزنك لديك منخفضة طوال الفترة.');
-  await page.getByRole('button', { name: 'Save text changes' }).click();
-  await expect(page.getByText('The numbers, levels and element names must stay the same')).toBeVisible();
-  await result.getByRole('button', { name: 'Use this draft' }).click();
-  const added = page.locator('[data-wording=text]:visible'); // the only visible one needs Arabic
-  await added.getByLabel('Arabic text').fill('جملة صححها المراجع.');
-  await added.getByLabel('English text').fill('A clearer sentence.');
-  await page.screenshot({ path: 'test-results/report-wording-en.png', fullPage: true });
-  // Not saved yet: the report is not sent.
+  await page.keyboard.type('كانت مستويات الزنك لديك منخفضة طوال الفترة.');
+  await viewer.getByRole('button', { name: 'Save text changes (1)' }).click();
+  await expect(viewer.getByText('The numbers, levels and element names must stay the same')).toBeVisible();
+  await expect(text('ar', RESULT)).toBeFocused();
+  await expect(text('ar', RESULT)).toHaveText('كانت مستويات الزنك لديك منخفضة طوال الفترة.');
+  await viewer.getByRole('button', { name: 'Use this draft' }).click();
+  await expect(next).toHaveText('Next text without Arabic (1)');
+  await text('ar', NEW).click();
+  await page.keyboard.type('جملة صححها المراجع.');
+  await text('en', NEW).click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.press('Control+B'); // bold is typed as in any editor and saved with stars
+  await page.keyboard.type('A clearer sentence.');
+  await page.screenshot({ path: 'test-results/report-wording-en.png' });
+  // Leaving with unsaved text asks first (Close and Escape), and zooming keeps it.
+  await page.keyboard.press('Escape');
+  await expect(viewer.getByText('You have text changes that are not saved.')).toBeVisible();
+  await viewer.getByRole('button', { name: 'Zoom in' }).click();
+  await expect(text('en', NEW)).toHaveText('A clearer sentence.');
+  await expect(viewer.getByLabel('Also use these corrections in future reports')).toBeChecked();
+  await viewer.getByRole('button', { name: 'Save text changes (3)' }).click();
+  await expect(viewer.getByText('Saved: 3. The report is updated, and future reports will use these corrections.')).toBeVisible();
+  expect(sent.at(-1)).toEqual({ path: 'wording', remember: true, changes: [
+    { lang: 'ar', source: RESULT, text: 'كانت مستويات الزنك لديك مرتفعة طوال الفترة.' }, { lang: 'ar', source: NEW, text: 'جملة صححها المراجع.' }, { lang: 'en', source: NEW, text: '**A clearer sentence.**' }] });
+  await expect(next).toBeHidden();
+  // Back to the original, then changed one's mind: closing without saving sends nothing.
+  await text('ar', NEW).click();
+  await viewer.getByRole('button', { name: 'Go back to the original text' }).click();
+  await expect(text('ar', NEW)).toHaveText('');
+  await viewer.getByRole('button', { name: 'Close', exact: true }).click();
+  await viewer.getByRole('button', { name: 'Close without saving' }).click();
+  await expect(viewer).toHaveCount(0);
+  expect(sent.filter((x) => x.path === 'wording')).toHaveLength(2);
+  await expect(page.getByText('no approved Arabic wording yet')).toHaveCount(0);
   await page.getByRole('textbox', { name: /Kit ID/ }).first().fill('TRC-SA-000001');
   await page.getByLabel('I have checked that this report belongs to this patient, order and sample.').check();
   await page.locator('[data-step-up=code]').first().fill('123456');
-  await page.getByRole('button', { name: 'Confirm QA & Send Report to Customer' }).click();
-  await expect(page.getByText('You have text changes that are not saved.')).toBeVisible();
-  expect(sent.filter((x) => x.path === 'approve')).toEqual([]);
-  await expect(page.getByLabel('Also use these corrections in future reports')).toBeChecked();
-  await page.getByRole('button', { name: 'Save text changes' }).click();
-  await expect(page.getByText('Saved: 3. The report is updated, and future reports will use these corrections.')).toBeVisible();
-  expect(sent.at(-1)).toEqual({ path: 'wording', remember: true, changes: [
-    { lang: 'ar', source: RESULT, text: 'كانت مستويات الزنك لديك مرتفعة طوال الفترة.' }, { lang: 'en', source: NEW, text: 'A clearer sentence.' }, { lang: 'ar', source: NEW, text: 'جملة صححها المراجع.' }] });
-  await expect(page.getByText('no approved Arabic wording yet')).toHaveCount(0);
-  await expect(page.getByRole('textbox', { name: /Kit ID/ }).first()).toHaveValue('TRC-SA-000001'); // the QA form keeps what was typed
   await page.getByRole('button', { name: 'Confirm QA & Send Report to Customer' }).click();
   await expect(page.getByText('Report released. The customer has been notified.')).toBeVisible();
   expect(problems).toEqual([]);
 
   await page.unrouteAll();
   await open(page, 'ar', review(), { state: 'released', released: true });
-  await page.getByText('مراجعة نص التقرير وتعديله (2 بلا صياغة عربية)').click();
+  await page.getByRole('button', { name: 'فتح التقرير وتعديله' }).click();
+  await page.getByRole('button', { name: 'النص التالي بلا صياغة عربية (2)' }).click();
+  await expect(page.locator('[contenteditable]:focus')).toHaveAttribute('lang', 'ar'); // also when pressed while the report loads
   await expect(page.getByRole('button', { name: 'حفظ تعديلات النص' })).toBeVisible();
-  await page.screenshot({ path: 'test-results/report-wording-ar.png', fullPage: true });
+  await page.screenshot({ path: 'test-results/report-wording-ar.png' });
 });
