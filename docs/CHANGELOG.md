@@ -1,6 +1,7 @@
 # TRACED: Changelog
 
-## 2026-12-31: Reviewer can update a report the customer already has (owner request; NOT deployed)
+## 2026-12-31: Reviewer can update a report the customer already has (owner request)
+- **Live:** API `traced-api:b737960` (`vm_74 ref` 0 failures, migration 0045), website `tracedlife-k83sewge5` (`dpl_EmxNcDDdaEJ1aKtxwcqgM7KCXRQg`).
 - Report review → a released report → "Update the report the customer already has". It is built again from the same laboratory file with today's Arabic wording and corrections. The reviewer sees it, can correct the text, and confirms with a code or password.
 - My Reports then shows the new version at once and the customer gets the normal report email. The old file and its history are kept, but customers can no longer open it.
 - Refused: a report a physician approved, a cancelled order, withdrawn consent, an old laboratory version, or when nothing has changed. If the scanner or storage fails, the customer keeps the old version.
