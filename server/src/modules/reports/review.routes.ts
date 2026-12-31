@@ -9,7 +9,7 @@ import { CHUNK_BYTES, putChunk } from './reports.service.ts';
 import {
   completePersonalisedUpload, confirmPhysician, confirmQa, correctWording, englishChanges, CORRECTION_CODES, COVER_TEMPLATES, createPersonalisedUpload, customerFilePart, customerReports, partnerFilePart,
   partnerReports, physicianApprove, physicianDecide, PHYSICIAN_DECISIONS, reassignReviewer, referToPhysician, REFERRAL_REASONS, releaseEnabled, releaseReport, requireCorrection,
-  previewFinal, previewSummary, REVIEW_STATES, sendFinal, reviewDetail, reviewerFilePart, reviewQueue, reviewStaff, revokeReview, startReview,
+  previewFinal, previewSummary, REVIEW_STATES, sendFinal, reviewDetail, reviewerFilePart, reviewQueue, reviewStaff, revokeReview, startReview, updateSent,
 } from './review.service.ts';
 
 // Phase 9 Milestone 5 routes (restricted synthetic pilot; 404 unless PILOT_REPORTS + PILOT_REPORT_RELEASE).
@@ -111,6 +111,14 @@ export function adminReviewRoutes(deps: Deps) {
     const body = await parseBody(c, z.strictObject({ code, previewSha256 }));
     await enforceRateLimit(deps.db, { key: `report_release:user:${c.get('session')!.userId}`, limit: 60, windowSeconds: 3600 });
     return c.json(await sendFinal(deps, c.get('session')!, idParam(c), body, actorFrom(c)));
+  });
+
+  // A report the customer already has: built again with today's wording and shown in My Reports as a new version.
+  r.post('/report-review/:id/update-sent', requirePermission(deps, 'report.release'), async (c) => {
+    releaseEnabled(deps);
+    const body = await parseBody(c, z.strictObject({ code, previewSha256: z.string().regex(/^[0-9a-f]{64}$/) }));
+    await enforceRateLimit(deps.db, { key: `report_release:user:${c.get('session')!.userId}`, limit: 60, windowSeconds: 3600 });
+    return c.json(await updateSent(deps, c.get('session')!, idParam(c), body, actorFrom(c)));
   });
 
   // The reviewer's own corrections to the wording; `remember` uses them in later reports with the same sentence.

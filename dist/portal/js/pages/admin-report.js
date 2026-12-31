@@ -109,7 +109,7 @@ export default async function render({ app, session }) {
   const seenFile = () => (shown.sha256 ? { previewSha256: shown.sha256 } : {});
 
   /** The customer's report as it will be sent: opens in the page, with what the reviewer must compare and may correct. */
-  function customerReport(r) {
+  function customerReport(r, onFacts = () => {}) {
     const facts = h('div', { class: 'p-stack', 'aria-live': 'polite' });
     const editor = h('div');
     const refresh = (message) => {
@@ -128,6 +128,7 @@ export default async function render({ app, session }) {
         const ed = f.wordingEditable && has('report.review') ? wordingEditor({ id, summary: f, open: Boolean(message), englishLocked: Boolean(r.review?.physicianAt), onSaved: refresh }) : null;
         mount(editor, ed?.el);
         shown = { sha256: f.sha256, dirty: ed?.dirty ?? (() => false) };
+        onFacts(f);
       }).catch((err) => mount(facts, alertBox('error', errorMessage(err))));
     };
     void refresh();
@@ -244,6 +245,25 @@ export default async function render({ app, session }) {
         if (!su.ready()) { mount(status, alertBox('error', t('admin.confirmRequired'))); return false; }
         return sentMessage(await api('POST', `/admin/report-review/${id}/send`, { ...seenFile(), ...(await su.body()) }));
       }));
+    }
+    // Already sent: the reviewer can send the report again with today's wording (built only when the section is opened).
+    if (automatic && canPreview && r.current && s === 'released' && has('report.review') && has('report.release') && !r.review?.physicianAt) {
+      const su = stepUp(session, 'report.release');
+      const state = h('div', { 'aria-live': 'polite' });
+      const send = form(null, [h('p', { class: 'p-small p-muted' }, t('rr.update.sendLead')), control(su.label, su.input, su.hint)], t('rr.update.submit'), async (status) => {
+        if (unsaved(status)) return false;
+        if (!shown.sha256 || !su.ready()) { mount(status, alertBox('error', t('rr.update.needsCode'))); return false; }
+        await api('POST', `/admin/report-review/${id}/update-sent`, { ...seenFile(), ...(await su.body()) });
+        return t('rr.done.updated');
+      });
+      send.hidden = true;
+      const body = h('div', { class: 'p-stack' }, h('p', { class: 'p-small p-muted' }, t('rr.update.lead')));
+      const box = h('details', { class: 'p-details' }, h('summary', {}, t('rr.update.title')), body);
+      box.addEventListener('toggle', () => {
+        if (!box.open || body.children.length > 1) return;
+        body.append(customerReport(r, (f) => { send.hidden = f.upToDate; mount(state, f.upToDate ? alertBox('info', t('rr.update.upToDate')) : null); }), state, send);
+      });
+      actions.push(box);
     }
     if (!automatic && s === 'ready_for_release' && has('report.release')) {
       const su = stepUp(session, 'report.release');

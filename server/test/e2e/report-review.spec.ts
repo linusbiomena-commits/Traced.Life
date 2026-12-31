@@ -42,7 +42,7 @@ async function open(page: Page, lang: 'en' | 'ar', first: ReturnType<typeof revi
     if (p === '/auth/me') return json({ user: { id: 'u1', email: 'reviewer@example.test', emailVerified: true, locale: lang, roles: ['report_reviewer'], permissions: PERMS, mfa: { required: false, enrolled: true, verified: true } }, csrfToken: 'x' });
     if (p === `/admin/report-review/${ID}`) return json({ review: current });
     if (p.endsWith('/preview/summary')) return json({ pages: 3, arabic: true, untranslated: texts.filter((x) => !x.arabic).map((x) => ({ page: 1, text: x.source })), printed: { name: ['Coded Sample'], testId: ['LB999'] },
-      sha256: SHA, texts, notFitting: [], wordingEditable: true });
+      sha256: SHA, texts, notFitting: [], wordingEditable: true, ...(current.state === 'released' ? { upToDate: approve.upToDate ?? false } : {}) });
     if (p.endsWith('/wording')) {
       const body = route.request().postDataJSON() as { remember: boolean; changes: { lang: string; source: string; text: string }[] };
       sent.push({ path: 'wording', ...body });
@@ -51,6 +51,7 @@ async function open(page: Page, lang: 'en' | 'ar', first: ReturnType<typeof revi
       return json({ saved: body.changes.length, remembered: body.remember });
     }
     if (p.endsWith('/preview')) return json({ fileName: 'r.pdf', sizeBytes: pdf.length, sha256: createHash('sha256').update(pdf).digest('hex'), partCount: 1, part: 0, data: pdf.toString('base64') });
+    if (p.endsWith('/update-sent')) { sent.push({ path: 'update-sent', ...route.request().postDataJSON() }); approve.upToDate = true; return json({ state: 'released', released: true, version: 2 }); }
     if (p.endsWith('/approve') || p.endsWith('/send')) {
       sent.push({ path: p.split('/').at(-1), ...route.request().postDataJSON() });
       current = review({ state: p.endsWith('/send') ? 'released' : approve.state });
@@ -96,6 +97,31 @@ test('reviewer: when the report could not be sent, the page says why and offers 
   await page.getByRole('button', { name: 'Create & Send Report to Customer' }).click();
   await expect(page.getByText('Report released. The customer has been notified.')).toBeVisible();
   expect(sent.at(-1)).toEqual({ path: 'send', code: '654321', previewSha256: SHA });
+});
+
+test('reviewer: updates a report the customer already has (EN, AR)', async ({ page }) => {
+  const { sent, problems } = await open(page, 'en', review({ state: 'released' }), {});
+  await expect(page.getByRole('button', { name: 'Update & Send New Version to Customer' })).toBeHidden();
+  await page.getByText('Update the report the customer already has').click();
+  const button = page.getByRole('button', { name: 'Update & Send New Version to Customer' });
+  await expect(button).toBeVisible();
+  await button.click();
+  expect(sent).toEqual([]); // the authenticator code is still missing
+  await expect(page.getByText('Enter your code or password to confirm.')).toBeVisible();
+  await page.locator('form', { has: button }).locator('[data-step-up=code]').fill('123456');
+  await page.screenshot({ path: 'test-results/report-update-en.png', fullPage: true });
+  await button.click();
+  await expect(page.getByText('Report updated. The customer now sees the new version and has been notified.')).toBeVisible();
+  expect(sent).toEqual([{ path: 'update-sent', previewSha256: SHA, code: '123456' }]);
+  await page.getByText('Update the report the customer already has').click();
+  await expect(page.getByText('The customer already has the latest version.')).toBeVisible();
+  await expect(button).toBeHidden();
+  expect(problems).toEqual([]);
+  await page.unrouteAll();
+  await open(page, 'ar', review({ state: 'released' }), {});
+  await page.getByText('تحديث التقرير الموجود لدى العميل').click();
+  await expect(page.getByRole('button', { name: 'تحديث التقرير وإرسال النسخة الجديدة إلى العميل' })).toBeVisible();
+  await page.screenshot({ path: 'test-results/report-update-ar.png', fullPage: true });
 });
 
 test('reviewer: referring to a physician, or a child’s report, does not ask for a code or promise to send (EN, AR)', async ({ page }) => {

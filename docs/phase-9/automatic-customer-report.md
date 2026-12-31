@@ -20,3 +20,7 @@ Arabic comes from the owner's approved bilingual sample (`final/arabic.mjs`) and
 - Policy `reviewer_confirmed` (default; the only one production accepts). Migration `0043`.
 - `GET /admin/report-review/:id/preview` and `/preview/summary` (reviewers only; the cover has the customer's phone and email), `POST /admin/report-review/:id/send`. `/approve` and `/physician-accept` take the confirmation `code`.
 - `scripts/build-report-cover.mjs` rebuilds the blank cover from the owner's sample.
+
+## Updating a report that was already sent (31 Dec 2026)
+
+`POST /admin/report-review/:id/update-sent` (`report.release` + `report.review` + `report.personalise`, fresh code or password, and the SHA-256 of the file on screen). It stores the next version and moves the release to it in one transaction (migration 0045). It never runs by itself: improved wording reaches a sent report only when a reviewer confirms it. A report a physician approved needs a new laboratory version and a new physician review.

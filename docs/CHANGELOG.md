@@ -1,5 +1,11 @@
 # TRACED: Changelog
 
+## 2026-12-31: Reviewer can update a report the customer already has (owner request; NOT deployed)
+- Report review → a released report → "Update the report the customer already has". It is built again from the same laboratory file with today's Arabic wording and corrections. The reviewer sees it, can correct the text, and confirms with a code or password.
+- My Reports then shows the new version at once and the customer gets the normal report email. The old file and its history are kept, but customers can no longer open it.
+- Refused: a report a physician approved, a cancelled order, withdrawn consent, an old laboratory version, or when nothing has changed. If the scanner or storage fails, the customer keeps the old version.
+- Migration 0045 changes one database rule: release evidence can move only to a newer, current file of the same report. API + website + migration.
+
 ## 2026-12-30: Arabic part of the customer's report fully in Arabic (owner request)
 - **Live:** API `traced-api:20a1497` (`vm_74 ref` 0 failures, 0 migrations); website unchanged.
 - The laboratory's newer sentences (element cards, averages, score text, exposure guidance) were in English on the Arabic pages because their Arabic was a draft that was switched off. It is now on. The US sample report has no English sentence left on its 14 Arabic pages.

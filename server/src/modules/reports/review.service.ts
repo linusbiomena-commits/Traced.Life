@@ -551,13 +551,20 @@ export async function reassignReviewer(deps: Deps, actor: SessionInfo, reportFil
 type FinalFile = { pdf: Buffer; fileName: string; coverTemplate: string; confirmations: Record<string, unknown>; scanEngine: string | null; pages: number;
   action: 'personalised_uploaded' | 'personalised_generated'; details?: Record<string, unknown> };
 /** Stores a scanned final report as the current version and moves the review to "ready for release" (one transaction). */
-async function storeFinal(deps: Deps, actor: SessionInfo, reportFileId: string, f: FinalFile, meta: AuditMeta) {
+const storeFinal = (deps: Deps, actor: SessionInfo, reportFileId: string, f: FinalFile, meta: AuditMeta) =>
+  storeVersion(deps, actor, reportFileId, f, meta, ['awaiting_personalisation', 'ready_for_release'], async (tx, _ctx, id) => {
+    await tx.query(`UPDATE report_reviews SET state = 'ready_for_release', personalised_id = $2 WHERE report_file_id = $1`, [reportFileId, id]);
+    return 'ready_for_release';
+  });
+/** Stores the next version of the final report; `then` moves the review in the same transaction and returns its new state. */
+async function storeVersion(deps: Deps, actor: SessionInfo, reportFileId: string, f: FinalFile, meta: AuditMeta, allowed: ReviewState[],
+  then: (tx: Queryable, ctx: Context, id: string) => Promise<ReviewState>) {
   const store = reportStore(deps);
   const id = randomUUID();
   return withTx(deps.db, async (tx) => {
     await tx.query('SELECT 1 FROM registrations WHERE id = (SELECT registration_id FROM report_files WHERE id = $1) FOR UPDATE', [reportFileId]);
     const ctx = await loadContext(tx, reportFileId, true);
-    const from = expectState(ctx, ['awaiting_personalisation', 'ready_for_release']);
+    const from = expectState(ctx, allowed);
     const version = (await tx.query<{ v: number }>('SELECT coalesce(max(version), 0) + 1 AS v FROM report_personalised_files WHERE report_file_id = $1', [ctx.lab.id])).rows[0]!.v;
     const put = await store.putReport(id, version, f.pdf);
     try {
@@ -568,8 +575,8 @@ async function storeFinal(deps: Deps, actor: SessionInfo, reportFileId: string, 
          VALUES ($1, $2, $3, $4, $5, 'current', $6, $7, $8, $9, $10, $16, $11, $12, $13, now(), $14, $15)`,
         [id, ctx.lab.id, ctx.lab.sample_id, ctx.lab.registration_id, version, f.coverTemplate, JSON.stringify(f.confirmations), f.fileName, f.pdf.length, put.sha256,
           put.storageKey, put.storedBytes, f.scanEngine, f.pages, actor.userId, store.driver]);
-      await tx.query(`UPDATE report_reviews SET state = 'ready_for_release', personalised_id = $2 WHERE report_file_id = $1`, [ctx.lab.id, id]);
-      await event(tx, deps, actor, { reportFileId: ctx.lab.id, action: f.action, from, to: 'ready_for_release', version: ctx.lab.version, personalisedId: id,
+      const to = await then(tx, ctx, id);
+      await event(tx, deps, actor, { reportFileId: ctx.lab.id, action: f.action, from, to, version: ctx.lab.version, personalisedId: id,
         details: { personalisedVersion: version, coverTemplate: f.coverTemplate, sha256: put.sha256, pages: f.pages, ...f.details }, requestId: meta.requestId });
       return { id, version, from };
     } catch (err) {
@@ -643,15 +650,21 @@ async function buildFinal(deps: Deps, ctx: Context, cover: CoverDetails, wording
 function assertPreview(actor: SessionInfo, ctx: Context) {
   if (!actor.permissions.has('report.personalise')) throw Errors.forbidden();
   assertReviewScope(actor, ctx.review);
-  expectState(ctx, PREVIEW_STATES);
+  expectState(ctx, [...PREVIEW_STATES, 'released']);
 }
+
+/** A sent report can be updated while its laboratory file is current. One a physician approved is never changed this way. */
+const updatable = (ctx: Context) => ctx.current && ctx.review?.state === 'released' && !ctx.review.physician_at;
+const releasedSha = async (db: Queryable, ctx: Context) =>
+  (await db.query<{ sha256: string }>('SELECT sha256 FROM report_personalised_files WHERE id = $1', [ctx.review?.released_id ?? null])).rows[0]?.sha256;
 
 /** Facts about the report before it is opened: what the laboratory printed, and what stays in English. No file content. */
 export async function previewSummary(deps: Deps, actor: SessionInfo, reportFileId: string) {
   const ctx = await loadContext(deps.db, reportFileId);
   assertPreview(actor, ctx);
   const f = await composeFinal(deps, ctx);
-  return { pages: f.pages, arabic: f.arabic, untranslated: f.untranslated, printed: f.printed, sha256: f.sha256, texts: f.texts, notFitting: f.notFitting, wordingEditable: WORDING_STATES.includes(stateOf(ctx)) };
+  return { pages: f.pages, arabic: f.arabic, untranslated: f.untranslated, printed: f.printed, sha256: f.sha256, texts: f.texts, notFitting: f.notFitting,
+    wordingEditable: WORDING_STATES.includes(stateOf(ctx)) || updatable(ctx), ...(stateOf(ctx) === 'released' ? { upToDate: (await releasedSha(deps.db, ctx)) === f.sha256 } : {}) };
 }
 
 // ---- The reviewer's corrections to the wording (owner instruction, 24 Dec 2026) -----------------------------------
@@ -661,13 +674,13 @@ const WORDING_STATES: ReviewState[] = ['under_review', 'physician_returned', 'aw
 /**
  * Saves corrections to the report's wording. The report is first built with them, so a text that cannot be printed or does not
  * fit is never saved. Remembered corrections are used in every later report with exactly the same laboratory sentence; reports
- * already sent never change.
+ * already sent change only when a reviewer updates them (updateSent).
  */
 export async function correctWording(deps: Deps, actor: SessionInfo, reportFileId: string, input: { changes: WordingChange[]; remember: boolean }, meta: AuditMeta) {
   if (!reviewerConfirmed(deps)) throw Errors.notFound();
   const ctx = await loadContext(deps.db, reportFileId);
   assertPreview(actor, ctx);
-  expectState(ctx, WORDING_STATES);
+  if (!updatable(ctx)) expectState(ctx, WORDING_STATES);
   const now = await composeFinal(deps, ctx);
   const personal = [`${ctx.patient.first_name} ${ctx.patient.last_name}`, ctx.reg.email, ctx.sample.kit_code, ctx.lab.lab_test_id, ctx.reg.tracking_id, ctx.reg.customer_code]
     .flatMap((v) => (v && v.trim().length >= 4 ? [v.trim().toLowerCase()] : []));
@@ -693,7 +706,7 @@ export async function correctWording(deps: Deps, actor: SessionInfo, reportFileI
   await withTx(deps.db, async (tx) => {
     const locked = await loadContext(tx, reportFileId, true);
     assertReviewScope(actor, locked.review);
-    expectState(locked, WORDING_STATES);
+    if (!updatable(locked)) expectState(locked, WORDING_STATES);
     await saveWording(tx, deps, actor, reportFileId, changes, input.remember, meta.requestId);
     const details = { english: changes.filter((c) => c.lang === 'en').length, arabic: changes.filter((c) => c.lang === 'ar').length, remembered: input.remember };
     await event(tx, deps, actor, { reportFileId, action: 'wording_corrected', from: stateOf(locked), to: stateOf(locked), version: locked.lab.version, details, requestId: meta.requestId });
@@ -740,25 +753,32 @@ async function assertCanSend(deps: Deps, actor: SessionInfo, ctx: Context, meta:
   throw conflict('RELEASE_NOT_ALLOWED', 'This report cannot be released yet.', { problems });
 }
 
-/** Creates, scans, stores and releases. The caller has already checked the fresh confirmation. */
-async function createAndRelease(deps: Deps, actor: SessionInfo, reportFileId: string, seen: string | undefined, meta: AuditMeta) {
-  const ctx = await loadContext(deps.db, reportFileId);
-  expectState(ctx, ['awaiting_personalisation', 'ready_for_release']);
-  await assertSeen(deps, ctx, seen);
+/** Creates, scans and stores the final report with the given store step. */
+async function createFinal(deps: Deps, actor: SessionInfo, ctx: Context, meta: AuditMeta, store: (f: FinalFile) => Promise<{ id: string; version: number }>) {
+  const reportFileId = ctx.lab.id;
   const f = await composeFinal(deps, ctx);
   const scan = await scanWithClamd(deps.config.reports!.clamd, f.pdf);
   if (scan.status === 'infected') throw new AppError(422, 'REPORT_INFECTED', 'The virus scan found a threat in this file. It was not stored.');
   if (scan.status !== 'clean') throw new AppError(503, 'FINAL_SCAN_UNAVAILABLE', 'The virus scanner is not available. Nothing was sent. Try again in a few minutes.');
   let stored: { id: string; version: number };
   try {
-    stored = await storeFinal(deps, actor, reportFileId, { pdf: f.pdf, fileName: finalName(ctx), coverTemplate: COVER_TEMPLATES[0], confirmations: { createdAutomatically: true, reviewerConfirmed: true },
-      scanEngine: scan.engine, pages: f.pages, action: 'personalised_generated', details: { arabic: f.arabic, translated: f.translated, inEnglish: f.untranslated.length } }, meta);
+    stored = await store({ pdf: f.pdf, fileName: finalName(ctx), coverTemplate: COVER_TEMPLATES[0], confirmations: { createdAutomatically: true, reviewerConfirmed: true },
+      scanEngine: scan.engine, pages: f.pages, action: 'personalised_generated', details: { arabic: f.arabic, translated: f.translated, inEnglish: f.untranslated.length } });
   } catch (err) {
     if (!(err instanceof ReportStorageError)) throw err;
     log.error('report storage failed', { reportFileId, error: err.message });
     throw new AppError(503, 'REPORT_STORAGE_UNAVAILABLE', 'The report could not be stored right now. Nothing was sent. Try again in a few minutes.');
   }
   await audit(deps.db, { ...meta, action: 'report.personalised_generated', outcome: 'success', targetType: 'report', targetId: reportFileId, metadata: { personalisedId: stored.id, version: stored.version, sha256: f.sha256 } });
+  return stored;
+}
+
+/** Creates, scans, stores and releases. The caller has already checked the fresh confirmation. */
+async function createAndRelease(deps: Deps, actor: SessionInfo, reportFileId: string, seen: string | undefined, meta: AuditMeta) {
+  const ctx = await loadContext(deps.db, reportFileId);
+  expectState(ctx, ['awaiting_personalisation', 'ready_for_release']);
+  await assertSeen(deps, ctx, seen);
+  await createFinal(deps, actor, ctx, meta, (f) => storeFinal(deps, actor, reportFileId, f, meta));
   return releaseNow(deps, actor, reportFileId, meta);
 }
 
@@ -814,6 +834,49 @@ export async function sendFinal(deps: Deps, actor: SessionInfo, reportFileId: st
   await assertSeen(deps, ctx, previewSha256);
   await freshCode(deps, actor, code, reportFileId, 'report.release', meta);
   return { ...(await createAndRelease(deps, actor, reportFileId, previewSha256, meta)), released: true };
+}
+
+/**
+ * Updates a report the customer already has (owner instruction, 31 Dec 2026): builds it again from the same laboratory file
+ * with today's wording, and My Reports shows the new version at once. The reviewer confirms it like a first release; the old
+ * file, its history and the audit trail stay. The customer keeps the old version until the new one is stored.
+ */
+export async function updateSent(deps: Deps, actor: SessionInfo, reportFileId: string, { code, previewSha256 }: { code?: string; previewSha256: string }, meta: AuditMeta) {
+  if (!reviewerConfirmed(deps)) throw Errors.notFound();
+  if (!actor.permissions.has('report.review')) throw Errors.forbidden();
+  const verify = (ctx: Context) => {
+    expectState(ctx, ['released']);
+    if (!ctx.current) throw conflict('REPORT_VERSION_NOT_CURRENT', 'A newer laboratory version exists or this version was revoked.', { state: 'released' });
+    if (ctx.review!.physician_at) throw conflict('UPDATE_NEEDS_PHYSICIAN', 'A physician approved this report. It can only be changed through a new laboratory version and a new physician review.');
+  };
+  const ctx = await loadContext(deps.db, reportFileId);
+  verify(ctx);
+  await assertCanSend(deps, actor, ctx, meta);
+  await assertSeen(deps, ctx, previewSha256);
+  if ((await releasedSha(deps.db, ctx)) === previewSha256) throw conflict('UPDATE_NOT_NEEDED', 'The customer already has this version. Nothing was sent.');
+  await freshCode(deps, actor, code, reportFileId, 'report.release', meta);
+  const previous = ctx.review!.released_id!;
+  const stored = await createFinal(deps, actor, ctx, meta, (f) => {
+    // The reviewer confirmed one exact file; nothing else is ever stored here.
+    if (sha256Hex(f.pdf) !== previewSha256) throw conflict('PREVIEW_CHANGED', 'The report has changed since you opened it. Reload the page and check it again. Nothing was sent.');
+    return storeVersion(deps, actor, reportFileId, f, meta, ['released'], async (tx, locked, id) => {
+      verify(locked);
+      const problems = (await releaseProblems(tx, locked, actor.userId, true)).filter((x) => x !== 'NOT_READY_FOR_RELEASE' && x !== 'PERSONALISATION_MISSING');
+      if (problems.length) throw conflict('RELEASE_NOT_ALLOWED', 'This report cannot be released yet.', { problems });
+      if (locked.review!.released_id !== previous) throw conflict('PREVIEW_CHANGED', 'The report has changed since you opened it. Reload the page and check it again. Nothing was sent.');
+      await tx.query('UPDATE report_reviews SET personalised_id = $2, released_id = $2, released_by = $3, released_at = clock_timestamp() WHERE report_file_id = $1', [reportFileId, id, actor.userId]);
+      await event(tx, deps, actor, { reportFileId, action: 'released', from: 'released', to: 'released', version: locked.lab.version, personalisedId: id,
+        details: { updatedSentReport: true, previous }, requestId: meta.requestId });
+      await enqueueEmail(tx, deps, {
+        kind: 'report_ready', locale: locked.reg.locale, to: locked.reg.email, userId: locked.reg.account_user_id, registrationId: locked.reg.id, dedupeKey: `report_ready:${id}`,
+        data: { trackingId: locked.reg.tracking_id ?? '', link: buildLink(deps.config.appOrigin, 'reports', locked.reg.locale) },
+      });
+      await audit(tx, { ...meta, action: 'report.released', outcome: 'success', targetType: 'report', targetId: reportFileId, metadata: { personalisedId: id, updatedSentReport: true, previous } });
+      return 'released';
+    });
+  });
+  kickOutbox(deps);
+  return { state: 'released' as const, released: true, version: stored.version };
 }
 
 // ---- Local personalisation (upload of the final PDF prepared in Saudi Arabia) -------------------------------------

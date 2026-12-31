@@ -332,6 +332,80 @@ describe('one confirmation: QA → the customer has the report', () => {
   }, 60_000);
 });
 
+describe('updating a report the customer already has', () => {
+  const NEW = 'This synthetic sentence has no approved Arabic wording yet.';
+  const update = (c: TestClient, id: string, body: Record<string, unknown>) => c.post(path0(id, 'update-sent'), body);
+  const summary = async (c: TestClient, id: string) => (await c.get(path0(id, 'preview/summary'))).body;
+
+  it('one confirmation: My Reports shows the new version, the old one is kept but no longer served; only a reviewer can do it', async () => {
+    const o = await analysed(adult('Maha', 'Otaibi'));
+    const rv = await releaser();
+    const rep = await underReview(o, rv);
+    expect((await rv.c.post(path0(rep.id, 'approve'), qaBody(o, { code: rv.code }))).body).toMatchObject({ released: true });
+    const first = (await o.c.get('/me/reports')).body.items[0].report;
+    const rv2 = await releaser();
+    const same = await summary(rv2.c, rep.id);
+    expect(same).toMatchObject({ upToDate: true, wordingEditable: true });
+    expect((await update(rv2.c, rep.id, { code: rv2.code, previewSha256: same.sha256 })).body.error.code).toBe('UPDATE_NOT_NEEDED');
+
+    // Better wording exists now. The customer's report does not change by itself.
+    expect((await rv2.c.post(path0(rep.id, 'wording'), { remember: false, changes: [{ lang: 'ar', source: NEW, text: 'هذه جملة محدّثة.' }] })).status).toBe(200);
+    expect((await o.c.get('/me/reports')).body.items[0].report).toEqual(first);
+    const next = await summary(rv2.c, rep.id);
+    expect(next).toMatchObject({ upToDate: false, untranslated: [] });
+    for (const c of [lab.c, admin.c, staffRuh.c, physician.c, o.c]) expect((await update(c, rep.id, { code: '123456', previewSha256: next.sha256 })).status).toBe(403);
+    expect((await update(rv2.c, rep.id, { code: rv2.code })).status).toBe(422); // the file on screen must be named
+    expect((await update(rv2.c, rep.id, { code: rv2.code, previewSha256: same.sha256 })).body.error.code).toBe('PREVIEW_CHANGED');
+    expect((await update(rv2.c, rep.id, { previewSha256: next.sha256 })).body.error.code).toBe('FRESH_CODE_REQUIRED');
+    const seen = await readFile(rv2.c, path0(rep.id, 'preview?purpose=view'));
+    const done = await update(rv2.c, rep.id, { code: rv2.code, previewSha256: next.sha256 });
+    expect(done.body, JSON.stringify(done.body)).toEqual({ state: 'released', released: true, version: 2 });
+
+    const now = (await o.c.get('/me/reports')).body.items[0].report;
+    expect(now.version).toBe(2);
+    expect(now.id).not.toBe(first.id);
+    expect((await readFile(o.c, `/me/reports/${now.id}/file`)).buf.equals(seen.buf)).toBe(true);
+    expect((await readFile(o.c, `/me/reports/${first.id}/file`)).status).toBe(404);
+    expect((await readFile(rv2.c, path0(rep.id, `files/personalised/${first.id}`))).status).toBe(200); // kept for our records
+    expect(await outbox('report_ready', o.registration.id)).toBe(2);
+    expect((await rv2.c.get(`/admin/report-review/${rep.id}`)).body.review.history.slice(-3).map((e: { action: string }) => e.action)).toEqual(['wording_corrected', 'released', 'personalised_generated']);
+    // The database refuses every other change to the release evidence.
+    for (const sql of ['released_at = now()', `released_id = '${first.id}', personalised_id = '${first.id}', released_at = clock_timestamp()`, `state = 'under_review', released_by = NULL`]) {
+      await expect(t.db.query(`UPDATE report_reviews SET ${sql} WHERE report_file_id = $1`, [rep.id])).rejects.toThrow(/immutable/);
+    }
+  }, 90_000);
+
+  it('refused for an unsent report, one a physician approved, a cancelled order, and when the scanner is down (the customer keeps the old version)', async () => {
+    const o = await analysed(adult('Reem', 'Dosari'));
+    const rv = await releaser();
+    const rep = await underReview(o, rv);
+    const s0 = await summary(rv.c, rep.id);
+    expect((await update(rv.c, rep.id, { code: rv.code, previewSha256: s0.sha256 })).body.error.code).toBe('REVIEW_STATE_INVALID');
+    await rv.c.post(path0(rep.id, 'approve'), qaBody(o, { code: rv.code }));
+    const before = (await o.c.get('/me/reports')).body.items[0].report;
+    const rv2 = await releaser();
+    await rv2.c.post(path0(rep.id, 'wording'), { remember: false, changes: [{ lang: 'ar', source: NEW, text: 'هذه جملة محدّثة.' }] });
+    const s1 = await summary(rv2.c, rep.id);
+    const clam = t.config.reports!.clamd;
+    t.config.reports!.clamd = { host: '127.0.0.1', port: 1 };
+    try { expect((await update(rv2.c, rep.id, { code: rv2.code, previewSha256: s1.sha256 })).body.error.code).toBe('FINAL_SCAN_UNAVAILABLE'); } finally { t.config.reports!.clamd = clam; }
+    expect((await o.c.get('/me/reports')).body.items[0].report).toEqual(before);
+    expect((await readFile(o.c, `/me/reports/${before.id}/file`)).status).toBe(200);
+    await t.db.query(`UPDATE registrations SET status = 'cancelled' WHERE id = $1`, [o.registration.id]);
+    const rv3 = await releaser();
+    expect((await update(rv3.c, rep.id, { code: rv3.code, previewSha256: s1.sha256 })).body.error.code).toBe('RELEASE_NOT_ALLOWED');
+
+    const child = await analysed({ patient: { firstName: 'Sara', lastName: 'Harbi', dateOfBirth: yearsAgo(9, 40), gender: 'female' } });
+    const rep2 = await underReview(child, rv3);
+    await rv3.c.post(path0(rep2.id, 'approve'), qaBody(child));
+    await physician.c.post(path0(rep2.id, 'physician-decision'), { decision: 'approved', reviewConfirmed: true });
+    expect((await rv3.c.post(path0(rep2.id, 'physician-accept'), { code: rv3.code })).body).toMatchObject({ released: true });
+    const s2 = await summary(rv2.c, rep2.id);
+    expect(s2.wordingEditable).toBe(false);
+    expect((await update(rv2.c, rep2.id, { code: '123456', previewSha256: s2.sha256 })).body.error.code).toBe('UPDATE_NEEDS_PHYSICIAN');
+  }, 120_000);
+});
+
 describe('the reviewer corrects the wording, and later reports use the correction', () => {
   const NEW = 'This synthetic sentence has no approved Arabic wording yet.';
   const AR = 'هذه جملة تجريبية صححها المراجع.';
